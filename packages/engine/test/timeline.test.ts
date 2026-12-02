@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   InvalidDocumentError,
   MemoryStore,
@@ -120,9 +120,11 @@ class WatchedStore implements TimelineStore {
   loadTimeline = (id: string) => this.inner.loadTimeline(id);
   loadVersion = (id: string, v: string) => this.inner.loadVersion(id, v);
   loadsPixels = 0;
+  whileLoadingPixels: (() => void) | null = null;
   async loadPixels(id: string, ids: readonly string[]) {
     this.loadsPixels += ids.length;
     const loaded = await this.inner.loadPixels(id, ids);
+    this.whileLoadingPixels?.();
     return new Map([...loaded].map(([k, a]) => [k, a.slice()] as const));
   }
   deleteTimeline = (id: string) => this.inner.deleteTimeline(id);
@@ -134,6 +136,27 @@ class WatchedStore implements TimelineStore {
   async saveTimeline(t: TimelineRecord) {
     if (this.refuse) throw this.refuse;
     await this.inner.saveTimeline(t);
+  }
+}
+
+/**
+ * Stands in for WeakRef so a test can choose when the collector runs:
+ * `collect` lets go of every target held so far, as a collection may of
+ * targets nothing else holds.
+ */
+class TestWeakRef<T extends object> {
+  private static held = new Set<TestWeakRef<object>>();
+  private target: T | undefined;
+  constructor(target: T) {
+    this.target = target;
+    TestWeakRef.held.add(this);
+  }
+  deref(): T | undefined {
+    return this.target;
+  }
+  static collect(): void {
+    for (const ref of this.held) ref.target = undefined;
+    this.held.clear();
   }
 }
 
@@ -261,6 +284,21 @@ describe('the timeline', () => {
     expect(x).not.toBe(y);
     expect(source(x)).toBe(source(y));
     expect(store.loadsPixels - loads).toBe(2); // the opened image once, and the last label map
+  });
+
+  test('a version loads when arrays it shares are collected while its other arrays load', async () => {
+    vi.stubGlobal('WeakRef', TestWeakRef);
+    try {
+      const { t, store, options } = await start();
+      const last = (await t.apply('label-all', { value: 1 })).version;
+      const made = await t.document(last);
+      const fresh = (await Timeline.load({ ...options, cacheSize: 0 }, t.id))!;
+      await fresh.document(fresh.entries()[0]!.version); // the opened image is now held only weakly
+      store.whileLoadingPixels = () => TestWeakRef.collect(); // while the label map loads
+      expect(await fresh.document(last)).toEqual(made);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('Back and Forward retrace the way taken, across branches and after a reload', async () => {

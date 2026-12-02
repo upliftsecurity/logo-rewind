@@ -167,10 +167,22 @@ export class Timeline {
     }
     if (!this.versions.has(version)) throw new Error(`Version ${version} isn't on this timeline`);
     const record = await this.store.loadVersion(this.id, version);
-    const missing = record.pixelIds.filter((p) => !this.pixels.get(p));
-    const loaded: Map<string, PixelArray> = missing.length ? await this.store.loadPixels(this.id, missing) : new Map();
-    for (const [p, array] of loaded) this.pixels.remember(p, array);
-    const document = this.pixels.join(record.document, loaded);
+    // The arrays found in memory are held here, not only weakly by `pixels`,
+    // so the collector can't take them while the others load.
+    const arrays = new Map<string, PixelArray>();
+    const missing: string[] = [];
+    for (const p of record.pixelIds) {
+      const array = this.pixels.get(p);
+      if (array) arrays.set(p, array);
+      else missing.push(p);
+    }
+    if (missing.length) {
+      for (const [p, array] of await this.store.loadPixels(this.id, missing)) {
+        this.pixels.remember(p, array);
+        arrays.set(p, array);
+      }
+    }
+    const document = this.pixels.join(record.document, arrays);
     this.keep(version, document);
     return document;
   }

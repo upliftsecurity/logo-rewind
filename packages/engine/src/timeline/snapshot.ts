@@ -128,14 +128,15 @@ export class PixelIds {
 
   /**
    * Puts a document back together from its record, with each pixel array
-   * from `loaded` or from memory. Throws if one is in neither.
+   * from `arrays`. Throws if one isn't there. The caller holds the arrays,
+   * since one this has seen can be collected once nothing else holds it.
    */
-  join(record: StoredDocument, loaded: ReadonlyMap<string, PixelArray> = new Map()): LogoDocument {
+  join(record: StoredDocument, arrays: ReadonlyMap<string, PixelArray>): LogoDocument {
     const walk = (v: StoredValue): unknown => {
       if (v === null || typeof v !== 'object') return v;
       if (Array.isArray(v)) return v.map(walk);
       if (isRef(v)) {
-        const array = loaded.get(v.$pixels) ?? this.get(v.$pixels);
+        const array = arrays.get(v.$pixels);
         if (!array) throw new Error(`Pixel array ${v.$pixels} is missing`);
         return array;
       }
