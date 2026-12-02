@@ -1,0 +1,27 @@
+{
+  "id": "concept-b-knot",
+  "source": {
+    "file": "inputs/concept-b-knot.png",
+    "width": 2048,
+    "height": 2048
+  },
+  "background": "#020302",
+  "sourceLogoBox": {
+    "x": 489,
+    "y": 520,
+    "w": 1069,
+    "h": 1010
+  },
+  "scale": 0.957905,
+  "frame": {
+    "width": 1088,
+    "height": 1031
+  },
+  "logoBox": {
+    "x": 32,
+    "y": 32,
+    "w": 1024,
+    "h": 967
+  },
+  "resampler": "Mitchell-Netravali (B=C=1/3), sRGB, clamp-to-edge"
+}
