@@ -28,14 +28,20 @@ import {
   type ImageInfo,
   type Logos,
   type LogoSummary,
+  type RasterAnswer,
+  type RasterRequest,
   type Saving,
+  type SmallSizeRequest,
+  type SmallSizeResponse,
   type WorkerNotice,
   type WorkerRequest,
   type WorkerResponse,
   type WorkerSettings,
 } from '../protocol.ts';
+import { PageRasterizer } from '../raster-bridge.ts';
 import { MAX_PIXELS, MIME, pngSize, sniffFormat } from './formats.ts';
 import { IdbStore } from './idb-store.ts';
+import { SmallSizeError, smallSizes } from './small-sizes.ts';
 import { createRegistry } from './steps.ts';
 
 /** A message written for the visitor, shown as it is. */
@@ -48,6 +54,8 @@ interface Storage {
 }
 
 const registry = createRegistry();
+/** Draws SVG for engine work here, by asking the page. */
+const rasterizer = new PageRasterizer((request) => post(request));
 let settings: WorkerSettings = { type: 'settings', failStorage: false, cap: HISTORY_CAP };
 let opening: Promise<Storage> | null = null;
 let opened: Storage | null = null;
@@ -380,7 +388,7 @@ function watchSaving(t: Timeline): void {
   });
 }
 
-function post(message: WorkerResponse | WorkerNotice, transfer: Transferable[] = []): void {
+function post(message: WorkerResponse | WorkerNotice | SmallSizeResponse | RasterRequest, transfer: Transferable[] = []): void {
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(message, transfer);
 }
 
@@ -415,13 +423,34 @@ async function answer(req: WorkerRequest): Promise<void> {
   post(res, transfer);
 }
 
-/** Requests are answered one at a time, in the order they came. */
+/** Answers a small-size request, beside the queue: the check draws through the page and yields between tiles, so other requests run as it works. */
+async function answerSmallSize(req: SmallSizeRequest): Promise<void> {
+  let res: SmallSizeResponse | WorkerResponse;
+  try {
+    res = await smallSizes(req, rasterizer);
+  } catch (e) {
+    if (!(e instanceof SmallSizeError)) console.error(e);
+    res = { id: req.id, type: 'error', message: e instanceof SmallSizeError ? e.message : 'Something went wrong while checking this logo at small sizes.' };
+  }
+  post(res, res.type === 'small-view' ? [res.preview.data.buffer] : []);
+}
+
+/** Requests are answered one at a time, in the order they came; small-size requests run beside them. */
 let queue: Promise<void> = Promise.resolve();
 
-self.addEventListener('message', (event: MessageEvent<WorkerSettings | WorkerRequest>) => {
+self.addEventListener('message', (event: MessageEvent<WorkerSettings | WorkerRequest | SmallSizeRequest | RasterAnswer>) => {
   const msg = event.data;
   if (msg.type === 'settings') {
     settings = msg;
+    return;
+  }
+  // Pixels the page drew for a request being answered: they can't wait in the queue behind it.
+  if (msg.type === 'rasterized') {
+    rasterizer.answer(msg);
+    return;
+  }
+  if (msg.type === 'small-open' || msg.type === 'small-view' || msg.type === 'small-close') {
+    void answerSmallSize(msg);
     return;
   }
   queue = queue.then(() => answer(msg));

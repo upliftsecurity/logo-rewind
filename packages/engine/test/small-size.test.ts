@@ -3,9 +3,11 @@
 // known width, the rules that keep a part from warning, and contrast.
 import { describe, expect, it, vi } from 'vitest';
 import {
+  SmallSizeChecker,
   TAB_BACKGROUND_DARK,
   TAB_BACKGROUND_LIGHT,
   backgroundColor,
+  checkSmallSizes,
   compositeOver,
   flatVersion,
   iconFrame,
@@ -432,5 +434,84 @@ describe('previews', () => {
     const px = (x: number, y: number) => Array.from(views[0]!.preview.data.slice((y * 16 + x) * 4, (y * 16 + x) * 4 + 4));
     expect(px(1, 1)).toEqual([255, 0, 0, 255]); // the backdrop is cut out
     expect(px(8, 8)).toEqual([0, 0, 0, 255]);
+  });
+});
+
+describe('the check one view at a time', () => {
+  /** A logo on a backdrop, with a hole, a thin bar, a narrow slit, a pale colour and a gradient, at 16 px. */
+  function logo(): LogoDocument {
+    const BG: Color = { r: 250, g: 248, b: 245 };
+    const L = new Layout(16);
+    L.rect(0, 0, 16, 16, solidPaint(BG));
+    L.rect(2, 2, 5, 12, solidPaint({ r: 40, g: 30, b: 120 }));
+    L.circle(4.5, 8, 1.2, solidPaint(BG));
+    L.rect(8, 2, 0.4, 12, solidPaint(BLACK));
+    L.rect(9.5, 2, 2, 12, solidPaint(grey(230)));
+    L.rect(11.8, 2, 2, 12, solidPaint(grey(20)));
+    const fade = L.gradient('fade', { kind: 'linear', x1: 2, y1: 0, x2: 14, y2: 0, stops: [{ offset: 0, color: { r: 200, g: 60, b: 90 }, opacity: 1 }, { offset: 1, color: { r: 200, g: 60, b: 90 }, opacity: 0.2 }] });
+    L.rect(2, 14.5, 12, 1, fade, 0, solidPaint({ r: 200, g: 60, b: 90 }));
+    return L.document(BG);
+  }
+
+  /** The test rasterizer, counting what it draws. */
+  function counting() {
+    let draws = 0;
+    return {
+      get draws() {
+        return draws;
+      },
+      rasterize(svg: string, width: number, height: number) {
+        draws++;
+        return rasterizer.rasterize(svg, width, height);
+      },
+    };
+  }
+
+  it("gives exactly checkSmallSizes's views, in any order", { timeout: 300_000 }, async () => {
+    const doc = logo();
+    const backgrounds = [WHITE, { r: 66, g: 65, b: 77 }];
+    const report = await checkSmallSizes(doc, { rasterizer, sizes: [16, 48], densities: [1, 2], backgrounds, versions: ['gradient', 'flat'] });
+    const checker = new SmallSizeChecker(doc, rasterizer);
+    expect(checker.background).toEqual(report.background);
+    expect(checker.frame).toEqual(report.frame);
+    expect(report.views.some((v) => v.warnings.some((w) => w.kind === 'thin'))).toBe(true);
+    expect(report.views.some((v) => v.warnings.some((w) => w.kind === 'contrast'))).toBe(true);
+    for (const want of [...report.views].reverse()) {
+      const got = await checker.view(want.size, want.density, want.version, want.background);
+      expect(got, `${want.size}@${want.density}x ${want.version}`).toEqual(want);
+    }
+  });
+
+  it('draws nothing more for another background or an overlapping ask, and a preview draws only the drawing', { timeout: 300_000 }, async () => {
+    const r = counting();
+    const checker = new SmallSizeChecker(logo(), r);
+    const preview = await checker.preview(48, 1, 'gradient', WHITE);
+    // The drawing without its background: the content and the mask.
+    expect(r.draws).toBe(2);
+    const [a, b] = await Promise.all([checker.view(48, 1, 'gradient', WHITE), checker.view(48, 1, 'gradient', WHITE)]);
+    expect(b).toEqual(a);
+    expect(a.preview).toEqual(preview);
+    const drawn = r.draws;
+    const custom = { r: 255, g: 220, b: 0 };
+    const other = await checker.view(48, 1, 'gradient', custom);
+    expect(r.draws).toBe(drawn);
+    expect(other).toEqual((await checkSmallSizes(logo(), { rasterizer, sizes: [48], densities: [1], backgrounds: [custom], versions: ['gradient'] })).views[0]);
+    // 24@2x is the same side: the same analysis.
+    await checker.view(24, 2, 'gradient', custom);
+    expect(r.draws).toBe(drawn);
+  });
+
+  it('says so when nothing is drawn, and forgets a failed drawing', async () => {
+    const empty = { ...logo(), background: null, shapes: [] };
+    const nothing = new SmallSizeChecker(empty, rasterizer);
+    expect(nothing.frame).toBeNull();
+    await expect(nothing.view(16, 1, 'gradient', WHITE)).rejects.toThrow('Nothing is drawn');
+    let fail = true;
+    const flaky = new SmallSizeChecker(logo(), {
+      rasterize: (svg, w, h) => (fail ? Promise.reject(new Error('stopped')) : rasterizer.rasterize(svg, w, h)),
+    });
+    await expect(flaky.preview(16, 1, 'gradient', WHITE)).rejects.toThrow('stopped');
+    fail = false;
+    expect((await flaky.preview(16, 1, 'gradient', WHITE)).width).toBe(16);
   });
 });

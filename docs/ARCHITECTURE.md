@@ -79,8 +79,9 @@ connector) gets the same results.
 - **Small sizes.** `checkSmallSizes()` (code in `packages/engine/src/small/`)
   draws the logo without its background at icon sizes, densities,
   backgrounds and versions, and warns about thin parts, gaps that close and
-  low contrast there. [SMALL-SIZES.md](SMALL-SIZES.md) gives the rules and
-  their numbers.
+  low contrast there; `SmallSizeChecker` gives the same views one at a time,
+  for the app's "Small sizes" panel. [SMALL-SIZES.md](SMALL-SIZES.md) gives
+  the rules and their numbers.
 - **The timeline.** `Timeline` (code in `packages/engine/src/timeline/`)
   keeps every version of a logo as a tree of steps, each version stored
   whole, with the pixel arrays versions share stored once. Where it stores
@@ -113,7 +114,11 @@ no DOM or canvas globals exist while the engine works.
   hands them to the worker, which decodes them, makes the working copy with
   `prepareImage()` and starts the logo's timeline; the page gets the current
   version's picture back to show. Steps run in the same worker, which
-  answers requests one at a time, in the order they came. The step kinds it
+  answers requests one at a time, in the order they came. The small-size
+  check runs there too, beside that queue rather than in it: a request
+  waits only while the check works between two drawings, up to a few
+  seconds as it sets up a version, not for the minutes a check can take at
+  the largest sizes (docs/SMALL-SIZES.md, "In the app"). The step kinds it
   runs are registered in `apps/web/src/worker/steps.ts`. The worker is built
   into the page's script and started from a `blob:` URL so that the page's
   Content Security Policy covers it (see Privacy).
@@ -126,7 +131,13 @@ no DOM or canvas globals exist while the engine works.
 - **Rasterizing.** `CanvasRasterizer` draws SVG through an `<img>` and a
   canvas. It sizes the SVG with the engine's `sizeSvg()`, as the Node
   rasterizer does, so both draw vectors at the target size; a browser test
-  checks that the two give near-identical pixels.
+  checks that the two give near-identical pixels. A worker can't draw SVG,
+  so engine work in the worker that draws takes a `PageRasterizer`
+  (`apps/web/src/raster-bridge.ts`): it sends the SVG and size to the page
+  with an id, the page draws it with `CanvasRasterizer` and sends the pixels
+  back, moving their buffer, or the error, under the same id. The worker
+  takes these answers as they arrive, outside its queue, since the request
+  that asked for them is the one being answered.
 - **History.** The worker keeps the open logo's `Timeline`, stored in
   IndexedDB (`apps/web/src/worker/idb-store.ts`) so it survives a reload: on
   start, the worker reopens the logo used last, at the version that was

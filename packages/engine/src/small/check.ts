@@ -361,14 +361,22 @@ async function logoCoverage(doc: LogoDocument, backgroundOnly: boolean[], frame:
   return out;
 }
 
-async function versionContext(doc: LogoDocument, version: SmallSizeVersion, background: Color | null, viewBox: Bounds, rasterizer: Rasterizer): Promise<VersionContext> {
+/** One version of the document, and the two documents its cut-out draws. */
+function versionDocuments(doc: LogoDocument, version: SmallSizeVersion, background: Color | null): { vdoc: LogoDocument; docs: CutOutDocuments } {
   const vdoc = version === 'flat' ? flatVersion(doc) : doc;
   const cutOut = background !== null && hasBackgroundLike(vdoc, background);
-  const docs: CutOutDocuments = {
-    content: cutOut ? contentDocument(vdoc, background) : vdoc,
-    mask: cutOut ? maskDocument(vdoc, background) : null,
-    background,
+  return {
+    vdoc,
+    docs: {
+      content: cutOut ? contentDocument(vdoc, background) : vdoc,
+      mask: cutOut ? maskDocument(vdoc, background) : null,
+      background,
+    },
   };
+}
+
+async function versionContext(doc: LogoDocument, version: SmallSizeVersion, background: Color | null, viewBox: Bounds, rasterizer: Rasterizer): Promise<VersionContext> {
+  const { vdoc, docs } = versionDocuments(doc, version, background);
   const backgroundOnly = vdoc.shapes.map((s) => background !== null && drawsOnlyBackground(vdoc, s.paint, background));
   const F = SMALL_SIZE.FRAME;
   const frame = { width: F, height: F, scale: F / viewBox.width, originX: viewBox.x, originY: viewBox.y };
@@ -386,52 +394,117 @@ function flatIsSame(doc: LogoDocument): boolean {
   );
 }
 
+/** What a map holds for a key, made once; a failure is forgotten, so the next ask tries again. */
+function once<T>(map: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
+  let p = map.get(key);
+  if (!p) {
+    p = make();
+    map.set(key, p);
+    p.catch(() => {
+      if (map.get(key) === p) map.delete(key);
+    });
+  }
+  return p;
+}
+
+/**
+ * The check one view at a time, for an app that shows a view as soon as it
+ * can. It keeps what it works out: each version's set-up, each side's
+ * analysis and the drawing without the background. So a view on another
+ * background costs almost nothing, and a preview waits only for its drawing.
+ * Its views are exactly checkSmallSizes's, and asks may overlap.
+ */
+export class SmallSizeChecker {
+  /** The colour cut out as background, or null when there is none. */
+  readonly background: Color | null;
+  /** The square of the document every preview shows, in document units; null when nothing is drawn. */
+  readonly frame: Bounds | null;
+  private readonly doc: LogoDocument;
+  private readonly rasterizer: Rasterizer;
+  private readonly refine: Refinement;
+  /** Whether the flat version draws exactly what the gradient version does, so they share their work. */
+  private readonly same: boolean;
+  private readonly contexts = new Map<string, Promise<VersionContext>>();
+  private readonly analyses = new Map<string, Promise<SideAnalysis>>();
+  private readonly cuts = new Map<string, Promise<RgbaImage>>();
+  private readonly pixels = new Map<string, Promise<Map<number, Set<number>>>>();
+
+  constructor(doc: LogoDocument, rasterizer: Rasterizer, refine: Refinement = 'marked') {
+    this.doc = doc;
+    this.rasterizer = rasterizer;
+    this.refine = refine;
+    this.background = backgroundColor(doc);
+    this.frame = iconFrame(framingDocument(doc, this.background), SMALL_SIZE.FRAME, 'tab')?.viewBox ?? null;
+    this.same = flatIsSame(doc);
+  }
+
+  private viewBox(): Bounds {
+    if (!this.frame) throw new Error('Nothing is drawn, so there is nothing to check');
+    return this.frame;
+  }
+
+  /** The key of work two versions share when they draw the same. */
+  private shared(version: SmallSizeVersion): string {
+    return this.same ? 'any' : version;
+  }
+
+  private context(version: SmallSizeVersion): Promise<VersionContext> {
+    const viewBox = this.viewBox();
+    const ctx = once(this.contexts, this.shared(version), () => versionContext(this.doc, version, this.background, viewBox, this.rasterizer));
+    return ctx.then((c) => (c.version === version ? c : { ...c, version }));
+  }
+
+  /** The drawing without its background at a side: premultiplied, for any background. */
+  private cut(version: SmallSizeVersion, side: number): Promise<RgbaImage> {
+    const viewBox = this.viewBox();
+    return once(this.cuts, `${this.shared(version)}/${side}`, async () => {
+      const { docs } = versionDocuments(this.doc, version, this.background);
+      return (await renderCutOut(this.rasterizer, docs, viewBox, side, side)).image;
+    });
+  }
+
+  /** The preview alone: the logo without its background at a size and density, over a background. */
+  async preview(size: number, density: number, version: SmallSizeVersion, background: Color): Promise<RgbaImage> {
+    return overColor(await this.cut(version, size * density), background);
+  }
+
+  /** The preview and its warnings at a size and density, on a background, for a version. */
+  async view(size: number, density: number, version: SmallSizeVersion, background: Color): Promise<SmallSizeView> {
+    const side = size * density;
+    const ctx = await this.context(version);
+    const key = `${this.shared(version)}/${side}`;
+    const a = await once(this.analyses, key, () => analyzeSide(ctx, side, this.refine));
+    const pixelsOf = await once(this.pixels, key, async () => shapePixels(ctx, side));
+    return {
+      size,
+      density,
+      side,
+      background: { ...background },
+      version,
+      preview: await this.preview(size, density, version, background),
+      warnings: [...partWarnings(a, background), ...contrastWarnings(ctx, side, background, pixelsOf)],
+    };
+  }
+}
+
 /**
  * Runs the small-size check: for each size, density, background and version,
  * the preview and its warnings. Sizes and densities that give the same number
  * of device px share their analysis.
  */
 export async function checkSmallSizes(doc: LogoDocument, options: SmallSizeOptions): Promise<SmallSizeReport> {
-  const sizes = options.sizes ?? SMALL_SIZES;
-  const densities = options.densities ?? SMALL_SIZE_DENSITIES;
-  const backgrounds = options.backgrounds ?? tabBackgrounds();
-  const versions = options.versions ?? (['gradient', 'flat'] as const);
-  const refine = options.refine ?? 'marked';
-  const background = backgroundColor(doc);
-  const framed = iconFrame(framingDocument(doc, background), SMALL_SIZE.FRAME, 'tab');
-  if (!framed) return { background, frame: null, views: [] };
-  const viewBox = framed.viewBox;
+  const checker = new SmallSizeChecker(doc, options.rasterizer, options.refine ?? 'marked');
+  const { background, frame } = checker;
+  if (!frame) return { background, frame: null, views: [] };
   const views: SmallSizeView[] = [];
-  const same = flatIsSame(doc);
-  const contexts = new Map<SmallSizeVersion, VersionContext>();
-  const analyses = new Map<string, SideAnalysis>();
-  for (const version of versions) {
-    const shared = same ? contexts.get(version === 'flat' ? 'gradient' : 'flat') : undefined;
-    const ctx = shared ? { ...shared, version } : await versionContext(doc, version, background, viewBox, options.rasterizer);
-    contexts.set(version, ctx);
-    for (const size of sizes) {
-      for (const density of densities) {
-        const side = size * density;
-        const analysisKey = `${same ? 'any' : version}/${side}`;
-        let a = analyses.get(analysisKey);
-        if (!a) analyses.set(analysisKey, (a = await analyzeSide(ctx, side, refine)));
-        const cut = await renderCutOut(options.rasterizer, ctx.docs, viewBox, side, side);
-        const pixelsOf = shapePixels(ctx, side);
-        for (const bg of backgrounds) {
-          views.push({
-            size,
-            density,
-            side,
-            background: { ...bg },
-            version,
-            preview: overColor(cut.image, bg),
-            warnings: [...partWarnings(a, bg), ...contrastWarnings(ctx, side, bg, pixelsOf)],
-          });
-        }
+  for (const version of options.versions ?? (['gradient', 'flat'] as const)) {
+    for (const size of options.sizes ?? SMALL_SIZES) {
+      for (const density of options.densities ?? SMALL_SIZE_DENSITIES) {
+        for (const bg of options.backgrounds ?? tabBackgrounds()) views.push(await checker.view(size, density, version, bg));
       }
     }
   }
-  return { background, frame: viewBox, views };
+  return { background, frame, views };
 }
 
 /** One version's context, for tests and tools that look inside the check; null when nothing is drawn. */

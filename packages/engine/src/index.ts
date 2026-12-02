@@ -117,6 +117,7 @@ export {
   SMALL_SIZE,
   SMALL_SIZES,
   SMALL_SIZE_DENSITIES,
+  SmallSizeChecker,
   checkSmallSizes,
   tabBackgrounds,
   type Refinement,
