@@ -2,8 +2,9 @@
 // file's bytes; the worker decodes them, makes the working copy and keeps the
 // logo's timeline. Every answer about a timeline carries what the page shows:
 // its versions, the current one, and that version's picture. Pixel buffers
-// move rather than copy (transferables).
-import type { JsonValue, VersionId, VersionPicture } from '@logo-rewind/engine';
+// move rather than copy (transferables). Engine work that draws SVG asks the
+// page to draw it (RasterRequest), since a worker can't.
+import type { JsonValue, RgbaImage, VersionId, VersionPicture } from '@logo-rewind/engine';
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp';
 
@@ -111,6 +112,22 @@ export type WorkerResponse =
   | { id: number; type: 'picture'; version: VersionId; picture: VersionPicture }
   | { id: number; type: 'logos'; logos: Logos }
   | { id: number; type: 'error'; message: string };
+
+/**
+ * Sent by the worker when engine work needs SVG drawn: the page draws it, as
+ * the engine's Rasterizer would, and answers with a RasterAnswer of the same
+ * id. Ids count up from 1 in each worker, apart from request ids.
+ */
+export interface RasterRequest {
+  type: 'rasterize';
+  id: number;
+  svg: string;
+  width: number;
+  height: number;
+}
+
+/** The page's answer to a RasterRequest: the pixels, which move to the worker, or why it couldn't draw them. */
+export type RasterAnswer = { type: 'rasterized'; id: number; image: RgbaImage } | { type: 'rasterized'; id: number; error: string };
 
 /**
  * Sent without a request when a save made behind a step is refused: steps

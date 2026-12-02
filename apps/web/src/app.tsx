@@ -21,12 +21,12 @@ const FIXTURES = import.meta.env.MODE === 'fixtures';
 const query = new URLSearchParams(location.search);
 /** The size cap; the browser tests lower it with ?cap= in megabytes, in the fixtures build only. */
 const CAP = FIXTURES && Number(query.get('cap')) > 0 ? Number(query.get('cap')) * 1e6 : HISTORY_CAP;
-const engine = new EngineClient({
+const rasterizer = new CanvasRasterizer();
+const engine = new EngineClient(rasterizer, {
   // The browser tests' switch for storage that won't open: the fixtures build only.
   failStorage: FIXTURES && query.get('storage') === 'off',
   cap: CAP,
 });
-const rasterizer = new CanvasRasterizer();
 const platform = detectPlatform(navigator as Navigator & { userAgentData?: { platform?: string } });
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

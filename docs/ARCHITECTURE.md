@@ -126,7 +126,13 @@ no DOM or canvas globals exist while the engine works.
 - **Rasterizing.** `CanvasRasterizer` draws SVG through an `<img>` and a
   canvas. It sizes the SVG with the engine's `sizeSvg()`, as the Node
   rasterizer does, so both draw vectors at the target size; a browser test
-  checks that the two give near-identical pixels.
+  checks that the two give near-identical pixels. A worker can't draw SVG,
+  so engine work in the worker that draws takes a `PageRasterizer`
+  (`apps/web/src/raster-bridge.ts`): it sends the SVG and size to the page
+  with an id, the page draws it with `CanvasRasterizer` and sends the pixels
+  back, moving their buffer, or the error, under the same id. The worker
+  takes these answers as they arrive, outside its queue, since the request
+  that asked for them is the one being answered.
 - **History.** The worker keeps the open logo's `Timeline`, stored in
   IndexedDB (`apps/web/src/worker/idb-store.ts`) so it survives a reload: on
   start, the worker reopens the logo used last, at the version that was

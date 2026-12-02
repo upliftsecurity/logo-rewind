@@ -1,6 +1,18 @@
-// The page's side of the engine worker: one promise per request.
-import type { JsonValue, VersionId, VersionPicture } from '@logo-rewind/engine';
-import { HISTORY_CAP, type History, type Logos, type Saving, type WorkerNotice, type WorkerRequest, type WorkerResponse, type WorkerSettings } from './protocol.ts';
+// The page's side of the engine worker: one promise per request. It also
+// draws the SVG the worker's engine work asks for (raster-bridge.ts).
+import type { JsonValue, Rasterizer, VersionId, VersionPicture } from '@logo-rewind/engine';
+import {
+  HISTORY_CAP,
+  type History,
+  type Logos,
+  type RasterRequest,
+  type Saving,
+  type WorkerNotice,
+  type WorkerRequest,
+  type WorkerResponse,
+  type WorkerSettings,
+} from './protocol.ts';
+import { answerRaster } from './raster-bridge.ts';
 // Built into the page and started from a blob: URL, so the page's Content
 // Security Policy covers the worker too. A worker loaded from its own URL
 // would only follow a policy sent in that file's HTTP headers, which a
@@ -17,12 +29,15 @@ export class EngineClient {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly settings: Omit<WorkerSettings, 'type'>;
+  /** Draws the SVG the worker asks for. */
+  private readonly rasterizer: Rasterizer;
   /** Told when a save made behind a step is refused. */
   onSaving: ((timeline: string, saving: Saving) => void) | null = null;
   /** Told the names of logos whose history was removed to keep under the size cap. */
   onRemoved: ((names: string[]) => void) | null = null;
 
-  constructor(settings: Omit<WorkerSettings, 'type'> = { failStorage: false, cap: HISTORY_CAP }) {
+  constructor(rasterizer: Rasterizer, settings: Omit<WorkerSettings, 'type'> = { failStorage: false, cap: HISTORY_CAP }) {
+    this.rasterizer = rasterizer;
     this.settings = settings;
     this.worker = this.start();
   }
@@ -30,8 +45,13 @@ export class EngineClient {
   private start(): Worker {
     const worker: Worker = new EngineWorker();
     worker.postMessage({ type: 'settings', ...this.settings } satisfies WorkerSettings);
-    worker.addEventListener('message', (e: MessageEvent<WorkerResponse | WorkerNotice>) => {
+    worker.addEventListener('message', (e: MessageEvent<WorkerResponse | WorkerNotice | RasterRequest>) => {
       const msg = e.data;
+      if (msg.type === 'rasterize') {
+        // Answered to the worker that asked, even if it has been replaced since.
+        void answerRaster(msg, this.rasterizer, (answer, transfer) => worker.postMessage(answer, transfer));
+        return;
+      }
       if (msg.type === 'saving') {
         this.onSaving?.(msg.timeline, msg.saving);
         return;

@@ -28,12 +28,15 @@ import {
   type ImageInfo,
   type Logos,
   type LogoSummary,
+  type RasterAnswer,
+  type RasterRequest,
   type Saving,
   type WorkerNotice,
   type WorkerRequest,
   type WorkerResponse,
   type WorkerSettings,
 } from '../protocol.ts';
+import { PageRasterizer } from '../raster-bridge.ts';
 import { MAX_PIXELS, MIME, pngSize, sniffFormat } from './formats.ts';
 import { IdbStore } from './idb-store.ts';
 import { createRegistry } from './steps.ts';
@@ -48,6 +51,8 @@ interface Storage {
 }
 
 const registry = createRegistry();
+/** Draws SVG for engine work here, by asking the page. */
+const rasterizer = new PageRasterizer((request) => post(request));
 let settings: WorkerSettings = { type: 'settings', failStorage: false, cap: HISTORY_CAP };
 let opening: Promise<Storage> | null = null;
 let opened: Storage | null = null;
@@ -380,7 +385,7 @@ function watchSaving(t: Timeline): void {
   });
 }
 
-function post(message: WorkerResponse | WorkerNotice, transfer: Transferable[] = []): void {
+function post(message: WorkerResponse | WorkerNotice | RasterRequest, transfer: Transferable[] = []): void {
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(message, transfer);
 }
 
@@ -418,10 +423,15 @@ async function answer(req: WorkerRequest): Promise<void> {
 /** Requests are answered one at a time, in the order they came. */
 let queue: Promise<void> = Promise.resolve();
 
-self.addEventListener('message', (event: MessageEvent<WorkerSettings | WorkerRequest>) => {
+self.addEventListener('message', (event: MessageEvent<WorkerSettings | WorkerRequest | RasterAnswer>) => {
   const msg = event.data;
   if (msg.type === 'settings') {
     settings = msg;
+    return;
+  }
+  // Pixels the page drew for a request being answered: they can't wait in the queue behind it.
+  if (msg.type === 'rasterized') {
+    rasterizer.answer(msg);
     return;
   }
   queue = queue.then(() => answer(msg));

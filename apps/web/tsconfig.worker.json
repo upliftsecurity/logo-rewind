@@ -5,5 +5,5 @@
     "lib": ["ES2023", "WebWorker"],
     "types": []
   },
-  "include": ["src/worker", "src/protocol.ts"]
+  "include": ["src/worker", "src/protocol.ts", "src/raster-bridge.ts"]
 }
