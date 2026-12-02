@@ -1,7 +1,7 @@
 // What a version looks like, for the timeline and for comparing versions:
 // its shapes once it has any; before that, its shape-label map with each
 // shape in its flat colour; before that, the opened image.
-import type { Bounds, Color, ImageLayer, LabelLayer, LogoDocument, Matrix, RgbaImage } from '../model/types.ts';
+import type { Bounds, Color, ImageLayer, LabelLayer, LogoDocument, Matrix, RgbaImage, SeparationWarning } from '../model/types.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { documentToSvg } from '../svg/write.ts';
@@ -9,12 +9,24 @@ import { documentToSvg } from '../svg/write.ts';
 export type PictureContent =
   /** The shapes as SVG with no raster layers or regions, drawn to fill the logo's coordinate space. */
   | { kind: 'shapes'; svg: string }
-  /** The shape-label map: each shape in its flat colour, the background in the document's background colour. */
-  | { kind: 'shape-map'; image: RgbaImage; bounds: Bounds }
+  /**
+   * The shape-label map: each shape in its flat colour, the background in the
+   * document's background colour. `labels` is the map itself, the same size
+   * as `image`, so a viewer can tell which shape is where; `warnings` are
+   * separation's, in logo coordinates.
+   */
+  | { kind: 'shape-map'; image: RgbaImage; bounds: Bounds; labels: LabelMap; warnings: SeparationWarning[] }
   /** The opened image. */
   | { kind: 'image'; image: RgbaImage; bounds: Bounds }
   /** Nothing to show: no shapes, label map or source image. */
   | { kind: 'empty' };
+
+/** A shape-label map's numbers: 0 for background, one number per shape. */
+export interface LabelMap {
+  width: number;
+  height: number;
+  data: Uint16Array;
+}
 
 export interface VersionPicture {
   /** The size of the version's logo coordinate space. */
@@ -39,7 +51,11 @@ export function versionPicture(doc: LogoDocument): VersionPicture {
     return { ...base, content: { kind: 'shapes', svg: documentToSvg({ ...doc, layers: [], regions: [] }) } };
   }
   const labels = shapeMapLayer(doc);
-  if (labels) return { ...base, content: { kind: 'shape-map', image: shapeMap(labels, doc.background), bounds: labels.bounds } };
+  if (labels) {
+    const { width, height, data, bounds } = labels;
+    const map = { width, height, data };
+    return { ...base, content: { kind: 'shape-map', image: shapeMap(labels, doc.background), bounds, labels: map, warnings: labels.warnings ?? [] } };
+  }
   const source = sourceLayer(doc);
   if (source) return { ...base, content: { kind: 'image', image: source.image, bounds: source.bounds } };
   return { ...base, content: { kind: 'empty' } };

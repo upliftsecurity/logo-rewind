@@ -69,10 +69,14 @@ connector) gets the same results.
   its warnings (where shading decides which shape is on top; texture,
   photo-like detail or sparkles), the outlines marked hard or fade, and each
   glow as a layer of its own with a region naming the shapes it lies over.
-  An image with transparency keeps its own. The test logos'
-  manifests check it: `packages/fixtures/test/separation.test.ts`. The
-  steps follow phase 0's separation (`experiments/phase-0`); the engine's
-  tests check that it still gives phase 0's results on phase 0's fixtures.
+  An image with transparency keeps its own. Two more steps correct a
+  split (`correct.ts`): `merge-shapes` joins shapes, and `split-shape` cuts
+  one apart along a line; each fits the paint of the shapes it makes again
+  (see [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Corrections"). The test
+  logos' manifests check separation, with the corrections each logo needs:
+  `packages/fixtures/test/separation.test.ts`. The steps follow phase 0's
+  separation (`experiments/phase-0`); the engine's tests check that it still
+  gives phase 0's results on phase 0's fixtures.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

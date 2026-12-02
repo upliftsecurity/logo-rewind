@@ -84,15 +84,36 @@ export function splitShapes(frame: RgbaImage, background: Color, enlargement = 1
 }
 
 /**
- * Each label's flat colour, paint kind and kept fit. With a matte, the flat
- * colour comes from the shape's opaque inside, and fits are judged drawn at
- * the shape's opacity. Under a glow, the flat colour and fit are the shape's
- * own, with the glow taken out (the flat colour from where the glow is at
- * most FLAT_MAX_GLOW strong), and the fit is judged with the glow on top.
+ * Each label's flat colour, paint kind and kept fit, for labels 1..count;
+ * see shapePaints.
  */
 export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number, matte?: PaintMatte, glows: Glow[] = []): LabelPaint[] {
   const { width: w, height: h } = frame;
   const ids = Array.from({ length: count }, (_, k) => k + 1);
+  return shapePaints(
+    frame,
+    labels,
+    ids,
+    matte,
+    glows.map((g) => ({ labelIds: g.labelIds, color: g.color, opacity: glowField(g, labels, w, h) })),
+  );
+}
+
+/** A glow as paint fitting needs it: the shapes it lies over, its colour, and its opacity at each frame pixel. */
+export interface GlowOver extends PaintGlow {
+  labelIds: number[];
+}
+
+/**
+ * The flat colour, paint kind and kept fit of each label in `ids`. With a
+ * matte, the flat colour comes from the shape's opaque inside, and fits are
+ * judged drawn at the shape's opacity. Under a glow, the flat colour and fit
+ * are the shape's own, with the glow taken out (the flat colour from where
+ * the glow is at most FLAT_MAX_GLOW strong), and the fit is judged with the
+ * glow on top.
+ */
+export function shapePaints(frame: RgbaImage, labels: Int32Array, ids: number[], matte?: PaintMatte, glows: GlowOver[] = []): LabelPaint[] {
+  const { width: w, height: h } = frame;
   let opaque: Uint8Array | undefined;
   if (matte || glows.length) {
     opaque = new Uint8Array(labels.length);
@@ -103,7 +124,7 @@ export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number,
   if (glows.length) {
     own = { width: w, height: h, data: new Uint8ClampedArray(frame.data) };
     for (const g of glows) {
-      const opacity = glowField(g, labels, w, h);
+      const { opacity } = g;
       for (const l of g.labelIds) glowOf.set(l, { opacity, color: g.color });
       const G = [g.color.r, g.color.g, g.color.b];
       for (let i = 0; i < w * h; i++) {

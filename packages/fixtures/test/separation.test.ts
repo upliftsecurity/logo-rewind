@@ -1,13 +1,16 @@
 // Separation on the test logos, checked against their manifests: the shapes
-// each splits into, its fades, its glows, its paint kinds, and the warnings
-// it raises.
+// each splits into, before and after the merge or split corrections #4
+// allows, its fades, its glows, its paint kinds, and the warnings it raises.
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import {
   SEPARATION_LAYERS,
+  StepRegistry,
   createDocument,
   documentToSvg,
+  mergeShapesStep,
   separate,
+  splitShapeStep,
   svgToDocument,
   validateDocument,
   type ImageLayer,
@@ -59,9 +62,8 @@ function labelAt(doc: LogoDocument, p: Point): number {
   return labels.data[fy * labels.width + fx]!;
 }
 
-/** Each shape's regions, and each region's shapes. */
-function regions(id: string): { ofShape: Map<string, Set<number>>; ofRegion: Map<number, Set<string>>; count: number } {
-  const { doc, manifest } = separation(id);
+/** Each shape's regions, and each region's shapes, in a separation of the logo. */
+function regionsOf(doc: LogoDocument, manifest: FixtureManifest): { ofShape: Map<string, Set<number>>; ofRegion: Map<number, Set<string>>; count: number } {
   const ofShape = new Map<string, Set<number>>();
   const ofRegion = new Map<number, Set<string>>();
   for (const shape of manifest.shapes) {
@@ -72,24 +74,38 @@ function regions(id: string): { ofShape: Map<string, Set<number>>; ofRegion: Map
   return { ofShape, ofRegion, count: labelsOf(doc).paints!.length };
 }
 
+const regions = (id: string) => regionsOf(separation(id).doc, separation(id).manifest);
+
 /**
- * Shapes that come out split where #4 allows a correction: a junction under
- * 3 px wide, one merge each. The wordmark K in concept-c-kansei meets its
- * arms through a bridge 1 to 2 px wide (fixtures/logos/README.md).
+ * The merge or split corrections each logo needs to reach its manifest's
+ * shapes, as the manifest shapes to merge back together. #4 allows at most 5
+ * on the knot, and elsewhere only at junctions under 3 px wide, one merge or
+ * split each: the wordmark K in concept-c-kansei meets its arms through a
+ * bridge 1 to 2 px wide (fixtures/logos/README.md).
  */
-const ALLOWED_SPLITS: Record<string, Record<string, number>> = {
-  'concept-c-kansei': { 'letter-K': 2 },
+const CORRECTIONS: Record<string, string[]> = {
+  'concept-c-kansei': ['letter-K'],
 };
+const MAX_CORRECTIONS: Record<string, number> = { 'concept-b-knot': 5 };
 
 /** The manifest's name for each paint kind separation gives. */
 const MANIFEST_PAINT: Record<PaintKind, ManifestPaint> = { solid: 'solid', fade: 'simple-fade', complex: 'complex-shading' };
 
-/**
- * Logos that need merge or split corrections before their paint kinds can be
- * judged (#4 allows at most 5 on the knot); every other logo splits into its
- * manifest's shapes as it is.
- */
-const NEEDS_CORRECTIONS = new Set(['concept-b-knot']);
+const corrections = new StepRegistry().register(mergeShapesStep).register(splitShapeStep);
+const correctedDocs = new Map<string, LogoDocument>();
+/** The logo's separation after its corrections, each run as the step the app runs. */
+function corrected(id: string): LogoDocument {
+  let doc = correctedDocs.get(id);
+  if (!doc) {
+    doc = separation(id).doc;
+    for (const [k, shape] of (CORRECTIONS[id] ?? []).entries()) {
+      const shapes: number[] = [...regionsOf(doc, separation(id).manifest).ofShape.get(shape)!];
+      doc = corrections.apply('merge-shapes', { shapes }, doc, `${id}-corrected-${k + 1}`).document;
+    }
+    correctedDocs.set(id, doc);
+  }
+  return doc;
+}
 
 /**
  * Where the knot's bands pass under one another, from its manifest: a band
@@ -110,7 +126,7 @@ const KNOT_CROSSINGS = [
 describe('separation on the test logos', { timeout: 600_000 }, () => {
   const ids = fixtureIds();
 
-  test.each(ids)('%s splits into the shapes its manifest lists, with no specks', (id) => {
+  test.each(ids)('%s splits into the shapes its manifest lists, with no specks, but where #4 allows a correction', (id) => {
     const { doc } = separation(id);
     expect(validateDocument(doc)).toEqual([]);
     const { ofShape, ofRegion, count } = regions(id);
@@ -118,7 +134,20 @@ describe('separation on the test logos', { timeout: 600_000 }, () => {
     // No region holds two shapes, and every region holds a shape: no specks.
     for (const [l, shapes] of ofRegion) expect([...shapes], `region ${l}`).toHaveLength(1);
     expect(ofRegion.size).toBe(count);
-    for (const [shape, ls] of ofShape) expect(ls.size, shape).toBe(ALLOWED_SPLITS[id]?.[shape] ?? 1);
+    // A shape the logo's corrections merge back comes out in one more region per correction.
+    const merges = (shape: string) => (CORRECTIONS[id] ?? []).filter((s) => s === shape).length;
+    for (const [shape, ls] of ofShape) expect(ls.size, shape).toBe(1 + merges(shape));
+  });
+
+  test.each(ids)("%s reaches its manifest's shapes, with no specks, after at most the corrections #4 allows", (id) => {
+    expect((CORRECTIONS[id] ?? []).length).toBeLessThanOrEqual(MAX_CORRECTIONS[id] ?? (CORRECTIONS[id] ?? []).length);
+    const doc = corrected(id);
+    expect(validateDocument(doc)).toEqual([]);
+    const { ofShape, ofRegion, count } = regionsOf(doc, separation(id).manifest);
+    expect(ofRegion.has(0), 'a point on the background').toBe(false);
+    for (const [l, shapes] of ofRegion) expect([...shapes], `region ${l}`).toHaveLength(1);
+    expect(ofRegion.size).toBe(count);
+    for (const [shape, ls] of ofShape) expect(ls.size, shape).toBe(1);
   });
 
   test.each(ids)('%s: every shape the manifest marks as a fade is exactly one region', (id) => {
@@ -157,13 +186,15 @@ describe('separation on the test logos', { timeout: 600_000 }, () => {
     }
   });
 
-  test.each(ids.filter((id) => !NEEDS_CORRECTIONS.has(id)))("%s: every shape's paint kind matches its manifest's", (id) => {
-    const { doc, manifest } = separation(id);
-    const { ofShape } = regions(id);
+  test.each(ids)("%s: after its corrections, every shape's paint kind matches its manifest's, but where the manifest can't tell", (id) => {
+    const doc = corrected(id);
+    const { manifest } = separation(id);
+    const { ofShape } = regionsOf(doc, manifest);
     const paints = labelsOf(doc).paints!;
     for (const shape of manifest.shapes) {
       if (shape.paint === 'undetermined') continue;
-      for (const l of ofShape.get(shape.id)!) expect(MANIFEST_PAINT[paints[l - 1]!.kind], shape.id).toBe(shape.paint);
+      const [l] = ofShape.get(shape.id)!;
+      expect(MANIFEST_PAINT[paints.find((p) => p.labelId === l)!.kind], shape.id).toBe(shape.paint);
     }
   });
 

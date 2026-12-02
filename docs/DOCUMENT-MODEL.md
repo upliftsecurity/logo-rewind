@@ -213,6 +213,37 @@ logo coordinates that show where.
 
 `texture` and `sparkles` are effects v1 doesn't rebuild.
 
+### Corrections
+
+Where separation splits a shape it shouldn't, or joins two that should stay
+apart, two steps correct it:
+
+- `merge-shapes`, with params `{ shapes: number[] }`: the shapes become one,
+  numbered with the lowest of their numbers.
+- `split-shape`, with params `{ shape: number, cut: [x, y][] }`: the shape is
+  cut along a line through two or more points, in logo coordinates. The cut
+  must divide a connected part of the shape into pieces at least as large as
+  the smallest shape separation keeps. The largest piece keeps the shape's
+  number, and the others take new ones, after the highest in the map. Pixels
+  on the cut, and slivers it cuts off, join the piece next to them closest in
+  colour. Parts of the shape the cut doesn't divide (a shape may be in
+  several parts, cut apart by another shape) join the nearest piece, so a cut
+  can't separate parts that don't touch.
+
+Every other shape keeps its number, so a corrected map may skip some. A
+correction changes only the shape-label map and what follows from it. The
+shapes it makes get their flat colour, paint kind and fit again, found as
+separation finds them: from the opened image cropped as the `source` layer's
+bounds record, each pixel at the opacity the paint samples give it, under any
+glow at its layer's opacity. In the outlines, the edge between merged shapes
+is no longer an outline, and a cut is a hard edge. A shading-order warning
+between merged shapes goes, others name the merged shape, and two that come
+to name the same shapes in the same order become one. A warning naming a
+split shape names, for each of its places, the piece with the most pixels
+there. A glow over a merged or split shape lies over what it becomes. The
+paint samples, the glow layers and every other shape's paint stay as they
+are.
+
 ## Steps and versions
 
 Every document is one **version**, named by its `version` id. A **step**
@@ -303,7 +334,9 @@ record with the time now, so a reopened timeline counts as just used.
 
 `versionPicture(document)` says what a version shows: its shapes if it has
 any; otherwise its shape-label map, each label in its flat colour and the
-background in the document's background colour; otherwise the opened image.
+background in the document's background colour, with the map's numbers and
+warnings so a viewer can tell the shapes apart and show where it warns;
+otherwise the opened image.
 `sourcePlacement(document)` is the matrix from the version's logo
 coordinates to the opened image's pixels.
 

@@ -74,7 +74,8 @@ export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/out
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
 export { measureResult, type MeasureInput, type MeasureReport } from './measure/measure.ts';
 
-export { FLAT_MIN_OPACITY, SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, splitShapes } from './separate/separate.ts';
+export { FLAT_MIN_OPACITY, SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, shapePaints, splitShapes, type GlowOver } from './separate/separate.ts';
+export { CorrectionError, mergeShapes, mergeShapesStep, splitShape, splitShapeStep, type MergeParams, type SplitParams } from './separate/correct.ts';
 export { NoLogoError, SEPARATE_FRAME, cropToLogo, cropTransparent, standInBackground, type Crop } from './separate/crop.ts';
 export { MATTE, OUTLINE, matteShapes, outlineMarks } from './separate/matte.ts';
 export { ORDER, shadingOrder } from './separate/order.ts';
@@ -142,4 +143,4 @@ export {
 } from './timeline/store.ts';
 export { CappedStore, HistoryCapError, saveSizeBound, type CapOptions } from './timeline/capped-store.ts';
 export { PixelIds, type PixelArray, type PixelRef, type StoredDocument, type StoredPixels, type StoredValue } from './timeline/snapshot.ts';
-export { labelColor, shapeMap, sourcePlacement, versionPicture, type PictureContent, type VersionPicture } from './timeline/picture.ts';
+export { labelColor, shapeMap, sourcePlacement, versionPicture, type LabelMap, type PictureContent, type VersionPicture } from './timeline/picture.ts';
