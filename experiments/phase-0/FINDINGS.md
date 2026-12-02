@@ -1,9 +1,11 @@
 # Phase 0 findings
 
 What actually goes wrong when an AI-generated logo is turned into SVG, measured
-on the owner's three concepts, and what to build on. Every number here comes
-from [results/summary.md](results/summary.md) (generated from
-`results/metrics.json` and `results/defects.json`); the pictures are on the
+on the owner's three concepts, and what to build on. Every measured number
+here comes from [results/summary.md](results/summary.md) (generated from
+`results/metrics.json` and `results/defects.json`); counts of the Claude
+redraw's own elements come from its SVGs, and its timing from the run record
+in [claude-redraw/PROMPT.md](claude-redraw/PROMPT.md). The pictures are on the
 comparison page, [report/index.html](report/index.html). How each step and
 measurement works is in [README.md](README.md).
 
@@ -11,10 +13,11 @@ Sizes are in pixels at the measurement scale: the logo's longer side is 1024 px.
 
 ## In short
 
-- **The AI drawings' geometry is nearly right already.** Straight edges are
-  within 2 px of a true line, arcs within 1.5 px of a circle, stroke widths
-  within about 3%. The umbrella's wobble, near-circles and uneven widths are
-  real but small on these inputs.
+- **The AI drawings' geometry is nearly right already.** The longest straight
+  edges bow by at most 1.7 px over up to 536 px, the longest arcs fit a circle
+  to within 0.61 px RMS, and stroke widths agree within about 3%. The
+  umbrella's wobble, near-circles and uneven widths are real but small on
+  these inputs.
 - **The damage comes from the paint and from tracing it.** Fades turn into
   colour bands (half again as much edge as the original), bands erase real
   edges, dark fade ends turn into solid fills, and tracers spend up to 81
@@ -22,10 +25,11 @@ Sizes are in pixels at the measurement scale: the logo's longer side is 1024 px.
 - **Tracers place outlines accurately; the Claude redraw understands the
   design.** Traced edges sit within 2 px of the original's for 95.5 to 99.6%
   of their length. Claude's hand-drawn outlines manage 74 to 87%, and none of
-  Kansei's letters reach IoU 0.98. But Claude uses 76 to 128 points per logo
-  (10 to 13% of the baseline), names every shape, reads the knot's
-  over/under weave, and paints the lotus's glow with gradients (mean ΔE 3.1
-  to 3.7 on five of six shapes, where every tracer is at 5.6 or worse).
+  Kansei's letters reach IoU 0.98. But Claude's final drawings use 76 to 128
+  points per logo (10 to 13% of the baseline), name every shape, read the knot's
+  over/under weave, and paint the lotus's glow with gradients (mean ΔE 3.1
+  to 3.7 on five of six shapes, where every tracer of the quantized image is
+  at 5.6 or worse).
 - **Recommendation for phases 3 and 4: tracer plus fitting, on separated
   shapes.** Trace the shape-label image from phase 2 with VTracer 1.0 (its
   MIT-licensed WebAssembly build), then fit lines, arcs and curves. Keep the
@@ -49,11 +53,11 @@ Three inputs, as the owner supplied them:
 |-------|---------------|
 | `concept-a-lotus` | Fades and a glow that runs across several shapes, on a near-black background |
 | `concept-b-knot` | Metallic shading that decides which band crosses over which |
-| `concept-c-kansei` | A mark plus lettering on a light background: flat colours, one simple fade, and the thinnest strokes |
+| `concept-c-kansei` | A mark plus lettering on a light background: flat colours, two simple fades, and the thinnest strokes |
 
 No thin-line or solid-colour logo arrived before measuring started, so the
-thin-stroke input is **`concept-c-kansei`**: its lettering's strokes are 38 to
-52 px wide at this scale, the thinnest shapes in the set.
+thin-stroke input is **`concept-c-kansei`**: its six thinnest shapes, all
+letters, are 40 to 50 px thick at this scale, the thinnest in the set.
 
 Every method starts from the same crop. The tracers trace the quantized image
 (lotus and knot in 6 colours, Kansei in 4). The Claude redraw saw the cropped
@@ -96,33 +100,34 @@ These are what a rebuild has to correct, and how big they are.
 - **Circles and arcs are close, and consistent.** Kansei's i-dot is round to
   0.63 px RMS (radius 27.9, axis ratio 1.01). The knot's four outer arcs have
   radii 407.6 to 411.3, within 0.9% of each other, and the star's four
-  concave sides 108.1 to 110.6. Curved outline stretches fit a circle within
-  1.5 px on all three logos.
+  concave sides 108.1 to 110.6. The longest curved stretches on all three
+  logos fit a circle to 0.24 to 0.61 px RMS.
 - **Near-symmetry, not exact.** The lotus mirrors about x = 537 with logo IoU
   0.994. Its wings mirror each other within 1.4 px, but its upright petals
   only within 17.0 px, and the flame and the centre are 7.2 and 3.6 px off
-  their own mirror images. The knot's outline
-  mirrors left to right and top to bottom: its four outer arcs' centres sit
-  within about 2 px of mirror images. But it is not square. The centres form
-  a 215 × 154 px rectangle, so a quarter turn overlaps only 0.74. Its shading
-  also differs side to side with the weave, so its visible shapes mirror at
-  only 0.87. Whether the knot's proportions are intended is the owner's call;
-  a rebuild that "squares" it would change the design.
+  their own mirror images. The knot's outline mirrors left to right and top to
+  bottom: its four outer arcs' centres, (651,437), (436,438), (649,591) and
+  (434,592), mirror each other to within about 2 px across the lines x = 542.5
+  and y = 514.5. But it is not square. The centres form a 215 × 154 px
+  rectangle, so a quarter turn overlaps only 0.74. Its shading also differs
+  side to side with the weave, so its visible shapes mirror at only 0.87.
+  Whether the knot's proportions are intended is the owner's call; a rebuild
+  that "squares" it would change the design.
 - **Widths are even.** At mid x-height Kansei's vertical stems measure 38 to
-  40 px (K, a, n, n, i); the knot's bands 96 to 102 px wherever they're
-  measured cleanly.
+  40 px (K, a, both legs of the n, i); the knot's bands 98 to 102 px wherever
+  they're measured cleanly.
 - **Ambiguous junctions.** Kansei's K arms meet its stem through a soft grey
   bridge a pixel or two wide, so they are one shape or two depending on a
   threshold. The slit in the K mark narrows to the same kind of point. These
   are the places where methods disagree with the reference.
 - **Fades into the background.** The lotus flame's dark top fades into the
   background, so 27% of its outline has no edge at all. The knot's shading
-  darkens to the background colour beside its crossings, so 14 to 27% of the
-  outlines of four of its eight facets vanish.
+  darkens to the background colour beside its crossings, so 14.5 to 26.8% of
+  the outlines of four of its eight facets vanish.
 - **Noise is low.** The backgrounds stay within ΔE 1 of their colour for 95%
-  of pixels (mean 0.07 to 0.52), with a few specks up to ΔE 9. Flat shapes
-  vary inside by mean ΔE 1.3 to 2.0 (Kansei's letters); no flat redraw can
-  score below that.
+  of pixels (mean 0.07 to 0.52), with a few specks up to ΔE 9. Kansei's flat
+  shapes vary inside by mean ΔE 1.3 to 2.0; no flat redraw can score below
+  that.
 
 The wobble, near-circles and uneven widths the umbrella expects are present,
 but 2 px or less on these inputs. The large problems come from the paint
@@ -133,11 +138,13 @@ but 2 px or less on these inputs. The large problems come from the paint
 - **Fades become bands.** Quantized to 6 colours, the lotus and the knot get
   48 to 54% more edge length than the original has: band edges where the
   original fades. On the lotus no shape meets the colour target (worst mean
-  ΔE 11.4, p95 20.9). On the knot all eight shapes *pass* it (worst 5.0 /
-  8.6) while plainly banded: the colour target can't see banding.
+  ΔE 11.4 to 11.5, p95 20.9 to 21.2). On the knot VTracer and ImageTracerJS
+  *pass* it on all eight shapes (worst 4.9 / 8.6 and 5.0 / 8.5), and Potrace
+  on seven, while plainly banded: the colour target can't see banding.
 - **Bands erase real edges.** Where two shapes fall into the same band, their
   edge disappears. The lotus flame's lower edge (a 155 to 159 px stretch) and
-  the knot's folds (98 px) are missing from every trace. Otherwise traced
+  the knot's folds (98 px) are missing from every trace of the quantized
+  image. Otherwise traced
   edges are accurate: 95.5 to 99.6% of the original's hard edges are within
   2 px of a traced edge.
 - **Points pile up on straight lines and circles.** A straight edge needs no
@@ -147,10 +154,10 @@ but 2 px or less on these inputs. The large problems come from the paint
   quantizing its fade split it in two. In total, VTracer on the quantized
   image uses 128 to 212% of the baseline's points, Potrace 65 to 119%,
   ImageTracerJS 81 to 151%.
-- **Tracing adds little wobble of its own.** Along those straight edges the
-  traced outlines wobble by at most 1.4 px RMS, close to the original's own
-  pixel steps. At this size the problem is how many points describe a line,
-  not where they are.
+- **Tracing adds some wobble, well inside the edge rule.** Along those
+  straight edges the traced outlines wobble by up to 1.4 px RMS (the knot),
+  where the original's own outline wobbles by at most 0.46 px. At this size
+  the problem is how many points describe a line, not where they are.
 - **Seams.** Potrace, traced one colour at a time, leaves hairline gaps where
   colour layers meet: 829 to 4,006 px of background showing through inside
   the logo. VTracer's stacked layers leave 25 to 183 px, ImageTracerJS's 1 px
@@ -178,27 +185,29 @@ but 2 px or less on these inputs. The large problems come from the paint
   within 2 px rose from 58.2% to 86.9% and its extra edges fell from 23.0% to
   0.7%; the knot's rose from 55.0% to 74.1%. A redraw from looking alone is
   not usable; it needs to see its own render.
-- **Butted pieces show seams.** The knot is drawn as 21 visible pieces
-  (4 lobes, 4 bands, 6 crossings, the star and 6 overlays). Where they meet, faint
-  hairlines appear: 16.7% extra edge length.
+- **Butted pieces show seams.** The knot is drawn as 21 visible pieces (4
+  lobes, 4 bands, 6 crossings, the star and 6 overlays). Where they meet,
+  faint hairlines appear: 16.7% extra edge length.
 - **Geometry is clean.** 0 to 4 anchor points on each straight edge, the
-  i-dot as one `<circle>`, mirrored parts mirrored exactly, every shape named
+  i-dot as one `<circle>`, the lotus's mirrored parts mirrored exactly (the
+  knot's are mirrored with corrections per lobe), every shape named
   (`petal-lower-left`, `letter-e`, `crossing-top-left`).
 - **Paint is the best measured on fades.** The lotus uses 11 gradients (8
   radial, 5 of them stretched into ellipses with a transform; 6 fade to
-  transparent as overlays). Five of its six shapes reach mean ΔE 3.1 to 3.7;
-  the centre, 6.2. The knot uses 16 mostly linear gradients, with 6
+  transparent, 5 of them overlays). Five of its six shapes reach mean ΔE 3.1
+  to 3.7; the centre, 6.2. The knot uses 16 mostly linear gradients, with 6
   overlays (5 darkening, 1 lightening), clipped to their lobes.
 
 ### At small sizes
 
 - **Gaps close.** Kansei's mark is three shapes separated by 8 to 9 px gaps:
-  0.13 px at 16 px and 0.25 to 0.28 px at 32 px, so the mark becomes one
-  blob. Its letters are 15 to 20 px apart (0.23 to 0.31 px at 16 px). The
+  0.13 to 0.14 px at 16 px and 0.25 to 0.28 px at 32 px, so the mark becomes
+  one blob. Its letters are 15 to 31.5 px apart (0.23 to 0.49 px at 16 px),
+  and the i's dot is 19 px above its stem. The
   knot's band ends are 7.9 px apart (0.25 px at 32 px).
-- **Strokes thin out.** Kansei's letters are 40 to 50 px thick: 0.63 to 0.78
-  px at 16 px and 1.25 to 1.56 px at 32 px. The lettering is unreadable at
-  16 px in every method, the original included.
+- **Strokes thin out.** Kansei's six thinnest shapes, all letters, are 40 to
+  50 px thick: 0.63 to 0.78 px at 16 px and 1.25 to 1.56 px at 32 px. The
+  lettering is unreadable at 16 px in every method, the original included.
 - **The background matters more than the method.** Kansei's dark lettering
   disappears on a dark background; on white, the lotus and knot keep their
   dark shading as visible fills in every trace.
@@ -219,8 +228,8 @@ is then fitted as flat, or as a linear or radial gradient with 2 or 3 stops.
 
 | Input | Shapes | What worked | Where it failed |
 |-------|--------|-------------|-----------------|
-| Kansei | 11 | Every shape and letter, each with a fully hard outline. Nine are flat (mean ΔE 1.3 to 2.0, the noise floor); the leaf and the i-dot are simple 2-stop fades (0.9 and 2.0) | The K's stem and arms split at their soft junction (a threshold call either way) |
-| Lotus | 6 | Petals, wings, centre and flame, all hard-edged except the flame's top | The flame's top fades into the background, so where it ends is a threshold. The peach glow runs across the wings, the centre and the flame, and no per-shape gradient can draw it: the wings' best 3-stop radial fit leaves mean ΔE 7.1, p95 14.7 |
+| Kansei | 11 | Every shape and letter, with outlines 97.6 to 100% hard. Nine are flat (mean ΔE 1.3 to 2.0, the noise floor); the leaf and the i-dot are simple 2-stop fades (0.9 and 2.0) | The K's stem and arms split at their soft junction (a threshold call either way) |
+| Lotus | 6 | Petals, wings, centre and flame, with outlines 95.8 to 100% hard except the flame's (73.1%, its top) | The flame's top fades into the background, so where it ends is a threshold. The peach glow runs across the wings, the centre and the flame, and no per-shape gradient can draw it: the wings' best 3-stop radial fit leaves mean ΔE 7.1, p95 14.7 |
 | Knot | 8 | The star, and the bands where their edges are hard | Shading decides which band is on top. Under-crossings darken into the background, so bands lose their ends; one band splits at its folds while two different bands join where their shading is continuous. The best 2–3 stop gradient leaves the two largest facets at p95 ΔE 15.7 and 22.3 |
 
 Separating first fixes the tracers' worst defects. Traced from the
@@ -249,11 +258,11 @@ geometry fitting**, not on a Claude redraw.
   0 to 1 px in stacked mode, where each shape runs under its neighbour.
   Export (phase 8) should stack shapes or overlap them slightly. Potrace's
   per-layer traces leave up to 4,006 px.
-- *Why fitting is worth it.* The AI geometry is within 2 px of true lines
-  and 1.5 px of true arcs, so replacing traced curves with lines, arcs and
-  circles stays inside the 2 px edge rule. It removes the points tracers
-  waste: VTracer puts 8 to 81 on a single straight edge, Claude's hand
-  drawing 0 to 4.
+- *Why fitting is worth it.* The AI's straight edges bow by at most 1.7 px and
+  its arcs fit circles to within 0.61 px RMS, so replacing traced curves with
+  lines, arcs and circles stays inside the 2 px edge rule. It removes the
+  points tracers waste: VTracer puts 8 to 81 on a single straight edge,
+  Claude's hand drawing 0 to 4.
 - *What phase 4 should fit.* Lines (bows up to 1.7 px over 536 px still
   count as straight), circular arcs (radius found by least squares; the
   knot's arcs agree within 0.9%), full circles, and smooth curves for the
@@ -361,21 +370,20 @@ These are proposals; the owner signs off on any change.
 
 - **Mean ΔE 5 is reachable** with hand-placed 2 to 5 stop gradients and
   overlays: 23 of 25 shape means meet it (the lotus's centre at 6.2, a knot
-  facet at 5.03). **The p95 of 10 is the binding limit**, and it mixes two
-  errors: paint, and outline error that puts the wrong colour inside the
-  shape.
-  *Proposal:* measure colour inside both the original's and the result's
-  outline (each eroded by 2 px), so outline errors are judged once, by the
-  edge rule.
+  facet at 5.03, which the summary rounds to 5.0). **The p95 of 10 is the
+  binding limit**, and it mixes two errors: paint, and outline error that puts
+  the wrong colour inside the shape. *Proposal:* measure colour inside both
+  the original's and the result's outline (each eroded by 2 px), so outline
+  errors are judged once, by the edge rule.
 - **"Simple fade" needs a definition.** The lotus's wings, centre and flame
-  are shaded in more than one direction, and no 2 to 3 stop gradient fits
-  them within p95 10 even in principle (best fits: 12.3 to 19.9).
-  *Proposal:* a shape is solid or a simple fade when its best 2 to 3 stop
-  linear or radial fit to the original reaches p95 ≤ 10 (phase 0's
-  separation reports this for each shape, in `fixtures/separation/`). Other shapes are complex shading, covered by
-  v1's warning. On that definition, the redraw meets the target on both of the
-  lotus's simple shapes, 4 of the knot's 5, and, inside both outlines, all 11
-  of Kansei's.
+  are shaded in more than one direction, and no 2 to 3 stop gradient fits them
+  within p95 10 even in principle (best fits: 12.3 to 19.9). *Proposal:* a
+  shape is solid or a simple fade when its best 2 to 3 stop linear or radial
+  fit to the original reaches p95 ≤ 10 (phase 0's separation reports this for
+  each shape, in `fixtures/separation/`). Other shapes are complex shading,
+  covered by v1's warning. On that definition, the redraw meets the target on
+  both of the lotus's simple shapes, 4 of the knot's 5, and, inside both
+  outlines, all 11 of Kansei's.
 - **The colour target can't see banding.** VTracer's 6-colour knot passes
   it on every shape while 48% of its edge length is band edges the original
   doesn't have.
@@ -441,13 +449,13 @@ means, not the comparison between tracers and the redraw:
   as the tracers rather than ahead of them.
 - The sampling read colour only. The knot's geometry was read by eye, so its
   outline scores (55.0% → 74.1% of edges within 2 px) are unaffected.
-- The knot's draft is not a "looking alone" draft for colour. Its colours
-  were already 7 of 8 shapes within target (worst 4.7 / 10.6), and revision
-  didn't improve them (final: 7 of 8, worst 5.0 / 12.5). So the knot can't
+- The knot's draft is not a "looking alone" draft for colour. Its colours were
+  already 7 of 8 shapes within target (worst 4.7 / 10.6), and revision didn't
+  change how many pass (final: 7 of 8, worst 5.0 / 12.5). So the knot can't
   show whether revision improves colour. The lotus can: its draft, from
   looking alone, had 2 of 6 shapes within target (worst 10.8 / 17.1), and
-  revision with sampling brought five of its shape means from 3.4 to 6.4
-  down to 3.1 to 3.7.
+  revision with sampling brought five of its shape means from 3.4 to 6.4 down
+  to 3.1 to 3.7.
 - On colour the knot is a near tie either way: tracers 7 or 8 of 8 within
   target (worst 5.0 / 8.6), the redraw 7 of 8. The lotus, where the
   sampling followed the rules, is where the redraw's paint clearly wins.
