@@ -1,0 +1,206 @@
+// The measurement frame: the pixel grid every measurement is made on. The
+// logo's extent comes from the shape-label map (its labelled pixels); the
+// frame scales that extent so its longer side is 1024 px and adds a margin.
+import type { Color, ImageLayer, LabelLayer, Matrix, Point, RgbaImage } from '../model/types.ts';
+import { compositeOver, imageToLab } from './color-math.ts';
+import { hardEdges } from './hard-edges.ts';
+import { components, dilate } from './raster-ops.ts';
+import { resampleImage, resampleLabels, type AxisMap } from './resample.ts';
+
+export const FRAME = {
+  /** The logo's longer side, in frame pixels. */
+  LOGO_SIZE: 1024,
+  /** Background around the logo, in frame pixels. */
+  MARGIN: 32,
+};
+
+/**
+ * The label contract with phase 2: a shape-label map must have at least
+ * FRAME.LOGO_SIZE label pixels across the logo's longer side, so it is only
+ * ever shrunk onto the frame (by majority) and never enlarged into blocks.
+ */
+export class LabelContractError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LabelContractError';
+  }
+}
+
+export interface Frame {
+  /** Size in pixels. */
+  width: number;
+  height: number;
+  /** Frame pixels per logo unit. */
+  scale: number;
+  /** Logo coordinates of the frame's top-left corner. */
+  originX: number;
+  originY: number;
+}
+
+/** The transform from logo coordinates to frame pixels. */
+export function frameMatrix(f: Frame): Matrix {
+  return [f.scale, 0, 0, f.scale, -f.originX * f.scale, -f.originY * f.scale];
+}
+
+export function logoToFrame(f: Frame, p: Point): Point {
+  return { x: (p.x - f.originX) * f.scale, y: (p.y - f.originY) * f.scale };
+}
+
+function axisMaps(f: Frame, bounds: { x: number; y: number; width: number; height: number }, pw: number, ph: number) {
+  const x: AxisMap = { scale: (f.scale * bounds.width) / pw, offset: (bounds.x - f.originX) * f.scale };
+  const y: AxisMap = { scale: (f.scale * bounds.height) / ph, offset: (bounds.y - f.originY) * f.scale };
+  return { x, y };
+}
+
+/**
+ * The frame for a shape-label map. Throws LabelContractError for a map with
+ * no labelled pixels, or one coarser than the label contract allows.
+ */
+export function frameFromLabels(layer: LabelLayer): Frame {
+  const { width: lw, height: lh, data } = layer;
+  let u0 = lw;
+  let v0 = lh;
+  let u1 = -1;
+  let v1 = -1;
+  for (let v = 0; v < lh; v++) {
+    for (let u = 0; u < lw; u++) {
+      if (!data[v * lw + u]) continue;
+      if (u < u0) u0 = u;
+      if (u > u1) u1 = u;
+      if (v < v0) v0 = v;
+      if (v > v1) v1 = v;
+    }
+  }
+  if (u1 < 0) throw new LabelContractError('The shape-label map has no labelled pixels, so there is no logo to measure');
+  const sx = layer.bounds.width / lw; // logo units per label pixel
+  const sy = layer.bounds.height / lh;
+  const x0 = layer.bounds.x + u0 * sx;
+  const x1 = layer.bounds.x + (u1 + 1) * sx;
+  const y0 = layer.bounds.y + v0 * sy;
+  const y1 = layer.bounds.y + (v1 + 1) * sy;
+  const longerLabelPx = x1 - x0 >= y1 - y0 ? u1 + 1 - u0 : v1 + 1 - v0;
+  if (longerLabelPx < FRAME.LOGO_SIZE - 1e-6) {
+    throw new LabelContractError(
+      `The shape-label map has ${Math.round(longerLabelPx)} pixels across the logo's longer side; ` +
+        `the label contract needs at least ${FRAME.LOGO_SIZE}, so the map is shrunk, never enlarged, for measuring`,
+    );
+  }
+  const scale = FRAME.LOGO_SIZE / Math.max(x1 - x0, y1 - y0);
+  return {
+    width: Math.ceil((x1 - x0) * scale - 1e-9) + 2 * FRAME.MARGIN,
+    height: Math.ceil((y1 - y0) * scale - 1e-9) + 2 * FRAME.MARGIN,
+    scale,
+    originX: x0 - FRAME.MARGIN / scale,
+    originY: y0 - FRAME.MARGIN / scale,
+  };
+}
+
+/** The label map on the frame grid. */
+export function labelsOnFrame(f: Frame, layer: LabelLayer): Uint16Array {
+  const { x, y } = axisMaps(f, layer.bounds, layer.width, layer.height);
+  return resampleLabels(layer.data, layer.width, layer.height, x, y, f.width, f.height);
+}
+
+/** The backgrounds an image is measured over: its own, or white and black when it is transparent. */
+export function measurementBackgrounds(background: Color | null): Color[] {
+  return background ? [background] : [WHITE, BLACK];
+}
+
+export const WHITE: Color = { r: 255, g: 255, b: 255 };
+export const BLACK: Color = { r: 0, g: 0, b: 0 };
+
+/** Where an original image's hard edges are, for looking up frame positions. */
+export interface HardEdgeLookup {
+  /** Hard-edge band, dilated by about 1 px, on the detector's grid. */
+  near: Uint8Array;
+  /** Centre lines of chains at least MIN_EDGE_CHAIN frame px long, as frame points. */
+  centreLines: Point[];
+  /** Edge length each centre-line point stands for, in frame px. */
+  centreLineStep: number;
+  isHardAt(frameX: number, frameY: number): boolean;
+}
+
+/** Hard-edge chains shorter than this (frame px) are noise, not edges (phase 0's value). */
+export const MIN_EDGE_CHAIN = 20;
+
+/** How far from a hard-edge pixel (detector px) a position still counts as on the edge. */
+const HARD_NEAR = 1.5;
+
+/**
+ * Finds the original's hard edges. The detector runs at the coarser of the
+ * image's own resolution and the frame's: on an enlarged image, a sharp step
+ * would be spread over several frame pixels and look like a fade. For a
+ * transparent original, an edge is hard if it is hard over either backdrop.
+ */
+export function originalHardEdges(f: Frame, original: ImageLayer, backgrounds: Color[]): HardEdgeLookup {
+  const img = original.image;
+  const { x, y } = axisMaps(f, original.bounds, img.width, img.height);
+  const native = x.scale > 1 || y.scale > 1;
+  let grid: RgbaImage;
+  let toGrid: (fx: number, fy: number) => [number, number];
+  let fromGrid: (gx: number, gy: number) => Point;
+  let framePxPerGridPx: number;
+  if (native) {
+    // Crop the image to the frame (plus room for the blur) and detect there.
+    const pad = 12;
+    const ux0 = Math.max(0, Math.floor((0 - x.offset) / x.scale) - pad);
+    const ux1 = Math.min(img.width, Math.ceil((f.width - x.offset) / x.scale) + pad);
+    const uy0 = Math.max(0, Math.floor((0 - y.offset) / y.scale) - pad);
+    const uy1 = Math.min(img.height, Math.ceil((f.height - y.offset) / y.scale) + pad);
+    const cw = Math.max(1, ux1 - ux0);
+    const ch = Math.max(1, uy1 - uy0);
+    const data = new Uint8ClampedArray(cw * ch * 4);
+    for (let r = 0; r < ch; r++) {
+      const src = ((uy0 + r) * img.width + ux0) * 4;
+      data.set(img.data.subarray(src, src + cw * 4), r * cw * 4);
+    }
+    grid = { width: cw, height: ch, data };
+    toGrid = (fx, fy) => [(fx - x.offset) / x.scale - ux0, (fy - y.offset) / y.scale - uy0];
+    fromGrid = (gx, gy) => ({ x: (gx + ux0) * x.scale + x.offset, y: (gy + uy0) * y.scale + y.offset });
+    framePxPerGridPx = Math.max(x.scale, y.scale);
+  } else {
+    grid = resampleImage(img, x, y, f.width, f.height);
+    toGrid = (fx, fy) => [fx, fy];
+    fromGrid = (gx, gy) => ({ x: gx, y: gy });
+    framePxPerGridPx = 1;
+  }
+  const { width: gw, height: gh } = grid;
+  const band = new Uint8Array(gw * gh);
+  const thin = new Uint8Array(gw * gh);
+  for (const bg of backgrounds) {
+    const e = hardEdges(imageToLab(compositeOver(grid, bg)), gw, gh);
+    for (let i = 0; i < gw * gh; i++) {
+      band[i] = band[i]! | e.band[i]!;
+      thin[i] = thin[i]! | e.thin[i]!;
+    }
+  }
+  const near = dilate(band, gw, gh, HARD_NEAR);
+  const cc = components(thin, gw, gh, true);
+  const centreLines: Point[] = [];
+  for (let i = 0; i < gw * gh; i++) {
+    if (!thin[i] || cc.sizes[cc.labels[i]!]! * framePxPerGridPx < MIN_EDGE_CHAIN) continue;
+    const gx = i % gw;
+    const gy = (i - gx) / gw;
+    centreLines.push(fromGrid(gx + 0.5, gy + 0.5));
+  }
+  return {
+    near,
+    centreLines,
+    centreLineStep: framePxPerGridPx,
+    isHardAt(fx, fy) {
+      const [gx, gy] = toGrid(fx, fy);
+      const ix = Math.floor(gx);
+      const iy = Math.floor(gy);
+      if (ix < 0 || iy < 0 || ix >= gw || iy >= gh) return false;
+      return near[iy * gw + ix] === 1;
+    },
+  };
+}
+
+/** The original on the frame grid, composited over each measurement background. */
+export function originalOnFrame(f: Frame, original: ImageLayer, backgrounds: Color[]): RgbaImage[] {
+  const img = original.image;
+  const { x, y } = axisMaps(f, original.bounds, img.width, img.height);
+  const onFrame = resampleImage(img, x, y, f.width, f.height);
+  return backgrounds.map((bg) => compositeOver(onFrame, bg));
+}

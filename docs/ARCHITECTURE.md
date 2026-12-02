@@ -12,7 +12,7 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 | `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, and the measuring tools. No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
 | `packages/raster-node` | `@logo-rewind/raster-node`: the engine's rasterizer for Node, used by tests and, later, command-line tools. |
 | `scripts/` | Repository checks: the engine's import boundary and the license allowlist, with their own tests. |
-| `docs/` | This page and the document model. |
+| `docs/` | This page, the document model, and how results are measured. |
 | `experiments/` | Experiments (phase 0). Each has its own `package.json` and CI workflow and is not part of the product's build. |
 
 ## Tools
@@ -46,6 +46,11 @@ connector) gets the same results.
   averaging, in premultiplied alpha, so transparent areas stay transparent
   and don't darken the edges next to them. `createDocument()` then starts a
   document from it.
+- **Measuring tools.** `measureResult()` scores a result against the
+  original and its shape-label map, to the umbrella issue's targets: shape
+  overlap, edge distances, false edges, colour difference, real geometry and
+  points, plus a contrast ratio for small sizes. They draw through the same
+  `Rasterizer`. [MEASURING.md](MEASURING.md) defines each measurement.
 
 ### How the boundary is enforced
 

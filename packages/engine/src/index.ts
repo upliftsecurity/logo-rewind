@@ -29,3 +29,38 @@ export { XmlError, parseXml, writeXml, type XmlElement, type XmlNode } from './s
 export { FORMAT_VERSION, LR_NAMESPACE } from './svg/namespace.ts';
 
 export type { Rasterizer } from './raster/rasterizer.ts';
+
+export {
+  compositeColor,
+  compositeOver,
+  contrastRatio,
+  deltaE2000,
+  deltaE76,
+  imageToLab,
+  relativeLuminance,
+  rgbToLab,
+  type Lab,
+} from './measure/color-math.ts';
+export { HARD_EDGE, hardEdges, type HardEdges } from './measure/hard-edges.ts';
+export { FRAME, LabelContractError, frameFromLabels, frameMatrix, labelsOnFrame, logoToFrame, type Frame } from './measure/frame.ts';
+export { elementRaster, frameSvg, renderOnFrame } from './measure/render.ts';
+export {
+  TARGETS,
+  measureOverlay,
+  type ColorReport,
+  type EdgeReport,
+  type FalseEdgeReport,
+  type OverlayInput,
+  type OverlayReport,
+  type ShapeReport,
+} from './measure/overlay.ts';
+export {
+  REAL_GEOMETRY,
+  checkRealGeometry,
+  type CircleCheck,
+  type RealGeometryReport,
+  type StraightRunCheck,
+} from './measure/real-geometry.ts';
+export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/outline.ts';
+export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
+export { measureResult, type MeasureReport } from './measure/measure.ts';

@@ -1,0 +1,249 @@
+// The umbrella's "uses real geometry" check: every straight run of the
+// original's outlines is drawn by one straight segment with no anchor points
+// between its ends, and every circle by one circle or at most four arcs.
+import type { Geometry, LabelLayer, LogoDocument, Point, Segment } from '../model/types.ts';
+import { arcToCenter, geometryTransform, pointOnCenterArc } from '../model/geometry.ts';
+import { multiply } from '../model/matrix.ts';
+import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
+import { frameFromLabels, frameMatrix, labelsOnFrame, type Frame } from './frame.ts';
+import { across, along, outlineCircle, straightRuns, traceOutlines, type Circle, type Line } from './outline.ts';
+
+export const REAL_GEOMETRY = {
+  /** px: a result segment or anchor this close to a run's line (or a circle) lies on it. */
+  BAND: 2,
+  /** px: anchors this close to a run's ends belong to its corners, not to the run (phase 0's value). */
+  END_MARGIN: 6,
+  /** Share of a segment's length that must lie on a run or circle for the segment to count as drawing it. */
+  ON_SHARE: 0.5,
+  /** Share of a run's or circle's length the result must draw. */
+  MIN_COVERAGE: 0.9,
+  /** Most arcs one element may use for one circle. */
+  MAX_ARCS: 4,
+};
+
+/** One drawn segment of a result shape, in frame pixels. */
+interface DrawnSegment {
+  shapeId: string;
+  /** The shape's own kind (circle, rect, path...). */
+  shapeKind: Geometry['kind'];
+  kind: Segment['kind'];
+  samples: Point[];
+}
+
+interface Drawn {
+  segments: DrawnSegment[];
+  anchors: Point[];
+}
+
+function sampleSegment(from: Point, seg: Segment): Point[] {
+  const pts: Point[] = [];
+  if (seg.kind === 'line') {
+    const len = Math.hypot(seg.to.x - from.x, seg.to.y - from.y);
+    const k = Math.max(1, Math.ceil(len));
+    for (let i = 0; i <= k; i++) pts.push({ x: from.x + ((seg.to.x - from.x) * i) / k, y: from.y + ((seg.to.y - from.y) * i) / k });
+    return pts;
+  }
+  if (seg.kind === 'cubic') {
+    const poly =
+      Math.hypot(seg.c1.x - from.x, seg.c1.y - from.y) +
+      Math.hypot(seg.c2.x - seg.c1.x, seg.c2.y - seg.c1.y) +
+      Math.hypot(seg.to.x - seg.c2.x, seg.to.y - seg.c2.y);
+    const k = Math.max(1, Math.ceil(poly));
+    for (let i = 0; i <= k; i++) {
+      const t = i / k;
+      const mt = 1 - t;
+      const a = mt * mt * mt;
+      const b = 3 * mt * mt * t;
+      const c = 3 * mt * t * t;
+      const d = t * t * t;
+      pts.push({ x: a * from.x + b * seg.c1.x + c * seg.c2.x + d * seg.to.x, y: a * from.y + b * seg.c1.y + c * seg.c2.y + d * seg.to.y });
+    }
+    return pts;
+  }
+  const c = arcToCenter(from, seg);
+  if (!c) return sampleSegment(from, { kind: 'line', to: seg.to });
+  const k = Math.max(1, Math.ceil(Math.abs(c.sweepAngle) * Math.max(c.rx, c.ry)));
+  for (let i = 0; i <= k; i++) pts.push(pointOnCenterArc(c, c.startAngle + (c.sweepAngle * i) / k));
+  return pts;
+}
+
+/** Every shape's outline as segments and anchor points, in frame pixels. */
+function drawnOnFrame(doc: LogoDocument, f: Frame): Drawn {
+  const segments: DrawnSegment[] = [];
+  const anchors: Point[] = [];
+  const toFrame = frameMatrix(f);
+  for (const shape of doc.shapes) {
+    const g = shape.geometry;
+    const path = transformGeometry(typedToPath(g), multiply(toFrame, geometryTransform(g)));
+    if (path.kind !== 'path') throw new Error('A path stays a path under any transform');
+    for (const contour of path.contours) {
+      anchors.push(contour.start);
+      let at = contour.start;
+      const segs = [...contour.segments];
+      const last = segs[segs.length - 1];
+      const ends = last ? last.to : contour.start;
+      // SVG's Z, unless the last segment already returns to the start (as the point counter judges it).
+      if (contour.closed && Math.hypot(ends.x - contour.start.x, ends.y - contour.start.y) >= 1e-6) {
+        segs.push({ kind: 'line', to: contour.start });
+      }
+      segs.forEach((seg, i) => {
+        const closesContour = contour.closed && i === segs.length - 1;
+        if (!closesContour) anchors.push(seg.to);
+        segments.push({ shapeId: shape.id, shapeKind: g.kind, kind: seg.kind, samples: sampleSegment(at, seg) });
+        at = seg.to;
+      });
+    }
+  }
+  return { segments, anchors };
+}
+
+export interface StraightRunCheck {
+  from: Point;
+  to: Point;
+  length: number;
+  /** Result anchor points on the run, away from its ends. */
+  anchorsInside: number;
+  /** Kinds of the result segments drawing the run. */
+  segmentKinds: Segment['kind'][];
+  /** Share of the run's length (away from its ends) the result draws. */
+  coverage: number;
+  pass: boolean;
+}
+
+export interface CircleCheck {
+  cx: number;
+  cy: number;
+  r: number;
+  /** Kinds of the result shapes and segments drawing the circle, as "shape kind/segment kind". */
+  drawnBy: string[];
+  /** Most arcs one result shape uses for this circle. */
+  arcsPerShape: number;
+  coverage: number;
+  pass: boolean;
+}
+
+export interface RealGeometryReport {
+  straightRuns: StraightRunCheck[];
+  circles: CircleCheck[];
+  pass: boolean;
+}
+
+function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Line; t0: number; t1: number }): boolean {
+  const cos = Math.abs(a.line.dx * b.line.dx + a.line.dy * b.line.dy);
+  if (cos < Math.cos((2 * Math.PI) / 180)) return false;
+  const mb = { x: b.line.cx, y: b.line.cy };
+  if (Math.abs(across(a.line, mb)) > REAL_GEOMETRY.BAND) return false;
+  const b0 = along(a.line, { x: b.line.cx + b.line.dx * b.t0, y: b.line.cy + b.line.dy * b.t0 });
+  const b1 = along(a.line, { x: b.line.cx + b.line.dx * b.t1, y: b.line.cy + b.line.dy * b.t1 });
+  const lo = Math.max(a.t0, Math.min(b0, b1));
+  const hi = Math.min(a.t1, Math.max(b0, b1));
+  return hi - lo > 0.5 * Math.min(a.t1 - a.t0, b.t1 - b.t0);
+}
+
+/** The straight runs and circles of a label map's outlines, on the frame, each listed once. */
+export function outlineFeatures(labels: Uint16Array, w: number, h: number): { runs: { line: Line; t0: number; t1: number }[]; circles: Circle[] } {
+  const ids = [...new Set(labels)].filter((l) => l !== 0);
+  const runs: { line: Line; t0: number; t1: number }[] = [];
+  const circles: Circle[] = [];
+  for (const l of ids) {
+    const mask = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) mask[i] = labels[i] === l ? 1 : 0;
+    for (const outline of traceOutlines(mask, w, h)) {
+      const c = outlineCircle(outline);
+      if (c) {
+        if (!circles.some((d) => Math.hypot(d.cx - c.cx, d.cy - c.cy) <= REAL_GEOMETRY.BAND && Math.abs(d.r - c.r) <= REAL_GEOMETRY.BAND)) {
+          circles.push(c);
+        }
+        continue;
+      }
+      for (const run of straightRuns(outline)) {
+        const r = { line: run.line, t0: run.t0, t1: run.t1 };
+        if (!runs.some((q) => sameRun(q, r))) runs.push(r);
+      }
+    }
+  }
+  return { runs, circles };
+}
+
+function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn): StraightRunCheck {
+  const { line, t0, t1 } = run;
+  const m = REAL_GEOMETRY.END_MARGIN;
+  const onLine = (p: Point, lo: number, hi: number) => {
+    const t = along(line, p);
+    return Math.abs(across(line, p)) <= REAL_GEOMETRY.BAND && t >= lo && t <= hi;
+  };
+  const anchorsInside = drawn.anchors.filter((p) => {
+    const t = along(line, p);
+    return Math.abs(across(line, p)) <= REAL_GEOMETRY.BAND && t > t0 + m && t < t1 - m;
+  }).length;
+  const inner = Math.max(1, Math.ceil(t1 - t0 - 2 * m));
+  const covered = new Uint8Array(inner);
+  const kinds = new Set<Segment['kind']>();
+  for (const seg of drawn.segments) {
+    const on = seg.samples.filter((p) => onLine(p, t0 - REAL_GEOMETRY.BAND, t1 + REAL_GEOMETRY.BAND));
+    if (on.length < 2 || on.length < REAL_GEOMETRY.ON_SHARE * seg.samples.length) continue;
+    kinds.add(seg.kind);
+    for (const p of on) {
+      const b = Math.floor(along(line, p) - (t0 + m));
+      if (b >= 0 && b < inner) covered[b] = 1;
+    }
+  }
+  let c = 0;
+  for (const v of covered) c += v;
+  const coverage = c / inner;
+  const segmentKinds = [...kinds].sort();
+  const pt = (t: number): Point => ({ x: line.cx + line.dx * t, y: line.cy + line.dy * t });
+  return {
+    from: pt(t0),
+    to: pt(t1),
+    length: t1 - t0,
+    anchorsInside,
+    segmentKinds,
+    coverage,
+    pass: anchorsInside === 0 && segmentKinds.length > 0 && segmentKinds.every((k) => k === 'line') && coverage >= REAL_GEOMETRY.MIN_COVERAGE,
+  };
+}
+
+function checkCircle(c: Circle, drawn: Drawn): CircleCheck {
+  const near = (p: Point) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= REAL_GEOMETRY.BAND;
+  const bins = 360;
+  const covered = new Uint8Array(bins);
+  const drawnBy = new Set<string>();
+  const arcs = new Map<string, number>();
+  let ok = true;
+  for (const seg of drawn.segments) {
+    const on = seg.samples.filter(near);
+    if (on.length < 2 || on.length < REAL_GEOMETRY.ON_SHARE * seg.samples.length) continue;
+    drawnBy.add(`${seg.shapeKind}/${seg.kind}`);
+    if (seg.kind !== 'arc') ok = false;
+    else arcs.set(seg.shapeId, (arcs.get(seg.shapeId) ?? 0) + 1);
+    for (const p of on) {
+      const a = Math.atan2(p.y - c.cy, p.x - c.cx);
+      covered[Math.min(bins - 1, Math.floor(((a + Math.PI) / (2 * Math.PI)) * bins))] = 1;
+    }
+  }
+  let n = 0;
+  for (const v of covered) n += v;
+  const coverage = n / bins;
+  const arcsPerShape = Math.max(0, ...arcs.values());
+  return {
+    cx: c.cx,
+    cy: c.cy,
+    r: c.r,
+    drawnBy: [...drawnBy].sort(),
+    arcsPerShape,
+    coverage,
+    pass: ok && drawnBy.size > 0 && arcsPerShape <= REAL_GEOMETRY.MAX_ARCS && coverage >= REAL_GEOMETRY.MIN_COVERAGE,
+  };
+}
+
+/** Checks that the result draws the original's straight runs and circles with real geometry. */
+export function checkRealGeometry(result: LogoDocument, labels: LabelLayer): RealGeometryReport {
+  const f = frameFromLabels(labels);
+  const onFrame = labelsOnFrame(f, labels);
+  const features = outlineFeatures(onFrame, f.width, f.height);
+  const drawn = drawnOnFrame(result, f);
+  const straight = features.runs.map((r) => checkRun(r, drawn));
+  const circles = features.circles.map((c) => checkCircle(c, drawn));
+  return { straightRuns: straight, circles, pass: straight.every((r) => r.pass) && circles.every((c) => c.pass) };
+}

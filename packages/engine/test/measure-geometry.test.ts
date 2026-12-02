@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { checkRealGeometry, countGeometryPoints, countPoints, traceOutlines, type Geometry, type Segment } from '../src/index.ts';
+import { drawLabels, logo, shape, solid } from './measure-helpers.ts';
+
+const line = (x: number, y: number): Segment => ({ kind: 'line', to: { x, y } });
+
+describe('point counter', () => {
+  it('counts whole shapes as fixed numbers', () => {
+    expect(countGeometryPoints({ kind: 'circle', cx: 0, cy: 0, r: 5 })).toBe(4);
+    expect(countGeometryPoints({ kind: 'ellipse', cx: 0, cy: 0, rx: 5, ry: 3, rotation: 10 })).toBe(4);
+    expect(countGeometryPoints({ kind: 'rect', x: 0, y: 0, width: 5, height: 3, rotation: 0 })).toBe(4);
+    expect(countGeometryPoints({ kind: 'roundedRect', x: 0, y: 0, width: 5, height: 3, rx: 1, ry: 1, rotation: 0 })).toBe(8);
+  });
+
+  it('counts a closed subpath’s start once, however it closes', () => {
+    const tri = (segments: Segment[]): Geometry => ({ kind: 'path', fillRule: 'nonzero', contours: [{ start: { x: 0, y: 0 }, segments, closed: true }] });
+    expect(countGeometryPoints(tri([line(10, 0), line(5, 8)]))).toBe(3);
+    expect(countGeometryPoints(tri([line(10, 0), line(5, 8), line(0, 0)]))).toBe(3);
+    const open: Geometry = { kind: 'path', fillRule: 'nonzero', contours: [{ start: { x: 0, y: 0 }, segments: [line(1, 0), line(2, 0), line(3, 0)], closed: false }] };
+    expect(countGeometryPoints(open)).toBe(4);
+  });
+
+  it('adds up a document', () => {
+    const doc = logo(100, 100, [
+      shape('a', 1, { kind: 'circle', cx: 50, cy: 50, r: 10 }, solid(0, 0, 0)),
+      shape('b', 2, { kind: 'roundedRect', x: 0, y: 0, width: 50, height: 50, rx: 5, ry: 5, rotation: 0 }, solid(0, 0, 0)),
+    ]);
+    expect(countPoints(doc)).toEqual({ total: 12, shapes: [{ id: 'a', points: 4 }, { id: 'b', points: 8 }] });
+  });
+});
+
+describe('outlines', () => {
+  it('traces outer outlines and holes', () => {
+    const w = 10;
+    const mask = new Uint8Array(w * w);
+    for (let y = 2; y < 8; y++) for (let x = 2; x < 8; x++) mask[y * w + x] = x === 4 && y === 4 ? 0 : 1;
+    const loops = traceOutlines(mask, w, w);
+    expect(loops.map((l) => l.length).sort((a, b) => a - b)).toEqual([4, 24]);
+  });
+});
+
+/** A logo whose labels are the reference: a square, a circle and a big disc. */
+function reference() {
+  return logo(1400, 1400, [
+    shape('square', 1, { kind: 'rect', x: 100, y: 100, width: 300, height: 300, rotation: 0 }, solid(200, 0, 0), 1),
+    shape('dot', 2, { kind: 'circle', cx: 800, cy: 250, r: 150 }, solid(0, 0, 200), 2),
+    // A disc of radius 409, like the knot's outer arcs: its outline is curved, never straight.
+    shape('disc', 3, { kind: 'circle', cx: 600, cy: 900, r: 409 }, solid(0, 150, 0), 3),
+  ]);
+}
+
+describe('real geometry', { timeout: 60_000 }, () => {
+  it('passes a result drawn with a rectangle and circles', async () => {
+    const doc = reference();
+    const labels = await drawLabels(doc, 1400, 1400);
+    const report = checkRealGeometry(doc, labels);
+    // The square's four sides; no straight run on the large disc.
+    expect(report.straightRuns).toHaveLength(4);
+    expect(report.circles).toHaveLength(2);
+    for (const r of report.straightRuns) {
+      expect(r.segmentKinds).toEqual(['line']);
+      expect(r.anchorsInside).toBe(0);
+    }
+    expect(report.pass).toBe(true);
+  });
+
+  it('fails a straight side with an anchor point part-way along it', async () => {
+    const doc = reference();
+    const labels = await drawLabels(doc, 1400, 1400);
+    const result = structuredClone(doc);
+    result.shapes[0]!.geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [{ start: { x: 100, y: 100 }, segments: [line(250, 100), line(400, 100), line(400, 400), line(100, 400)], closed: true }],
+    };
+    const report = checkRealGeometry(result, labels);
+    expect(report.straightRuns.filter((r) => !r.pass)).toHaveLength(1);
+    expect(report.straightRuns.find((r) => !r.pass)!.anchorsInside).toBe(1);
+    expect(report.pass).toBe(false);
+  });
+
+  it('fails a straight side drawn as a curve', async () => {
+    const doc = reference();
+    const labels = await drawLabels(doc, 1400, 1400);
+    const result = structuredClone(doc);
+    result.shapes[0]!.geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [
+        {
+          start: { x: 100, y: 100 },
+          segments: [{ kind: 'cubic', c1: { x: 200, y: 100 }, c2: { x: 300, y: 100 }, to: { x: 400, y: 100 } }, line(400, 400), line(100, 400)],
+          closed: true,
+        },
+      ],
+    };
+    const report = checkRealGeometry(result, labels);
+    const failed = report.straightRuns.filter((r) => !r.pass);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]!.segmentKinds).toEqual(['cubic']);
+  });
+
+  it('passes a circle drawn as four arcs and fails one drawn as eight', async () => {
+    const doc = reference();
+    const labels = await drawLabels(doc, 1400, 1400);
+    const arcs = (n: number): Geometry => {
+      const pts = Array.from({ length: n }, (_, k) => ({ x: 800 + 150 * Math.cos((2 * Math.PI * (k + 1)) / n), y: 250 + 150 * Math.sin((2 * Math.PI * (k + 1)) / n) }));
+      return {
+        kind: 'path',
+        fillRule: 'nonzero',
+        contours: [{ start: { x: 950, y: 250 }, segments: pts.map((to) => ({ kind: 'arc', rx: 150, ry: 150, rotation: 0, largeArc: false, sweep: true, to })), closed: true }],
+      };
+    };
+    const four = structuredClone(doc);
+    four.shapes[1]!.geometry = arcs(4);
+    expect(checkRealGeometry(four, labels).pass).toBe(true);
+    const eight = structuredClone(doc);
+    eight.shapes[1]!.geometry = arcs(8);
+    const report = checkRealGeometry(eight, labels);
+    const dot = report.circles.find((c) => c.arcsPerShape === 8);
+    expect(dot).toBeDefined();
+    expect(dot!.pass).toBe(false);
+  });
+
+  it('fails a circle drawn with cubic curves', async () => {
+    const doc = reference();
+    const labels = await drawLabels(doc, 1400, 1400);
+    const k = 0.5523 * 150;
+    const result = structuredClone(doc);
+    result.shapes[1]!.geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [
+        {
+          start: { x: 950, y: 250 },
+          segments: [
+            { kind: 'cubic', c1: { x: 950, y: 250 + k }, c2: { x: 800 + k, y: 400 }, to: { x: 800, y: 400 } },
+            { kind: 'cubic', c1: { x: 800 - k, y: 400 }, c2: { x: 650, y: 250 + k }, to: { x: 650, y: 250 } },
+            { kind: 'cubic', c1: { x: 650, y: 250 - k }, c2: { x: 800 - k, y: 100 }, to: { x: 800, y: 100 } },
+            { kind: 'cubic', c1: { x: 800 + k, y: 100 }, c2: { x: 950, y: 250 - k }, to: { x: 950, y: 250 } },
+          ],
+          closed: true,
+        },
+      ],
+    };
+    const report = checkRealGeometry(result, labels);
+    expect(report.circles.some((c) => !c.pass && c.drawnBy.includes('path/cubic'))).toBe(true);
+    expect(report.pass).toBe(false);
+  });
+});
