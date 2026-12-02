@@ -103,6 +103,33 @@ describe('validateDocument', () => {
     expect(errorsAfter((d) => (d.regions[2]!.layerIds = ['nowhere']))).toEqual([expect.stringContaining('no layer "nowhere"')]);
   });
 
+  it('checks separation warnings', () => {
+    const warning = (d: LogoDocument) => {
+      const l = d.layers[1]!;
+      if (l.kind !== 'labels') throw new Error('expected the label map');
+      return l.warnings!;
+    };
+    expect(
+      errorsAfter((d) => {
+        const w = warning(d)[0]!;
+        if (w.kind === 'shading-order') w.labelIds = [1, 1];
+      }),
+    ).toEqual([expect.stringContaining('two different labels')]);
+    expect(
+      errorsAfter((d) => {
+        const w = warning(d)[1]!;
+        if (w.kind === 'texture') w.share = 1.5;
+      }),
+    ).toEqual([expect.stringContaining('share must be 0-1')]);
+    expect(
+      errorsAfter((d) => {
+        const w = warning(d)[2]!;
+        if (w.kind === 'sparkles') w.count = 0;
+      }),
+    ).toEqual([expect.stringContaining('positive integer')]);
+    expect(errorsAfter((d) => (warning(d)[2]!.places[0]!.width = 0))).toEqual([expect.stringContaining('positive size')]);
+  });
+
   it('rejects an own gradient on a shape with a flat bounding box', () => {
     expect(
       errorsAfter((d) => {

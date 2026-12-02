@@ -72,6 +72,8 @@ export { measureResult, type MeasureInput, type MeasureReport } from './measure/
 export { FLAT_MIN_OPACITY, SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, splitShapes } from './separate/separate.ts';
 export { NoLogoError, SEPARATE_FRAME, cropToLogo, cropTransparent, standInBackground, type Crop } from './separate/crop.ts';
 export { MATTE, OUTLINE, matteShapes, outlineMarks } from './separate/matte.ts';
+export { ORDER, shadingOrder } from './separate/order.ts';
+export { EFFECTS, findEffects } from './separate/effects.ts';
 export { SEGMENT } from './separate/segment.ts';
 export { CLEANUP, cleanUp } from './separate/cleanup.ts';
 export { JOIN } from './separate/join.ts';

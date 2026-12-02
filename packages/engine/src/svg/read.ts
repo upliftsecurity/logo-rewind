@@ -10,6 +10,7 @@ import type {
   Paint,
   RasterLayer,
   Region,
+  SeparationWarning,
   Shape,
   SharedGradient,
   SolidPaint,
@@ -231,6 +232,8 @@ class Reader {
           const layer: LabelLayer = { kind: 'labels', id, bounds, width: labels.width, height: labels.height, data: labels.data };
           const paints = this.readLabelPaints(el, id);
           if (paints) layer.paints = paints;
+          const warnings = this.readWarnings(el, id);
+          if (warnings) layer.warnings = warnings;
           layers.push(layer);
         } else if (a.get('kind') === 'image') {
           const image = decodePng(bytes);
@@ -247,6 +250,36 @@ class Reader {
       }
     }
     return layers;
+  }
+
+  /** A label layer's lr:warnings, or undefined when it has none. */
+  private readWarnings(layer: XmlElement, layerId: string): SeparationWarning[] | undefined {
+    const group = layer.children.find((c): c is XmlElement => c.type === 'element' && this.isLr(c, 'warnings'));
+    if (!group) return undefined;
+    const warnings: SeparationWarning[] = [];
+    for (const el of group.children) {
+      if (el.type !== 'element' || !this.isLr(el, 'warning')) continue;
+      const a = el.attributes;
+      const numbers = (a.get('places') ?? '').split(/\s+/).filter(Boolean).map(Number);
+      const places = [];
+      for (let k = 0; k + 3 < numbers.length; k += 4) {
+        places.push({ x: numbers[k]!, y: numbers[k + 1]!, width: numbers[k + 2]!, height: numbers[k + 3]! });
+      }
+      const kind = a.get('kind');
+      const labels = (a.get('labels') ?? '').split(/\s+/).filter(Boolean).map(Number);
+      if (numbers.length % 4 !== 0) {
+        this.warn(`Layer "${layerId}" has a warning with incomplete places, left out`);
+      } else if (kind === 'shading-order' && labels.length === 2) {
+        warnings.push({ kind, labelIds: [labels[0]!, labels[1]!], places });
+      } else if (kind === 'texture' && a.has('share')) {
+        warnings.push({ kind, share: Number(a.get('share')), places });
+      } else if (kind === 'sparkles' && a.has('count')) {
+        warnings.push({ kind, count: Number(a.get('count')), places });
+      } else {
+        this.warn(`Layer "${layerId}" has a warning of an unknown kind or incomplete, left out`);
+      }
+    }
+    return warnings;
   }
 
   /** A label layer's lr:paints, or undefined when it has none. */

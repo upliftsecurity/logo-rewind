@@ -14,7 +14,7 @@ import {
   type LabelLayer,
   type LogoDocument,
 } from '../src/index.ts';
-import { crossingImages, fadingGlow, matchRegions, transparentCrossing } from './separate-helpers.ts';
+import { crossingImages, fadingGlow, matchRegions, transparentCrossing, viaJpeg, type Sampling } from './separate-helpers.ts';
 
 const layer = <T extends ImageLayer | LabelLayer | EdgesLayer>(doc: LogoDocument, id: string) => doc.layers.find((l) => l.id === id) as T;
 
@@ -57,6 +57,19 @@ describe('a glow fading into the background', { timeout: 120_000 }, () => {
     }
     expect(fades).toBeGreaterThan(1000);
     expect(error / n).toBeLessThan(0.05);
+  });
+});
+
+describe('a glow fading into the background, saved as JPEG at quality 75', { timeout: 120_000 }, () => {
+  const cases: [number, Sampling][] = [
+    [30, '4:2:0'],
+    [80, '4:4:4'],
+  ];
+  test.each(cases)('sigma %i, %s: still one shape, with no hard edge', async (sigma, sampling) => {
+    const { image } = fadingGlow(sigma, [255, 150, 220]);
+    const doc = separate(createDocument(await viaJpeg(image, sampling), 'v'));
+    expect(layer<LabelLayer>(doc, SEPARATION_LAYERS.labels).paints).toHaveLength(1);
+    expect(layer<EdgesLayer>(doc, SEPARATION_LAYERS.edges).data.includes(OUTLINE.HARD)).toBe(false);
   });
 });
 

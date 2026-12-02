@@ -63,8 +63,10 @@ connector) gets the same results.
   each shape is and where its outline fades out, and fits each shape's paint.
   It writes a document cropped to the logo, holding the opened image, the
   paint samples (with that transparency), the shape-label map with each
-  label's paint, and the outlines marked hard or fade. An image with
-  transparency keeps its own. The
+  label's paint and its warnings (where shading decides which shape is on
+  top; texture, photo-like detail or sparkles), and the outlines marked hard
+  or fade. An image with transparency keeps its own. The test logos'
+  manifests check it: `packages/fixtures/test/separation.test.ts`. The
   steps follow phase 0's separation (`experiments/phase-0`); the engine's
   tests check that it still gives phase 0's results on phase 0's fixtures.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean

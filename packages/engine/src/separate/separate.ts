@@ -9,6 +9,8 @@
 // 5. How see-through each shape is, and each outline marked hard or fade
 //    (matte.ts).
 // 6. Per shape: its flat colour, and its paint fit and kind (paint.ts).
+// 7. Warnings: where shading decides which shape is on top (order.ts), and
+//    texture or sparkles (effects.ts).
 //
 // The result is a document cropped to the logo: logo coordinates are the
 // separation frame's pixels. The opened image stays as the source layer,
@@ -22,9 +24,11 @@ import { hardEdges } from '../measure/hard-edges.ts';
 import { gaussianBlur } from '../measure/raster-ops.ts';
 import { cleanUp } from './cleanup.ts';
 import { labToRgb } from './color.ts';
-import { cropToLogo, cropTransparent, standInBackground, type Crop } from './crop.ts';
+import { boxesInFrame, cropToLogo, cropTransparent, standInBackground, type Crop } from './crop.ts';
+import { findEffects } from './effects.ts';
 import { flatColours, joinPieces } from './join.ts';
 import { matteShapes, nearHardEdges, outlineMarks } from './matte.ts';
+import { shadingOrder } from './order.ts';
 import { fitPaint, type PaintMatte } from './paint.ts';
 import { SEGMENT, renumberByArea, segmentRegions } from './segment.ts';
 
@@ -96,7 +100,8 @@ export class SeparateError extends Error {
  * Separates a document's source image into shapes and their paint. Returns a
  * new document (same version id: a step gives it its own) cropped to the
  * logo, holding the source image, the paint samples, the shape-label map
- * with each label's paint, and the outlines marked hard or fade; it has no
+ * with each label's paint and separation's warnings, and the outlines marked
+ * hard or fade; it has no
  * shapes yet (tracing makes them). An image with transparency keeps it: the
  * document has no background colour, and the paint samples keep its alpha.
  */
@@ -109,16 +114,18 @@ export function separate(doc: LogoDocument): LogoDocument {
   let crop: Crop;
   let given: Float32Array | undefined;
   let colours: RgbaImage;
+  let specks: Crop['box'][];
   if (transparent) {
     const cut = cropTransparent(source.image);
     background = standInBackground(cut.image);
     frame = compositeOver(cut.image, background);
     crop = cut.crop;
+    specks = cut.specks;
     colours = cut.image;
     given = new Float32Array(frame.width * frame.height);
     for (let i = 0; i < given.length; i++) given[i] = cut.image.data[i * 4 + 3]! / 255;
   } else {
-    ({ image: frame, background, crop } = cropToLogo(source.image));
+    ({ image: frame, background, crop, specks } = cropToLogo(source.image));
     colours = frame;
   }
   const { width: w, height: h } = frame;
@@ -128,14 +135,9 @@ export function separate(doc: LogoDocument): LogoDocument {
   const alpha = matteShapes(frame, background, labels, count, nearHard, given);
   const paints = labelPaints(frame, labels, count, { alpha, background });
   const samples = paintSamples(colours, background, labels, alpha, transparent);
-  const edgesLayer: EdgesLayer = {
-    kind: 'edges',
-    id: SEPARATION_LAYERS.edges,
-    bounds: { x: 0, y: 0, width: w, height: h },
-    width: w,
-    height: h,
-    data: outlineMarks(labels, w, h, nearHard),
-  };
+  const edges = outlineMarks(labels, w, h, nearHard);
+  const edgesLayer: EdgesLayer = { kind: 'edges', id: SEPARATION_LAYERS.edges, bounds: { x: 0, y: 0, width: w, height: h }, width: w, height: h, data: edges };
+  const warnings = [...shadingOrder(frame, labels, edges, nearHard, background), ...findEffects(frame, labels, boxesInFrame(specks, crop))];
   const labelLayer: LabelLayer = {
     kind: 'labels',
     id: SEPARATION_LAYERS.labels,
@@ -144,6 +146,7 @@ export function separate(doc: LogoDocument): LogoDocument {
     height: h,
     data: Uint16Array.from(labels),
     paints,
+    warnings,
   };
   return {
     version: doc.version,

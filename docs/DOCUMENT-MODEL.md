@@ -131,7 +131,7 @@ A `Region` groups shapes and carries `flags`:
 | Kind | Fields |
 |------|--------|
 | `image` | `image`: straight-alpha RGBA pixels. Optionally `role`, what it holds: `source` (the opened image), `paint` (the logo's own colours with the background taken out, alpha how see-through each shape is) or `glow` (one glow's colour, alpha its strength); later phases may add their own. The working image is the layer with id `source`, with or without a role. |
-| `labels` | A shape-label map: `width` × `height` IDs (`Uint16Array`). `0` is background; every other ID is one shape, so IDs run from 1 to 65535. Optionally `paints`: what separation found about each label's shape (below). |
+| `labels` | A shape-label map: `width` × `height` IDs (`Uint16Array`). `0` is background; every other ID is one shape, so IDs run from 1 to 65535. Optionally `paints`: what separation found about each label's shape, and `warnings`: what separation warns about (both below). |
 | `edges` | How each shape's outline ends: `width` × `height` values (`Uint8Array`), `0` not on an outline, `1` a hard edge, `2` a fade into the background. Tracing and fitting use it so they don't treat a fade as an edge. |
 
 Every layer has an `id` and `bounds`: the rectangle it covers, in logo
@@ -152,7 +152,8 @@ A separated document holds four layers, all but `source` on the frame:
   fades out into the background (from an opaque image, read from how close
   its colours come to the background's), and its label region runs out there
   to opacity 0.1. An image with transparency keeps its own alpha.
-- `shapes`: the shape-label map, with each label's paint.
+- `shapes`: the shape-label map, with each label's paint and separation's
+  warnings.
 - `outlines`: an `edges` layer marking each shape's outline pixels hard (within
   2 px of a hard edge) or fade.
 
@@ -170,6 +171,20 @@ the shape the label marks before the shape has an outline:
 | `kind` | `solid` (one colour), `fade` (a 2- or 3-colour straight, circular or oval gradient matches it) or `complex` (none does). |
 | `fit` | The kept fit, in logo coordinates: the flat colour for a solid shape, otherwise the gradient that matches best. An oval fade is a radial gradient with a `transform`. |
 | `fitMean`, `fitP95` | The CIEDE2000 colour difference between the fit and the original inside the shape, 2 px in from its edge: its mean and 95th percentile. The fit is drawn at the shape's opacity over the background first, so a shape that fades out is judged as it looks. |
+
+### Separation warnings
+
+A label map from separation carries `warnings`, a list that is empty when
+there is nothing to warn about. Each one has a `kind` and `places`: boxes in
+logo coordinates that show where.
+
+| Kind | Fields | What |
+|------|--------|------|
+| `shading-order` | `labelIds`: two labels | Shading decides which shape is on top: the first shape darkens to the background colour toward the second's hard edge, so its own outline vanishes there and the split can't be trusted. `places` are the stretches of its outline where that happens. |
+| `texture` | `share`: 0–1 | Texture or photo-like detail over that share of the shapes' insides (more than 4 px in from any outline). `places` is one box around it. |
+| `sparkles` | `count` | Small bright points too small to be shapes, around the logo or over it. `places` holds one box per sparkle; those around the logo may lie outside the frame. |
+
+`texture` and `sparkles` are effects v1 doesn't rebuild.
 
 ## Steps and versions
 
@@ -276,6 +291,9 @@ document that has any:
 - Label IDs from 1 to 65535; regions name existing shapes and layers; raster
   data has the length its size says; edges values are 0, 1 or 2; an image
   role is one word.
+- Separation warnings: a known `kind`; a shading-order warning names two
+  different labels; a texture share is 0–1; a sparkle count is a positive
+  integer; every place has a finite position and positive size.
 - Label paints: one per label at most, a `flat` and a solid or gradient `fit`
   that are valid paints, a known `kind`, a solid shape's `fit` the same as its
   `flat`, and fit differences that are finite and not negative.
@@ -315,6 +333,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | Copies of shared gradients | `lr:owner`: the turned shape it belongs to; `lr:shared`: the shared gradient it copies |
 | `<metadata>` → `<lr:layers>` | One `<lr:layer>` per raster layer: `lr:id`, `kind`, bounds (`x`, `y`, `width`, `height`), `pixel-width`, `pixel-height`, an image's `role` when it has one, and the pixels as a PNG data URL in `href`. Images are 8-bit RGBA PNGs, label maps 16-bit greyscale PNGs, edges maps 8-bit greyscale PNGs. |
 | `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |
+| `<lr:layer>` → `<lr:warnings>` | A label map's warnings, one `<lr:warning>` each: `kind`; `labels` (shading order), `share` (texture) or `count` (sparkles); and `places`, four numbers per box (`x y width height`). |
 | `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels`, and `layers` when the region has `layerIds` |
 
 SVG places a `userSpaceOnUse` gradient in the coordinates of the element

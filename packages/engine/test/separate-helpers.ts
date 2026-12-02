@@ -140,6 +140,66 @@ export function fadingGlow(sigma: number, colour: RGB): { image: RgbaImage; opac
 }
 
 // ---------------------------------------------------------------------------
+// Effects v1 doesn't rebuild. An ellipse (420 × 320, light background) filled
+// with fine noise of ±20 per channel (texture), or with detail at several
+// scales (photo-like); and a disc on a dark background (600 × 600) with
+// small four-point stars around and over it (sparkles).
+
+function filledEllipse(fill: (x: number, y: number, rnd: () => number) => RGB): RgbaImage {
+  const W = 420;
+  const H = 320;
+  const rnd = lcg(9);
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5 - 210) / 170;
+      const v = (y + 0.5 - 160) / 120;
+      data.set([...(u * u + v * v <= 1 ? fill(x, y, rnd) : [250, 250, 250]), 255], (y * W + x) * 4);
+    }
+  }
+  return { width: W, height: H, data };
+}
+
+export function texturedImage(): RgbaImage {
+  return filledEllipse((x, y, rnd) => [120, 60, 160].map((v) => v + (rnd() * 2 - 1) * 20) as RGB);
+}
+
+export function photoLikeImage(): RgbaImage {
+  return filledEllipse((x, y, rnd) => {
+    let s = 0;
+    for (const f of [0.02, 0.07, 0.2, 0.5]) s += (Math.sin(x * f * 6.1 + Math.cos(y * f * 3.7) * 2) * Math.cos(y * f * 5.3 + x * f)) / (1 + f * 4);
+    return [120 + 60 * s + (rnd() - 0.5) * 30, 100 + 40 * s, 90 - 50 * s];
+  });
+}
+
+export function sparklesImage(count: number): RgbaImage {
+  const S = 600;
+  const data = new Uint8ClampedArray(S * S * 4);
+  for (let i = 0; i < S * S; i++) {
+    const x = i % S;
+    const y = (i - x) / S;
+    data.set(Math.hypot(x - 300, y - 300) < 150 ? [70, 90, 200, 255] : [8, 10, 20, 255], i * 4);
+  }
+  const rnd = lcg(4);
+  for (let k = 0; k < count; k++) {
+    const cx = 40 + rnd() * 520;
+    const cy = 40 + rnd() * 520;
+    const r = 2 + rnd() * 3;
+    for (let y = Math.floor(cy - r - 1); y <= cy + r + 1; y++) {
+      for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) {
+        const dx = Math.abs(x + 0.5 - cx);
+        const dy = Math.abs(y + 0.5 - cy);
+        const a = 1 - (Math.sqrt(dx) * Math.sqrt(dy)) / 1.2 - Math.hypot(dx, dy) / (r + 1);
+        if (a <= 0) continue;
+        const i = (y * S + x) * 4;
+        for (let c = 0; c < 3; c++) data[i + c] = data[i + c]! + a * (255 - data[i + c]!);
+      }
+    }
+  }
+  return { width: S, height: S, data };
+}
+
+// ---------------------------------------------------------------------------
 // Paint kinds: one ellipse (420 × 320, light background, noise sigma 1)
 // painted flat, with 2- and 3-colour straight, circular and oval gradients,
 // and shaded in two directions at once (a saddle).

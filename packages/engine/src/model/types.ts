@@ -286,6 +286,35 @@ export interface LabelPaint {
 }
 
 /**
+ * Shading decides which shape is on top: the first shape darkens to the
+ * background colour toward the second's hard edge, so its own outline
+ * vanishes there and the split can't be trusted. `places` are the stretches
+ * of its outline where that happens.
+ */
+export interface ShadingOrderWarning {
+  kind: 'shading-order';
+  labelIds: [number, number];
+  places: Bounds[];
+}
+
+/** Texture or photo-like detail over `share` (0-1) of the shapes' insides, in `places`. */
+export interface TextureWarning {
+  kind: 'texture';
+  share: number;
+  places: Bounds[];
+}
+
+/** `count` sparkles: small bright points too small to be shapes, at `places`. */
+export interface SparklesWarning {
+  kind: 'sparkles';
+  count: number;
+  places: Bounds[];
+}
+
+/** What separation warns about: where its split can't be trusted, and effects v1 doesn't rebuild. */
+export type SeparationWarning = ShadingOrderWarning | TextureWarning | SparklesWarning;
+
+/**
  * A shape-label map: one ID per pixel, 0 for background, every other ID one
  * shape. It may be finer than the working image: `bounds` says where it sits.
  */
@@ -298,6 +327,8 @@ export interface LabelLayer {
   data: Uint16Array;
   /** Separation's findings per label, when the map came from separation. */
   paints?: LabelPaint[];
+  /** Separation's warnings about the map, in logo coordinates. */
+  warnings?: SeparationWarning[];
 }
 
 /** What an outline pixel is, in an edges layer. */

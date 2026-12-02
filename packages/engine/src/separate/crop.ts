@@ -48,8 +48,18 @@ export function borderBackground(img: RgbaImage, border: number = SEPARATE_FRAME
   return { r: median(channels[0]!), g: median(channels[1]!), b: median(channels[2]!) };
 }
 
+/** The logo's box, and the boxes of the specks left out of it, in input px. */
+interface Found {
+  box: Crop['box'] | null;
+  specks: Crop['box'][];
+}
+
 /** The box around every pixel far from the background, specks left out; null when there are none. */
 export function logoBox(img: RgbaImage, background: Color): Crop['box'] | null {
+  return findLogo(img, background).box;
+}
+
+function findLogo(img: RgbaImage, background: Color): Found {
   const { width: w, height: h, data } = img;
   const bg = rgbToLab(background.r, background.g, background.b);
   const mask = new Uint8Array(w * h);
@@ -62,14 +72,18 @@ export function logoBox(img: RgbaImage, background: Color): Crop['box'] | null {
 
 /** The box around every pixel with any opacity, specks left out; null when there are none. */
 export function opaqueBox(img: RgbaImage): Crop['box'] | null {
+  return findOpaque(img).box;
+}
+
+function findOpaque(img: RgbaImage): Found {
   const { width: w, height: h, data } = img;
   const mask = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) mask[i] = data[i * 4 + 3]! > 0 ? 1 : 0;
   return boxOf(mask, w, h);
 }
 
-/** The box around a mask's pixels, leaving out pieces under MIN_SPECK of the image. */
-function boxOf(mask: Uint8Array, w: number, h: number): Crop['box'] | null {
+/** The box around a mask's pixels, leaving out pieces under MIN_SPECK of the image, and those pieces' boxes. */
+function boxOf(mask: Uint8Array, w: number, h: number): Found {
   const cc = components(mask, w, h, true);
   const box = new Int32Array((cc.count + 1) * 4);
   for (let l = 1; l <= cc.count; l++) box.set([w, h, -1, -1], l * 4);
@@ -89,14 +103,29 @@ function boxOf(mask: Uint8Array, w: number, h: number): Crop['box'] | null {
   let y0 = h;
   let x1 = -1;
   let y1 = -1;
+  const specks: Crop['box'][] = [];
   for (let l = 1; l <= cc.count; l++) {
-    if (cc.sizes[l]! < minSize) continue;
-    x0 = Math.min(x0, box[l * 4]!);
-    y0 = Math.min(y0, box[l * 4 + 1]!);
-    x1 = Math.max(x1, box[l * 4 + 2]!);
-    y1 = Math.max(y1, box[l * 4 + 3]!);
+    const b = l * 4;
+    if (cc.sizes[l]! < minSize) {
+      specks.push({ x: box[b]!, y: box[b + 1]!, width: box[b + 2]! - box[b]! + 1, height: box[b + 3]! - box[b + 1]! + 1 });
+      continue;
+    }
+    x0 = Math.min(x0, box[b]!);
+    y0 = Math.min(y0, box[b + 1]!);
+    x1 = Math.max(x1, box[b + 2]!);
+    y1 = Math.max(y1, box[b + 3]!);
   }
-  return x1 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+  return { box: x1 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, specks };
+}
+
+/** Boxes in input px, placed in the frame. */
+export function boxesInFrame(boxes: Crop['box'][], crop: Crop): Crop['box'][] {
+  return boxes.map((b) => ({
+    x: (b.x - crop.originX) * crop.scale,
+    y: (b.y - crop.originY) * crop.scale,
+    width: b.width * crop.scale,
+    height: b.height * crop.scale,
+  }));
 }
 
 /** The Mitchell–Netravali filter, B = C = 1/3: little ringing, so hard edges grow no halos. */
@@ -283,12 +312,13 @@ export class NoLogoError extends Error {
 /**
  * The separation frame for an opaque image: its background colour, the
  * logo's box, and the image cropped to the logo (plus the margin) and scaled
- * so the logo's longer side is LOGO_SIZE px. Throws NoLogoError when nothing
- * stands out from the background.
+ * so the logo's longer side is LOGO_SIZE px; and the specks left out of the
+ * box, in input px. Throws NoLogoError when nothing stands out from the
+ * background.
  */
-export function cropToLogo(img: RgbaImage): { image: RgbaImage; background: Color; crop: Crop } {
+export function cropToLogo(img: RgbaImage): { image: RgbaImage; background: Color; crop: Crop; specks: Crop['box'][] } {
   const background = borderBackground(img);
-  const box = logoBox(img, background);
+  const { box, specks } = findLogo(img, background);
   if (!box) throw new NoLogoError();
   const { LOGO_SIZE, MARGIN } = SEPARATE_FRAME;
   const scale = LOGO_SIZE / Math.max(box.width, box.height);
@@ -297,16 +327,17 @@ export function cropToLogo(img: RgbaImage): { image: RgbaImage; background: Colo
   const originX = box.x - MARGIN / scale;
   const originY = box.y - MARGIN / scale;
   const image = resampleRect(img, background, originX, originY, outW / scale, outH / scale, outW, outH);
-  return { image, background, crop: { box, scale, margin: MARGIN, originX, originY } };
+  return { image, background, crop: { box, scale, margin: MARGIN, originX, originY }, specks };
 }
 
 /**
  * The separation frame for an image with transparency: the box around every
  * pixel with any opacity, cropped and scaled as cropToLogo does, with its
- * transparency kept. Throws NoLogoError when every pixel is transparent.
+ * transparency kept; and the specks left out of the box, in input px.
+ * Throws NoLogoError when every pixel is transparent.
  */
-export function cropTransparent(img: RgbaImage): { image: RgbaImage; crop: Crop } {
-  const box = opaqueBox(img);
+export function cropTransparent(img: RgbaImage): { image: RgbaImage; crop: Crop; specks: Crop['box'][] } {
+  const { box, specks } = findOpaque(img);
   if (!box) throw new NoLogoError();
   const { LOGO_SIZE, MARGIN } = SEPARATE_FRAME;
   const scale = LOGO_SIZE / Math.max(box.width, box.height);
@@ -315,7 +346,7 @@ export function cropTransparent(img: RgbaImage): { image: RgbaImage; crop: Crop 
   const originX = box.x - MARGIN / scale;
   const originY = box.y - MARGIN / scale;
   const image = resampleRgbaRect(img, originX, originY, outW / scale, outH / scale, outW, outH);
-  return { image, crop: { box, scale, margin: MARGIN, originX, originY } };
+  return { image, crop: { box, scale, margin: MARGIN, originX, originY }, specks };
 }
 
 /** Colours a stand-in background may take, for an image with transparency. */

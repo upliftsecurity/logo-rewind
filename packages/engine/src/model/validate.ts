@@ -3,6 +3,7 @@ import type {
   Geometry,
   Gradient,
   LabelPaint,
+  SeparationWarning,
   LogoDocument,
   Matrix,
   Paint,
@@ -138,6 +139,29 @@ function checkLabelPaints(paints: LabelPaint[], layer: string, errors: string[])
   }
 }
 
+function checkWarnings(warnings: SeparationWarning[], layer: string, errors: string[]): void {
+  warnings.forEach((w, k) => {
+    const where = `${layer} warning ${k + 1}`;
+    if (!Array.isArray(w.places)) errors.push(`${where}: places must be a list`);
+    else w.places.forEach((b, j) => checkBounds(b, `${where} place ${j + 1}`, errors));
+    switch (w.kind) {
+      case 'shading-order':
+        if (!(w.labelIds.length === 2 && w.labelIds.every(isLabelId) && w.labelIds[0] !== w.labelIds[1])) {
+          errors.push(`${where}: shading order needs two different labels 1-65535`);
+        }
+        break;
+      case 'texture':
+        if (!unit(w.share)) errors.push(`${where}: texture share must be 0-1`);
+        break;
+      case 'sparkles':
+        if (!(Number.isInteger(w.count) && w.count >= 1)) errors.push(`${where}: sparkle count must be a positive integer`);
+        break;
+      default:
+        errors.push(`${where}: unknown warning kind`);
+    }
+  });
+}
+
 /** Every way the document breaks the model's rules; empty when it is valid. */
 export function validateDocument(doc: LogoDocument): string[] {
   const errors: string[] = [];
@@ -212,6 +236,7 @@ export function validateDocument(doc: LogoDocument): string[] {
         errors.push(`${where}: label map size must be positive integers`);
       } else if (l.data.length !== l.width * l.height) errors.push(`${where}: label data has the wrong length`);
       if (l.paints) checkLabelPaints(l.paints, where, errors);
+      if (l.warnings) checkWarnings(l.warnings, where, errors);
     } else {
       errors.push(`${where}: unknown layer kind`);
     }

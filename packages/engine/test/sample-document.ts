@@ -23,7 +23,19 @@ export function sampleDocument(): LogoDocument {
     background: { r: 250, g: 248, b: 249 },
     layers: [
       { kind: 'image', id: 'source', bounds: { x: 0, y: 0, width: 400, height: 300 }, image: { width: 4, height: 3, data: source } },
-      { kind: 'labels', id: 'labels', bounds: { x: 10.5, y: -2, width: 380, height: 290 }, width: 8, height: 6, data: labels },
+      {
+        kind: 'labels',
+        id: 'labels',
+        bounds: { x: 10.5, y: -2, width: 380, height: 290 },
+        width: 8,
+        height: 6,
+        data: labels,
+        warnings: [
+          { kind: 'shading-order', labelIds: [301, 1], places: [{ x: 20.5, y: 30, width: 12, height: 0.25 }, { x: -3, y: 1e-7, width: 1, height: 1 }] },
+          { kind: 'texture', share: 0.3125, places: [{ x: 0, y: 0, width: 400, height: 300 }] },
+          { kind: 'sparkles', count: 1, places: [{ x: 410, y: -12, width: 3, height: 4 }] },
+        ],
+      },
       { kind: 'edges', id: 'outlines', bounds: { x: 10.5, y: -2, width: 380, height: 290 }, width: 8, height: 6, data: edges },
       { kind: 'image', id: 'centre-glow', role: 'glow', bounds: { x: 100, y: 50, width: 150, height: 100 }, image: { width: 3, height: 2, data: glow } },
     ],
