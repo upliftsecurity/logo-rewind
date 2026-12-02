@@ -97,11 +97,15 @@ function mitchell(t: number): number {
 }
 
 interface Taps {
+  /** Input samples; -1 for one past the image's edge, which is background. */
   index: number[];
   weight: number[];
 }
 
-/** Per output sample: input samples and weights. Output pixel i covers input [start + i·step, start + (i + 1)·step). */
+/**
+ * Per output sample: input samples and weights. Output pixel i covers input
+ * [start + i·step, start + (i + 1)·step).
+ */
 function axisTaps(inLen: number, outLen: number, start: number, step: number): Taps[] {
   const widen = Math.max(1, step); // the filter widens when shrinking
   const support = 2 * widen;
@@ -114,7 +118,7 @@ function axisTaps(inLen: number, outLen: number, start: number, step: number): T
     for (let s = Math.floor(center - support); s <= Math.ceil(center + support); s++) {
       const wt = mitchell((s + 0.5 - center) / widen);
       if (wt === 0) continue;
-      index.push(Math.min(inLen - 1, Math.max(0, s))); // edges repeat
+      index.push(s >= 0 && s < inLen ? s : -1);
       weight.push(wt);
       sum += wt;
     }
@@ -125,12 +129,24 @@ function axisTaps(inLen: number, outLen: number, start: number, step: number): T
 
 /**
  * The input rectangle (x, y, width, height), which may be fractional and reach
- * past the image (its edges repeat), resampled to outW × outH opaque pixels.
+ * past the image, resampled to outW × outH opaque pixels. Past the image is
+ * background, so a logo that touches the image's edge ends there, as it would
+ * on a wider image.
  */
-export function resampleRect(img: RgbaImage, x: number, y: number, width: number, height: number, outW: number, outH: number): RgbaImage {
+export function resampleRect(
+  img: RgbaImage,
+  background: Color,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  outW: number,
+  outH: number,
+): RgbaImage {
   const xt = axisTaps(img.width, outW, x, width / outW);
   const yt = axisTaps(img.height, outH, y, height / outH);
   const src = img.data;
+  const bg = [background.r, background.g, background.b];
   // Rows first, into floats.
   const tmp = new Float32Array(outW * img.height * 3);
   for (let sy = 0; sy < img.height; sy++) {
@@ -140,10 +156,18 @@ export function resampleRect(img: RgbaImage, x: number, y: number, width: number
       let g = 0;
       let b = 0;
       for (let k = 0; k < index.length; k++) {
-        const si = (sy * img.width + index[k]!) * 4;
-        r += src[si]! * weight[k]!;
-        g += src[si + 1]! * weight[k]!;
-        b += src[si + 2]! * weight[k]!;
+        const sx = index[k]!;
+        const wt = weight[k]!;
+        if (sx < 0) {
+          r += bg[0]! * wt;
+          g += bg[1]! * wt;
+          b += bg[2]! * wt;
+          continue;
+        }
+        const si = (sy * img.width + sx) * 4;
+        r += src[si]! * wt;
+        g += src[si + 1]! * wt;
+        b += src[si + 2]! * wt;
       }
       const ti = (sy * outW + ox) * 3;
       tmp[ti] = r;
@@ -159,10 +183,19 @@ export function resampleRect(img: RgbaImage, x: number, y: number, width: number
       let g = 0;
       let b = 0;
       for (let k = 0; k < index.length; k++) {
-        const ti = (index[k]! * outW + ox) * 3;
-        r += tmp[ti]! * weight[k]!;
-        g += tmp[ti + 1]! * weight[k]!;
-        b += tmp[ti + 2]! * weight[k]!;
+        const sy = index[k]!;
+        const wt = weight[k]!;
+        if (sy < 0) {
+          // A row past the image is all background, so its filtered value is too.
+          r += bg[0]! * wt;
+          g += bg[1]! * wt;
+          b += bg[2]! * wt;
+          continue;
+        }
+        const ti = (sy * outW + ox) * 3;
+        r += tmp[ti]! * wt;
+        g += tmp[ti + 1]! * wt;
+        b += tmp[ti + 2]! * wt;
       }
       const oi = (oy * outW + ox) * 4;
       out.data[oi] = Math.round(r);
@@ -196,6 +229,6 @@ export function cropToLogo(img: RgbaImage): { image: RgbaImage; background: Colo
   const outH = Math.round(box.height * scale) + 2 * MARGIN;
   const originX = box.x - MARGIN / scale;
   const originY = box.y - MARGIN / scale;
-  const image = resampleRect(img, originX, originY, outW / scale, outH / scale, outW, outH);
+  const image = resampleRect(img, background, originX, originY, outW / scale, outH / scale, outW, outH);
   return { image, background, crop: { box, scale, margin: MARGIN, originX, originY } };
 }

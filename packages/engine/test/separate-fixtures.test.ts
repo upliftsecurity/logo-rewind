@@ -1,8 +1,8 @@
 // Separation on phase 0's fixtures: the crop gives phase 0's prepared images,
 // the split gives phase 0's shapes, its label map is one measuring accepts,
-// and JPEG versions split the same way.
+// JPEG versions split the same way, and so does an image cut tight to its logo.
 import { describe, expect, test } from 'vitest';
-import { FRAME, cropToLogo, frameFromLabels, labelsOnFrame, splitShapes, type LabelLayer } from '../src/index.ts';
+import { FRAME, SEPARATE_FRAME, cropToLogo, frameFromLabels, labelsOnFrame, splitShapes, type LabelLayer } from '../src/index.ts';
 import { FIXTURES, PHASE0, matchRegions, phase0Labels, readPngFile, viaJpeg } from './separate-helpers.ts';
 
 describe.each(FIXTURES)('$id', { timeout: 300_000 }, ({ id, background }) => {
@@ -43,5 +43,54 @@ describe.each(FIXTURES)('$id', { timeout: 300_000 }, ({ id, background }) => {
     const iou = matchRegions(pngSplit(), labels);
     expect(iou).not.toBeNull();
     for (const v of iou!.values()) expect(v).toBeGreaterThanOrEqual(0.9);
+  });
+});
+
+describe("a logo that touches its image's edge", { timeout: 300_000 }, () => {
+  const { id, background } = FIXTURES[2]; // Kansei: its K and lettering run close to the box on every side
+  const input = readPngFile(`${PHASE0}inputs/${id}.png`);
+  const full = cropToLogo(input);
+  const { x, y, width, height } = full.crop.box;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let r = 0; r < height; r++) {
+    data.set(input.data.subarray(((y + r) * input.width + x) * 4, ((y + r) * input.width + x + width) * 4), r * width * 4);
+  }
+  const tight = cropToLogo({ width, height, data });
+
+  test('has background in the margin past the image, not its edge pixels repeated', () => {
+    expect(tight.crop.box).toEqual({ x: 0, y: 0, width, height });
+    expect(tight.background).toEqual(background);
+    const { width: w, height: h, data: px } = tight.image;
+    expect([w, h]).toEqual([full.image.width, full.image.height]);
+    // Every frame px beyond the resampling filter's reach (2 input px, or 2
+    // frame px when shrinking) from the image is exactly the background.
+    const reach = Math.ceil(2 * Math.max(1, tight.crop.scale)) + 1;
+    const band = SEPARATE_FRAME.MARGIN - reach;
+    let off = 0;
+    for (let fy = 0; fy < h; fy++) {
+      for (let fx = 0; fx < w; fx++) {
+        if (fx >= band && fy >= band && fx < w - band && fy < h - band) continue;
+        const i = (fy * w + fx) * 4;
+        if (px[i] !== background.r || px[i + 1] !== background.g || px[i + 2] !== background.b) off++;
+      }
+    }
+    expect(off).toBe(0);
+  });
+
+  test('splits into the same shapes as with its border, none reaching into the margin', () => {
+    const a = splitShapes(full.image, full.background).labels;
+    const b = splitShapes(tight.image, tight.background).labels;
+    const iou = matchRegions(a, b);
+    expect(iou).not.toBeNull();
+    for (const v of iou!.values()) expect(v).toBeGreaterThanOrEqual(0.99);
+    const { width: w, height: h } = tight.image;
+    const M = SEPARATE_FRAME.MARGIN;
+    let inMargin = 0;
+    for (let fy = 0; fy < h; fy++) {
+      for (let fx = 0; fx < w; fx++) {
+        if ((fx < M || fy < M || fx >= w - M || fy >= h - M) && b[fy * w + fx]) inMargin++;
+      }
+    }
+    expect(inMargin).toBe(0);
   });
 });
