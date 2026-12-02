@@ -140,6 +140,48 @@ export function fadingGlow(sigma: number, colour: RGB): { image: RgbaImage; opac
 }
 
 // ---------------------------------------------------------------------------
+// Two flat squares side by side (480 × 280, near-black background, noise
+// sigma 1, 4 × 4 supersampling), blue and red, sharing an edge. 'shared': one
+// peach glow lies over both, centred on the shared edge (sigma 60, peak 0.8).
+// 'own': each square has a highlight of its own instead, in its own colour
+// and place, so no glow is shared.
+
+export const GLOW_PAIR_BG: RGB = [10, 10, 20];
+export const GLOW_PAIR = { left: [60, 80, 200] as RGB, right: [200, 80, 60] as RGB, glow: [255, 190, 150] as RGB };
+
+export function glowPair(kind: 'shared' | 'own'): { image: RgbaImage; shapeAt: (x: number, y: number) => 0 | 1 | 2; glow: (x: number, y: number) => number } {
+  const W = 480;
+  const H = 280;
+  const shapeAt = (x: number, y: number) => (y < 40 || y >= 240 ? 0 : x >= 40 && x < 240 ? 1 : x >= 240 && x < 440 ? 2 : 0);
+  const glow = (x: number, y: number) => (shapeAt(x, y) ? 0.8 * Math.exp(-((x - 240) ** 2 + (y - 140) ** 2) / (2 * 60 * 60)) : 0);
+  const paint = (x: number, y: number): RGB => {
+    const s = shapeAt(x, y);
+    if (!s) return GLOW_PAIR_BG;
+    const base = s === 1 ? GLOW_PAIR.left : GLOW_PAIR.right;
+    if (kind === 'shared') return mix(base, GLOW_PAIR.glow, glow(x, y));
+    const [hx, hy, colour]: [number, number, RGB] = s === 1 ? [120, 100, [160, 220, 255]] : [360, 180, [255, 230, 120]];
+    return mix(base, colour, 0.8 * Math.exp(-((x - hx) ** 2 + (y - hy) ** 2) / 5000));
+  };
+  const rnd = lcg(kind === 'shared' ? 11 : 12);
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const acc = [0, 0, 0];
+      for (let sy = 0; sy < 4; sy++) {
+        for (let sx = 0; sx < 4; sx++) {
+          const c = paint(x + (sx + 0.5) / 4, y + (sy + 0.5) / 4);
+          for (let k = 0; k < 3; k++) acc[k]! += c[k]! / 16;
+        }
+      }
+      const i = y * W + x;
+      for (let k = 0; k < 3; k++) data[i * 4 + k] = acc[k]! + gauss(rnd);
+      data[i * 4 + 3] = 255;
+    }
+  }
+  return { image: { width: W, height: H, data }, shapeAt, glow };
+}
+
+// ---------------------------------------------------------------------------
 // Effects v1 doesn't rebuild. An ellipse (420 × 320, light background) filled
 // with a fine pattern, a 2 px checker of ±20 per channel (texture), or with
 // detail at several scales (photo-like); and a disc on a dark background

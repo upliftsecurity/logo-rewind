@@ -74,10 +74,11 @@ export { NoLogoError, SEPARATE_FRAME, cropToLogo, cropTransparent, standInBackgr
 export { MATTE, OUTLINE, matteShapes, outlineMarks } from './separate/matte.ts';
 export { ORDER, shadingOrder } from './separate/order.ts';
 export { EFFECTS, findEffects } from './separate/effects.ts';
+export { GLOW, findGlows, glowLayer, glowOpacity, glowPairs, type Glow, type GlowPart, type PairTest } from './separate/glow.ts';
 export { SEGMENT } from './separate/segment.ts';
 export { CLEANUP, cleanUp } from './separate/cleanup.ts';
 export { JOIN } from './separate/join.ts';
-export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit, type PaintMatte } from './separate/paint.ts';
+export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from './separate/paint.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
 

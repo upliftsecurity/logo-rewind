@@ -60,12 +60,14 @@ connector) gets the same results.
   `packages/engine/src/separate/`) crops the opened image to its logo at the
   measuring scale and splits it into shapes along its hard edges. It joins
   pieces of one shape that another shape cuts apart, finds how see-through
-  each shape is and where its outline fades out, and fits each shape's paint.
-  It writes a document cropped to the logo, holding the opened image, the
-  paint samples (with that transparency), the shape-label map with each
-  label's paint and its warnings (where shading decides which shape is on
-  top; texture, photo-like detail or sparkles), and the outlines marked hard
-  or fade. An image with transparency keeps its own. The test logos'
+  each shape is and where its outline fades out, finds glows that run across
+  several shapes, and fits each shape's paint under any glow. It writes a
+  document cropped to the logo, holding the opened image, the paint samples
+  (with that transparency), the shape-label map with each label's paint and
+  its warnings (where shading decides which shape is on top; texture,
+  photo-like detail or sparkles), the outlines marked hard or fade, and each
+  glow as a layer of its own with a region naming the shapes it lies over.
+  An image with transparency keeps its own. The test logos'
   manifests check it: `packages/fixtures/test/separation.test.ts`. The
   steps follow phase 0's separation (`experiments/phase-0`); the engine's
   tests check that it still gives phase 0's results on phase 0's fixtures.

@@ -1,5 +1,6 @@
 // Separation on the test logos, checked against their manifests: the shapes
-// each splits into, its fades, and the warnings it raises.
+// each splits into, its fades, its glows, its paint kinds, and the warnings
+// it raises.
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import {
@@ -12,9 +13,10 @@ import {
   type ImageLayer,
   type LabelLayer,
   type LogoDocument,
+  type PaintKind,
 } from '@logo-rewind/engine';
 import { fixtureIds, loadFixture } from '../src/node.ts';
-import type { FixtureManifest, Point } from '../src/manifest.ts';
+import type { FixtureManifest, PaintKind as ManifestPaint, Point } from '../src/manifest.ts';
 
 const separated = new Map<string, { doc: LogoDocument; manifest: FixtureManifest }>();
 function separation(id: string): { doc: LogoDocument; manifest: FixtureManifest } {
@@ -43,13 +45,17 @@ function digest(value: unknown): unknown {
 
 const labelsOf = (doc: LogoDocument) => doc.layers.find((l) => l.id === SEPARATION_LAYERS.labels) as LabelLayer;
 
-/** The label under a manifest point (a pixel of source.png). */
-function labelAt(doc: LogoDocument, [x, y]: Point): number {
+/** The frame pixel under a manifest point (a pixel of source.png). */
+function framePoint(doc: LogoDocument, [x, y]: Point): [number, number] {
   const source = doc.layers.find((l) => l.id === 'source') as ImageLayer;
-  const labels = labelsOf(doc);
   const s = source.bounds.width / source.image.width;
-  const fx = Math.round(source.bounds.x + (x + 0.5) * s - 0.5);
-  const fy = Math.round(source.bounds.y + (y + 0.5) * s - 0.5);
+  return [Math.round(source.bounds.x + (x + 0.5) * s - 0.5), Math.round(source.bounds.y + (y + 0.5) * s - 0.5)];
+}
+
+/** The label under a manifest point. */
+function labelAt(doc: LogoDocument, p: Point): number {
+  const labels = labelsOf(doc);
+  const [fx, fy] = framePoint(doc, p);
   return labels.data[fy * labels.width + fx]!;
 }
 
@@ -74,6 +80,16 @@ function regions(id: string): { ofShape: Map<string, Set<number>>; ofRegion: Map
 const ALLOWED_SPLITS: Record<string, Record<string, number>> = {
   'concept-c-kansei': { 'letter-K': 2 },
 };
+
+/** The manifest's name for each paint kind separation gives. */
+const MANIFEST_PAINT: Record<PaintKind, ManifestPaint> = { solid: 'solid', fade: 'simple-fade', complex: 'complex-shading' };
+
+/**
+ * Logos that need merge or split corrections before their paint kinds can be
+ * judged (#4 allows at most 5 on the knot); every other logo splits into its
+ * manifest's shapes as it is.
+ */
+const NEEDS_CORRECTIONS = new Set(['concept-b-knot']);
 
 /**
  * Where the knot's bands pass under one another, from its manifest: a band
@@ -115,6 +131,42 @@ describe('separation on the test logos', { timeout: 600_000 }, () => {
     }
   });
 
+  test.each(ids)('%s: every glow the manifest lists is one glow layer spanning the shapes it names, and there are no others', (id) => {
+    const { doc, manifest } = separation(id);
+    const { ofShape } = regions(id);
+    const glows = doc.regions.filter((r) => r.flags.includes('glow'));
+    const byLabels = (ls: number[]) => [...ls].sort((a, b) => a - b).join(' ');
+    const expected = manifest.sharedGlows.map((g) => byLabels(g.spans.flatMap((s) => [...ofShape.get(s)!])));
+    expect(glows.map((r) => byLabels(r.labelIds)).sort()).toEqual(expected.sort());
+    for (const r of glows) {
+      expect(r.layerIds).toHaveLength(1);
+      const layer = doc.layers.find((l) => l.id === r.layerIds![0]) as ImageLayer;
+      expect(layer.kind).toBe('image');
+      expect(layer.role).toBe('glow');
+    }
+    // Each glow lies over the point its manifest gives, at least 20% opaque.
+    for (const g of manifest.sharedGlows) {
+      const r = glows.find((q) => byLabels(q.labelIds) === byLabels(g.spans.flatMap((s) => [...ofShape.get(s)!])))!;
+      const layer = doc.layers.find((l) => l.id === r.layerIds![0]) as ImageLayer;
+      for (const p of g.points) {
+        const [fx, fy] = framePoint(doc, p);
+        const x = fx - layer.bounds.x;
+        const y = fy - layer.bounds.y;
+        expect(layer.image.data[(y * layer.image.width + x) * 4 + 3], `${g.id} at ${p}`).toBeGreaterThanOrEqual(0.2 * 255);
+      }
+    }
+  });
+
+  test.each(ids.filter((id) => !NEEDS_CORRECTIONS.has(id)))("%s: every shape's paint kind matches its manifest's", (id) => {
+    const { doc, manifest } = separation(id);
+    const { ofShape } = regions(id);
+    const paints = labelsOf(doc).paints!;
+    for (const shape of manifest.shapes) {
+      if (shape.paint === 'undetermined') continue;
+      for (const l of ofShape.get(shape.id)!) expect(MANIFEST_PAINT[paints[l - 1]!.kind], shape.id).toBe(shape.paint);
+    }
+  });
+
   test.each(ids)('%s: the shading-order warning fires on the knot, at its crossings, and nowhere else', (id) => {
     const { doc, manifest } = separation(id);
     const order = labelsOf(doc).warnings!.filter((w) => w.kind === 'shading-order');
@@ -142,8 +194,8 @@ describe('separation on the test logos', { timeout: 600_000 }, () => {
     expect(separation('concept-d-kansei-eye').doc.background).not.toBeNull();
   });
 
-  test("the knot's separation reads back exactly from its SVG form, warnings and all", () => {
-    const { doc } = separation('concept-b-knot');
+  test.each(['concept-b-knot', 'concept-a-lotus'])("%s: the separation reads back exactly from its SVG form, warnings and glows and all", (id) => {
+    const { doc } = separation(id);
     const { document, warnings } = svgToDocument(documentToSvg(doc));
     expect(warnings).toEqual([]);
     expect(digest(document)).toStrictEqual(digest(doc));
