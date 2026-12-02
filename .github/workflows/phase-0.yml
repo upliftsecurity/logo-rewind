@@ -1,0 +1,35 @@
+# Phase 0 experiment: unit tests for its measurements, and a check that every
+# checked-in fixture still reproduces from the inputs. Kept apart from the
+# product's CI, which lives in ci.yml.
+name: phase-0
+
+on:
+  pull_request:
+    paths:
+      - experiments/phase-0/**
+      - .github/workflows/phase-0.yml
+  push:
+    branches: [main]
+    paths:
+      - experiments/phase-0/**
+      - .github/workflows/phase-0.yml
+
+permissions:
+  contents: read
+
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: experiments/phase-0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: experiments/phase-0/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run check-fixtures

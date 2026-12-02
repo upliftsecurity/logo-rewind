@@ -1,0 +1,17 @@
+{
+  "potrace": {
+    "concept-a-lotus": 86,
+    "concept-b-knot": 66,
+    "concept-c-kansei": 48
+  },
+  "vtracer": {
+    "concept-a-lotus": 518,
+    "concept-b-knot": 362,
+    "concept-c-kansei": 194
+  },
+  "imagetracer": {
+    "concept-a-lotus": 516,
+    "concept-b-knot": 357,
+    "concept-c-kansei": 151
+  }
+}

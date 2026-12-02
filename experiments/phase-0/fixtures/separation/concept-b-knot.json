@@ -1,0 +1,606 @@
+{
+  "id": "concept-b-knot",
+  "background": "#020302",
+  "logoArea": 456407,
+  "shapes": [
+    {
+      "id": 1,
+      "labelColour": "#36e268",
+      "area": 118201,
+      "areaShare": 0.259,
+      "bbox": [
+        546,
+        32,
+        1054,
+        803
+      ],
+      "centroid": [
+        804.1,
+        368.3
+      ],
+      "hardBoundaryShare": 0.965,
+      "paint": {
+        "type": "radial3",
+        "cx": 1023.52,
+        "cy": 386.66,
+        "r": 590.05,
+        "stops": [
+          {
+            "offset": 0.0014,
+            "rgb": [
+              37,
+              43,
+              56
+            ]
+          },
+          {
+            "offset": 0.4336,
+            "rgb": [
+              255,
+              255,
+              255
+            ]
+          },
+          {
+            "offset": 1,
+            "rgb": [
+              139,
+              146,
+              176
+            ]
+          }
+        ],
+        "meanDeltaE": 6.73,
+        "p95DeltaE": 15.66
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 14.8,
+          "p95DeltaE": 40.11
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 13.79,
+          "p95DeltaE": 35.2
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 8.5,
+          "p95DeltaE": 15.76
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 13.27,
+          "p95DeltaE": 31.39
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 6.73,
+          "p95DeltaE": 15.66
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "labelColour": "#9b36e2",
+      "area": 81995,
+      "areaShare": 0.1797,
+      "bbox": [
+        33,
+        32,
+        545,
+        514
+      ],
+      "centroid": [
+        257.8,
+        230.6
+      ],
+      "hardBoundaryShare": 0.946,
+      "paint": {
+        "type": "radial2",
+        "cx": 63.72,
+        "cy": -305.4,
+        "r": 825.63,
+        "stops": [
+          {
+            "offset": 0.513,
+            "rgb": [
+              255,
+              255,
+              255
+            ]
+          },
+          {
+            "offset": 1,
+            "rgb": [
+              61,
+              69,
+              94
+            ]
+          }
+        ],
+        "meanDeltaE": 8.74,
+        "p95DeltaE": 22.32
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 14.8,
+          "p95DeltaE": 53.29
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 8.76,
+          "p95DeltaE": 21.73
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 7.99,
+          "p95DeltaE": 23.04
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 8.74,
+          "p95DeltaE": 22.32
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 7.79,
+          "p95DeltaE": 25.11
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "labelColour": "#e2cd36",
+      "area": 81172,
+      "areaShare": 0.1779,
+      "bbox": [
+        543,
+        529,
+        1054,
+        999
+      ],
+      "centroid": [
+        826,
+        803.1
+      ],
+      "hardBoundaryShare": 0.955,
+      "paint": {
+        "type": "linear2",
+        "x1": 560.22,
+        "y1": 697.92,
+        "x2": 1010.3,
+        "y2": 822.74,
+        "stops": [
+          {
+            "offset": 0,
+            "rgb": [
+              247,
+              249,
+              255
+            ]
+          },
+          {
+            "offset": 1,
+            "rgb": [
+              19,
+              27,
+              44
+            ]
+          }
+        ],
+        "meanDeltaE": 4.5,
+        "p95DeltaE": 8.55
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 17.08,
+          "p95DeltaE": 34.19
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 4.5,
+          "p95DeltaE": 8.55
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 3.87,
+          "p95DeltaE": 9.53
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 5.4,
+          "p95DeltaE": 10.53
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 4.41,
+          "p95DeltaE": 10.43
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "labelColour": "#36c6e2",
+      "area": 76670,
+      "areaShare": 0.168,
+      "bbox": [
+        33,
+        450,
+        477,
+        978
+      ],
+      "centroid": [
+        216.8,
+        751.9
+      ],
+      "hardBoundaryShare": 0.825,
+      "paint": {
+        "type": "radial3",
+        "cx": -82.44,
+        "cy": 270.48,
+        "r": 847.91,
+        "stops": [
+          {
+            "offset": 0.4243,
+            "rgb": [
+              242,
+              243,
+              248
+            ]
+          },
+          {
+            "offset": 0.5096,
+            "rgb": [
+              236,
+              238,
+              252
+            ]
+          },
+          {
+            "offset": 1,
+            "rgb": [
+              0,
+              0,
+              11
+            ]
+          }
+        ],
+        "meanDeltaE": 3.14,
+        "p95DeltaE": 6.08
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 25.07,
+          "p95DeltaE": 44.43
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 5.36,
+          "p95DeltaE": 9.3
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 3.26,
+          "p95DeltaE": 6.39
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 5.18,
+          "p95DeltaE": 7.85
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 3.14,
+          "p95DeltaE": 6.08
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "labelColour": "#e23693",
+      "area": 29177,
+      "areaShare": 0.0639,
+      "bbox": [
+        538,
+        168,
+        781,
+        457
+      ],
+      "centroid": [
+        649.5,
+        324.8
+      ],
+      "hardBoundaryShare": 0.732,
+      "paint": {
+        "type": "radial3",
+        "cx": 572.02,
+        "cy": 231.58,
+        "r": 273.98,
+        "stops": [
+          {
+            "offset": 0.0015,
+            "rgb": [
+              255,
+              255,
+              255
+            ]
+          },
+          {
+            "offset": 0.666,
+            "rgb": [
+              62,
+              65,
+              77
+            ]
+          },
+          {
+            "offset": 1,
+            "rgb": [
+              22,
+              26,
+              27
+            ]
+          }
+        ],
+        "meanDeltaE": 4.49,
+        "p95DeltaE": 10.51
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 23.33,
+          "p95DeltaE": 35.94
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 7.47,
+          "p95DeltaE": 13.68
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 5.98,
+          "p95DeltaE": 8.37
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 7.01,
+          "p95DeltaE": 9.61
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 4.49,
+          "p95DeltaE": 10.51
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "labelColour": "#61e236",
+      "area": 28854,
+      "areaShare": 0.0632,
+      "bbox": [
+        305,
+        573,
+        545,
+        864
+      ],
+      "centroid": [
+        437.6,
+        704.9
+      ],
+      "hardBoundaryShare": 0.852,
+      "paint": {
+        "type": "radial2",
+        "cx": 492.2,
+        "cy": 765.06,
+        "r": 232.01,
+        "stops": [
+          {
+            "offset": 0.0041,
+            "rgb": [
+              217,
+              220,
+              232
+            ]
+          },
+          {
+            "offset": 1,
+            "rgb": [
+              7,
+              10,
+              16
+            ]
+          }
+        ],
+        "meanDeltaE": 2.9,
+        "p95DeltaE": 7.29
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 17.39,
+          "p95DeltaE": 32.2
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 6.02,
+          "p95DeltaE": 13.64
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 2.55,
+          "p95DeltaE": 5.56
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 2.9,
+          "p95DeltaE": 7.29
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 2.29,
+          "p95DeltaE": 7.18
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "labelColour": "#3e36e2",
+      "area": 27570,
+      "areaShare": 0.0604,
+      "bbox": [
+        245,
+        259,
+        510,
+        516
+      ],
+      "centroid": [
+        378.4,
+        385.8
+      ],
+      "hardBoundaryShare": 0.855,
+      "paint": {
+        "type": "linear3",
+        "x1": 503.97,
+        "y1": 314.48,
+        "x2": 253.95,
+        "y2": 458.83,
+        "stops": [
+          {
+            "offset": 0,
+            "rgb": [
+              0,
+              6,
+              14
+            ]
+          },
+          {
+            "offset": 0.3619,
+            "rgb": [
+              142,
+              149,
+              169
+            ]
+          },
+          {
+            "offset": 1,
+            "rgb": [
+              135,
+              142,
+              186
+            ]
+          }
+        ],
+        "meanDeltaE": 1.97,
+        "p95DeltaE": 5.19
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 11.66,
+          "p95DeltaE": 30.01
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 7.5,
+          "p95DeltaE": 14.77
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 1.97,
+          "p95DeltaE": 5.19
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 5.31,
+          "p95DeltaE": 10.88
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 2.39,
+          "p95DeltaE": 4.5
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "labelColour": "#e27036",
+      "area": 12768,
+      "areaShare": 0.028,
+      "bbox": [
+        433,
+        407,
+        657,
+        625
+      ],
+      "centroid": [
+        544.2,
+        514.9
+      ],
+      "hardBoundaryShare": 1,
+      "paint": {
+        "type": "flat",
+        "rgb": [
+          252,
+          251,
+          254
+        ],
+        "meanDeltaE": 0.42,
+        "p95DeltaE": 0.99
+      },
+      "paintCandidates": [
+        {
+          "type": "flat",
+          "meanDeltaE": 0.42,
+          "p95DeltaE": 0.99
+        },
+        {
+          "type": "linear2",
+          "meanDeltaE": 0.54,
+          "p95DeltaE": 1.03
+        },
+        {
+          "type": "linear3",
+          "meanDeltaE": 0.46,
+          "p95DeltaE": 1.11
+        },
+        {
+          "type": "radial2",
+          "meanDeltaE": 0.67,
+          "p95DeltaE": 1.24
+        },
+        {
+          "type": "radial3",
+          "meanDeltaE": 0.56,
+          "p95DeltaE": 1.24
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "edges": {
+      "FINE_SIGMA": 1,
+      "COARSE_SIGMA": 3,
+      "MIN_GRADIENT": 2.5,
+      "MIN_SHARPNESS": 1.5
+    },
+    "segment": {
+      "MIN_REGION": 0.0002,
+      "BG_NEAR": 6,
+      "BG_FAR": 12
+    },
+    "paint": {
+      "INTERIOR_ERODE": 2,
+      "STRIDE": 2,
+      "ANGLE_STEP": 3,
+      "RADIAL_GRID": 11,
+      "MIN_GAIN": 1,
+      "MIN_GAIN_RELATIVE": 0.15
+    }
+  }
+}

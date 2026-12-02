@@ -1,0 +1,29 @@
+{
+  "name": "logo-rewind-phase-0",
+  "private": true,
+  "description": "Phase 0 experiment: tracers vs. a Claude redraw on AI-generated logo concepts",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "crop": "node scripts/prepare.mjs",
+    "quantize": "node scripts/quantize.mjs",
+    "separate": "node scripts/separate.mjs",
+    "trace": "node scripts/trace.mjs",
+    "measure": "node scripts/measure.mjs",
+    "defects": "node scripts/defects.mjs",
+    "page": "node scripts/page.mjs",
+    "all": "npm run crop && npm run quantize && npm run separate && npm run trace && npm run measure && npm run defects && npm run summary && npm run page",
+    "test": "node --test 'test/*.test.mjs'",
+    "check-fixtures": "node scripts/check-fixtures.mjs",
+    "summary": "node scripts/summary.mjs"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "@visioncortex/vtracer": "1.0.0",
+    "imagetracerjs": "1.2.6",
+    "pngjs": "7.0.0"
+  }
+}
