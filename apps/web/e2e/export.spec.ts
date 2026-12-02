@@ -8,6 +8,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { NodeRasterizer } from '@logo-rewind/raster-node';
 import {
   FAVICON_FILES,
+  LR_NAMESPACE,
   colorToHex,
   decodePng,
   exportSvg,
@@ -36,6 +37,9 @@ const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200" widt
 </svg>`;
 
 const DOC: LogoDocument = svgToDocument(LOGO).document;
+/** The same shapes over a teal background, as a redraw that removed a backdrop leaves them. */
+const TEAL = '#2a9d8f';
+const LOGO_ON_TEAL = LOGO.replace('<svg ', `<svg xmlns:lr="${LR_NAMESPACE}" lr:background="${TEAL}" `);
 const DATE = new Date(2026, 11, 2);
 const node = new NodeRasterizer();
 /** The set the engine makes in Node, with the same options. */
@@ -96,12 +100,12 @@ test.beforeAll(async ({}, info) => {
   images = await makeTestImages(info.outputPath('images'));
 });
 
-/** Opens the test logo and gives it the shapes above. */
-async function withShapes(page: Page): Promise<string> {
+/** Opens the test logo and gives it the shapes above, or those of `svg`. */
+async function withShapes(page: Page, svg = LOGO): Promise<string> {
   await page.goto('/');
   await openLogo(page, images.png);
   await expect(page.getByTestId('export-none')).toHaveText('This version has no shapes yet, so there is nothing to export.');
-  return run(page, 'test-shapes', LOGO);
+  return run(page, 'test-shapes', svg);
 }
 
 test('downloads the gradient and the flat SVG of the current version, as the engine writes them', async ({ page }) => {
@@ -185,6 +189,37 @@ test('the favicon set: each colour checked on both tabs, with variants picked, a
   files = await zipped(page);
   expect(pixel(decodePng(files.get(FAVICON_FILES.icon512)!), 0, 0)[3]).toBe(0);
   expect(text(files.get(FAVICON_FILES.manifest)!)).not.toContain('maskable');
+});
+
+test("the tile starts in the logo's background, and comes back in its colour when turned off and on", async ({ page }) => {
+  test.setTimeout(120_000);
+  await withShapes(page, LOGO_ON_TEAL);
+  const on = page.getByTestId('tile-on');
+  const color = page.getByTestId('tile-color');
+  const corner = async () => pixel(decodePng((await zipped(page)).get(FAVICON_FILES.icon512)!), 0, 0);
+
+  await expect(on).toBeChecked();
+  await expect(color).toBeEnabled();
+  await expect(color).toHaveValue(TEAL);
+  expect(await corner()).toEqual(rgba(TEAL));
+
+  await on.uncheck();
+  await expect(color).toBeDisabled();
+  await expect(color).toHaveValue(TEAL);
+  expect((await corner())[3]).toBe(0);
+
+  await on.check();
+  await expect(color).toBeEnabled();
+  await expect(color).toHaveValue(TEAL);
+  expect(await corner()).toEqual(rgba(TEAL));
+
+  // A colour picked comes back the same way.
+  await color.fill('#102030');
+  await on.uncheck();
+  await expect(color).toHaveValue('#102030');
+  await on.check();
+  await expect(color).toHaveValue('#102030');
+  expect(await corner()).toEqual([0x10, 0x20, 0x30, 255]);
 });
 
 test('the icons at real size on a light and a dark tab, following the current version', async ({ page }) => {

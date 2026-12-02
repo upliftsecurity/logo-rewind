@@ -292,7 +292,9 @@ there is nothing to export yet.
   `logo-flat.svg` for `logo.png`.
 - **App icons.** Each size, 180, 192 and 512 px, is drawn in the gradient
   version or the flat one. *Tile behind the logo* starts as the logo's
-  background colour, off when it has none, and takes any colour.
+  background colour, off when it has none, and takes any colour. Turned off
+  and on again, it comes back in the colour it had: the one picked, or else
+  the logo's background.
 - **Tab icons.** Each flat colour is listed in painting order with its
   contrast on the light and the dark tab. Where it needs a variant, the
   visitor picks what the tab icons draw it in: the suggestion (the default),
@@ -334,6 +336,10 @@ document.
   its corner and the band's flat grey at its left end, while the 192 px icon
   shows the fade's dark end there; with the tile off, the corner is clear and
   the manifest offers nothing maskable.
+- On the same shapes over a teal background, the tile starts on, in the teal,
+  and the 512 px icon's corner shows it. Turned off, the corner is clear;
+  turned on again, the tile is teal again. A colour picked instead comes back
+  the same way.
 - The icons show at their sizes on each tab, and the 48 px tab icon draws the
   yellow and the navy in each mode's colour.
 - Back to the opened image shows the logo again; Forward brings the icons

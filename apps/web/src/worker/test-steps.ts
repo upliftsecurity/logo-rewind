@@ -18,7 +18,11 @@ import {
 
 export const TEST_LABELS_LAYER = 'test-labels';
 
-/** Puts an SVG's shapes, gradients and regions into the version, in place of any it had. The SVG must be the logo's size. */
+/**
+ * Puts an SVG's shapes, gradients and regions into the version, in place of
+ * any it had, and its background colour if it gives one (`lr:background`), as
+ * a redraw that removes a backdrop does. The SVG must be the logo's size.
+ */
 export const testShapes: StepKind<{ svg: string }> = {
   kind: 'test-shapes',
   run(input, { svg }) {
@@ -26,7 +30,8 @@ export const testShapes: StepKind<{ svg: string }> = {
     if (document.width !== input.width || document.height !== input.height) {
       throw new Error(`This SVG is ${document.width} × ${document.height}, and the logo is ${input.width} × ${input.height}. Use an SVG the logo’s size.`);
     }
-    return { ...input, gradients: document.gradients, shapes: document.shapes, regions: document.regions };
+    const background = document.background ?? input.background;
+    return { ...input, background, gradients: document.gradients, shapes: document.shapes, regions: document.regions };
   },
   label: (_, output) => `Test shapes: ${output.shapes.length}`,
 };

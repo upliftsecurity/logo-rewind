@@ -86,8 +86,6 @@ export interface FaviconExport {
   tabPaints: TabPaint[];
   /** The tab icon's SVG in each mode's colours. */
   tabIcons: Record<TabMode, string>;
-  /** The tile the app icons were drawn on, or null for none. */
-  tile: Color | null;
 }
 
 /** The opened image, as its timeline's first step recorded it. */

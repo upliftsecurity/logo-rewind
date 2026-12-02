@@ -408,7 +408,6 @@ async function favicon(id: number, doc: LogoDocument, version: VersionId, choice
     colors: set.colors,
     tabPaints: set.tabPaints,
     tabIcons: set.tabIcons,
-    tile,
   };
 }
 

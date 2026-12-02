@@ -110,10 +110,11 @@ export function ExportPanel({ history, engine, favicon, onFavicon, showIcons, on
   const pick = (mode: TabMode, key: string, p: VariantPick) =>
     setChoices((c) => ({ ...c, picks: { ...c.picks, [mode]: { ...c.picks[mode], [key]: p } } }));
 
-  // The tile: by default the logo's background, which is known once the set is.
-  const tile = choices.tile === 'background' ? (set?.tile ?? null) : choices.tile;
-  // The picker keeps its colour while the tile is off.
-  const pickerColor = tileColor ?? set?.tile ?? WHITE;
+  // The tile: by default the logo's background, none when it has none.
+  const background = history.picture.background;
+  const tile = choices.tile === 'background' ? background : choices.tile;
+  // The colour the tile has when on, kept while it is off: the visitor's pick, else the logo's background.
+  const pickerColor = tileColor ?? background ?? WHITE;
 
   if (!shapes) {
     return (
