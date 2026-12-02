@@ -1,6 +1,8 @@
 import type { Geometry, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, Shape, SolidPaint } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
-import { rotationCenter } from '../model/geometry.ts';
+import { geometryTransform, rotationCenter } from '../model/geometry.ts';
+import { gradientInShapeSpace } from '../model/gradient.ts';
+import { isIdentity } from '../model/matrix.ts';
 import { assertValidDocument, ownGradientElementId } from '../model/validate.ts';
 import { encodePng, encodeLabelPng } from '../image/png.ts';
 import { encodeBase64 } from './base64.ts';
@@ -9,7 +11,13 @@ import { formatMatrix } from './transform.ts';
 import { element, writeXml, type XmlElement } from './xml.ts';
 import { FORMAT_VERSION, LR_NAMESPACE, SVG_NAMESPACE } from './namespace.ts';
 
-function gradientElement(id: string | undefined, g: Gradient, units: 'objectBoundingBox' | 'userSpaceOnUse', owner?: string): XmlElement {
+function gradientElement(
+  id: string | undefined,
+  g: Gradient,
+  units: 'objectBoundingBox' | 'userSpaceOnUse',
+  owner?: string,
+  copyOf?: string,
+): XmlElement {
   const stops = g.stops.map((s) =>
     element('stop', { offset: n(s.offset), 'stop-color': colorToHex(s.color), 'stop-opacity': n(s.opacity) }),
   );
@@ -18,6 +26,7 @@ function gradientElement(id: string | undefined, g: Gradient, units: 'objectBoun
     gradientUnits: units,
     gradientTransform: g.transform ? formatMatrix(g.transform) : undefined,
     'lr:owner': owner,
+    'lr:shared': copyOf,
   };
   if (g.kind === 'linear') {
     return element('linearGradient', { ...common, x1: n(g.x1), y1: n(g.y1), x2: n(g.x2), y2: n(g.y2) }, stops);
@@ -62,15 +71,41 @@ function geometryAttributes(g: Geometry): { name: string; attrs: Record<string, 
   }
 }
 
-function paintAttributes(shape: Shape, paint: Paint): Record<string, string | undefined> {
+function paintAttributes(shape: Shape, paint: Paint, copies: Map<string, string>): Record<string, string | undefined> {
   switch (paint.kind) {
     case 'solid':
       return { fill: colorToHex(paint.color), 'fill-opacity': paint.opacity === 1 ? undefined : n(paint.opacity) };
     case 'gradient':
       return { fill: `url(#${ownGradientElementId(shape.id)})` };
     case 'shared':
-      return { fill: `url(#${paint.gradientId})` };
+      return { fill: `url(#${copies.get(shape.id) ?? paint.gradientId})` };
   }
+}
+
+const isTurned = (shape: Shape) => !isIdentity(geometryTransform(shape.geometry));
+
+/**
+ * SVG places a userSpaceOnUse gradient in the coordinates of the element
+ * using it, which a turned shape's rotate() turns. So each turned shape on a
+ * shared gradient gets a copy turned back by its rotation (lr:shared names
+ * the original), and the fade stays in logo coordinates. The copy's id is
+ * <shape id>-paint, or the first <shape id>-paint-N no other id uses.
+ */
+function sharedCopyIds(doc: LogoDocument, shapes: Shape[]): Map<string, string> {
+  const used = new Set<string>(doc.gradients.map((g) => g.id));
+  for (const s of shapes) {
+    used.add(s.id);
+    if (s.paint.kind === 'gradient') used.add(ownGradientElementId(s.id));
+  }
+  const copies = new Map<string, string>();
+  for (const s of shapes) {
+    if (s.paint.kind !== 'shared' || !isTurned(s)) continue;
+    let id = ownGradientElementId(s.id);
+    for (let k = 2; used.has(id); k++) id = `${ownGradientElementId(s.id)}-${k}`;
+    used.add(id);
+    copies.set(s.id, id);
+  }
+  return copies;
 }
 
 function flatAttributes(flat: SolidPaint): Record<string, string | undefined> {
@@ -161,10 +196,17 @@ export function documentToSvg(doc: LogoDocument): string {
   if (meta.length) children.push(element('metadata', {}, meta));
 
   const shapes = [...doc.shapes].sort((a, b) => a.order - b.order);
+  const copies = sharedCopyIds(doc, shapes);
   const defs: XmlElement[] = doc.gradients.map((sg) => gradientElement(sg.id, sg.gradient, 'userSpaceOnUse'));
   for (const s of shapes) {
     if (s.paint.kind === 'gradient') {
       defs.push(gradientElement(ownGradientElementId(s.id), s.paint.gradient, 'objectBoundingBox', s.id));
+    }
+    const copy = copies.get(s.id);
+    if (copy !== undefined && s.paint.kind === 'shared') {
+      const { gradientId } = s.paint;
+      const shared = doc.gradients.find((g) => g.id === gradientId)!.gradient;
+      defs.push(gradientElement(copy, gradientInShapeSpace(s.geometry, shared), 'userSpaceOnUse', s.id, gradientId));
     }
   }
   if (defs.length) children.push(element('defs', {}, defs));
@@ -175,7 +217,7 @@ export function documentToSvg(doc: LogoDocument): string {
       element(name, {
         id: s.id,
         ...attrs,
-        ...paintAttributes(s, s.paint),
+        ...paintAttributes(s, s.paint, copies),
         'lr:order': n(s.order),
         ...flatAttributes(s.flat),
         'lr:label': s.labelId === undefined ? undefined : String(s.labelId),

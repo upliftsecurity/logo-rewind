@@ -222,6 +222,7 @@ The file is ordinary SVG that any viewer draws:
 | Solid paint | `fill="#rrggbb"`, plus `fill-opacity` when not 1 |
 | Own gradient | `fill="url(#<shape id>-paint)"`, a gradient in `<defs>` with `gradientUnits="objectBoundingBox"` |
 | Shared gradient | `fill="url(#<gradient id>)"`, a gradient in `<defs>` with `gradientUnits="userSpaceOnUse"` |
+| Shared gradient on a turned ellipse or rectangle | `fill="url(#<shape id>-paint)"`: a copy of the shared gradient, turned back by the shape's rotation (below) |
 | Gradient transform | `gradientTransform="matrix(a b c d e f)"` |
 | Stop | `<stop offset stop-color stop-opacity>` |
 
@@ -233,9 +234,21 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | `<svg>` | `lr:format` (the SVG form's version, `1`), `lr:version`, `lr:background` |
 | Each shape | `lr:order`, `lr:flat` (+ `lr:flat-opacity` when not 1), `lr:label` |
 | Own gradients | `lr:owner`: the shape it belongs to |
+| Copies of shared gradients | `lr:owner`: the turned shape it belongs to; `lr:shared`: the shared gradient it copies |
 | `<metadata>` → `<lr:layers>` | One `<lr:layer>` per raster layer: `lr:id`, `kind`, bounds (`x`, `y`, `width`, `height`), `pixel-width`, `pixel-height`, and the pixels as a PNG data URL in `href`. Images are 8-bit RGBA PNGs, label maps 16-bit greyscale PNGs. |
 | `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |
 | `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels` |
+
+SVG places a `userSpaceOnUse` gradient in the coordinates of the element
+that uses it, and a turned shape's `rotate()` turns those. Written directly
+on a turned shape, a shared gradient would turn with it and no longer line up
+with the shapes around it. So each turned ellipse or rectangle on a shared
+gradient gets its own copy, whose `gradientTransform` first undoes the
+shape's rotation (`gradientInShapeSpace()`). Its id is `<shape id>-paint`, or
+`<shape id>-paint-2`, `-3` and so on if another id already has that name.
+Reading it back gives the shape its shared paint again. A copy that no longer
+matches the original turned back, as after an editor changed one of them, is
+read as it draws, with a warning.
 
 Layers and regions carry `lr:id` rather than `id`: browsers treat any `id`
 attribute as an element ID, even inside `<metadata>`, so a layer named like a
@@ -255,7 +268,8 @@ the document and a list of warnings for whatever it left out or changed:
 - **Transforms are baked in.** A shape keeps its type where it can: a circle
   under a non-uniform scale becomes an ellipse, and a skewed rectangle
   becomes a path. Box-unit gradients are re-expressed against the new
-  bounding box, and user-space gradients take the element's transform.
+  bounding box, and user-space gradients take the element's transform,
+  including a rotation that a turned ellipse or rectangle keeps.
 - **Gradients** with more than 3 stops keep their first, middle and last.
   A gradient with one stop is a solid colour. Focal points move to the centre
   and other spread methods become `pad`. Element opacity is folded into the

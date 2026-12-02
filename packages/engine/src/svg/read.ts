@@ -16,7 +16,7 @@ import type {
 } from '../model/types.ts';
 import { parseCssColor } from '../model/color.ts';
 import { rotationCenter } from '../model/geometry.ts';
-import { ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
+import { gradientInShapeSpace, ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import { IDENTITY, isIdentity, multiply, translation } from '../model/matrix.ts';
 import { transformGeometry } from '../model/transform-geometry.ts';
 import { ID_PATTERN, ownGradientElementId } from '../model/validate.ts';
@@ -414,6 +414,9 @@ class Reader {
     // A rotation about the shape's own centre, as documentToSvg() writes it, is kept exactly.
     let geometry: Geometry = base;
     let transform = state.transform;
+    // The coordinates the element draws in, kept rotation included: where SVG
+    // places a userSpaceOnUse gradient.
+    const elementSpace = state.transform;
     const own = el.attributes.get('transform');
     if ((base.kind === 'ellipse' || base.kind === 'rect' || base.kind === 'roundedRect') && own && isIdentity(parent.transform)) {
       const m = /^\s*rotate\(\s*([^\s,()]+)[\s,]+([^\s,()]+)[\s,]+([^\s,()]+)\s*\)\s*$/.exec(own);
@@ -429,7 +432,7 @@ class Reader {
     const opacity = state.fillOpacity * state.opacity;
     let paint: Paint | null;
     try {
-      paint = this.paint(state.fill, opacity, geometry, baked, transform);
+      paint = this.paint(state.fill, opacity, geometry, baked, transform, elementSpace, el.attributes.get('id'));
     } catch (e) {
       this.warn(`A shape whose gradient could not be placed was left out (${(e as Error).message})`);
       return;
@@ -538,13 +541,31 @@ class Reader {
   // -------------------------------------------------------------------------
   // Paint
 
-  private paint(fill: string, opacity: number, geometry: Geometry, baked: Geometry, transform: Matrix): Paint | null {
+  /**
+   * `transform` is what is baked into the geometry; `elementSpace` is the
+   * element's own coordinates, which also hold a rotation the geometry keeps.
+   */
+  private paint(
+    fill: string,
+    opacity: number,
+    geometry: Geometry,
+    baked: Geometry,
+    transform: Matrix,
+    elementSpace: Matrix,
+    elementId: string | undefined,
+  ): Paint | null {
     const url = /^url\(\s*['"]?#([^'")]+)['"]?\s*\)/.exec(fill);
     if (url) {
       const el = this.gradientsById.get(url[1]!);
       if (!el) {
         this.warn(`Fill refers to a missing gradient "#${url[1]}"; the shape was left out`);
         return null;
+      }
+      const copyOf = this.lrAttr(el, 'shared');
+      if (copyOf !== undefined && opacity === 1) {
+        const id = this.sharedCopied(el, copyOf, elementId, geometry);
+        if (id !== null) return { kind: 'shared', gradientId: id };
+        this.warn(`A turned shape's copy of the shared gradient "${copyOf}" no longer matches it, and was read as it draws`);
       }
       const g = this.resolveGradient(el);
       if (g.kind === 'none') return null;
@@ -563,12 +584,12 @@ class Reader {
         const inLogo = withMatrix(ownGradientToLogoSpace(geometry, g.gradient), transform);
         return { kind: 'gradient', gradient: ownGradientFromLogoSpace(baked, inLogo) };
       }
-      const placed = withMatrix(g.gradient, transform);
+      const placed = withMatrix(g.gradient, elementSpace);
       if (opacity < 1) {
         // Box units relative to this shape keep it its own gradient.
         return { kind: 'gradient', gradient: ownGradientFromLogoSpace(baked, placed) };
       }
-      return { kind: 'shared', gradientId: this.sharedGradientFor(el.attributes.get('id')!, transform) };
+      return { kind: 'shared', gradientId: this.sharedGradientFor(el.attributes.get('id')!, elementSpace) };
     }
     const c = parseCssColor(fill === 'currentColor' ? 'black' : fill);
     if (fill === 'currentColor') this.warn('currentColor was read as black');
@@ -577,6 +598,21 @@ class Reader {
       return { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity };
     }
     return { kind: 'solid', color: c.color, opacity: c.alpha * opacity };
+  }
+
+  /**
+   * The shared gradient a turned shape's copy stands for (documentToSvg()
+   * writes one per turned shape on a shared gradient), or null when the copy
+   * isn't this shape's or no longer matches the original turned back by the
+   * shape's rotation, as after an editor changed one of them.
+   */
+  private sharedCopied(el: XmlElement, copyOf: string, elementId: string | undefined, geometry: Geometry): string | null {
+    if (elementId === undefined || this.lrAttr(el, 'owner') !== elementId) return null;
+    const id = this.sharedKeys.get(`${copyOf}|${IDENTITY.join(',')}`);
+    const original = id === undefined ? undefined : this.shared.find((s) => s.id === id);
+    const copy = this.resolveGradient(el);
+    if (!original || copy.kind !== 'gradient' || copy.units !== 'userSpaceOnUse') return null;
+    return gradientsEqual(copy.gradient, gradientInShapeSpace(geometry, original.gradient)) ? original.id : null;
   }
 
   /** The shared gradient for an element placed under `transform`, created on first use. */
@@ -703,6 +739,18 @@ class Reader {
     const avg = (k: 'r' | 'g' | 'b') => Math.round(g.stops.reduce((sum, s) => sum + s.color[k], 0) / g.stops.length);
     return { kind: 'solid', color: { r: avg('r'), g: avg('g'), b: avg('b') }, opacity: 1 };
   }
+}
+
+function gradientsEqual(a: Gradient, b: Gradient): boolean {
+  const same = (x: number[], y: number[]) => x.length === y.length && x.every((v, i) => v === y[i]);
+  const coords = (g: Gradient) => (g.kind === 'linear' ? [g.x1, g.y1, g.x2, g.y2] : [g.cx, g.cy, g.r]);
+  const stops = (g: Gradient) => g.stops.flatMap((s) => [s.offset, s.color.r, s.color.g, s.color.b, s.opacity]);
+  return (
+    a.kind === b.kind &&
+    same(coords(a), coords(b)) &&
+    same(stops(a), stops(b)) &&
+    same(a.transform ?? IDENTITY, b.transform ?? IDENTITY)
+  );
 }
 
 function withMatrix(g: Gradient, m: Matrix): Gradient {

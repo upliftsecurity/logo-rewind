@@ -8,7 +8,7 @@ export { colorToHex, colorsEqual, isValidColor, parseCssColor, type ParsedColor 
 export { IDENTITY, applyToPoint, determinant, invert, isIdentity, multiply, rotation, scaling, translation } from './model/matrix.ts';
 export { arcToCenter, geometryTransform, localBounds, pointOnCenterArc, rotationCenter, type CenterArc } from './model/geometry.ts';
 export { transformEllipse, transformGeometry, typedToPath } from './model/transform-geometry.ts';
-export { boxToLogo, ownGradientFromLogoSpace, ownGradientToLogoSpace } from './model/gradient.ts';
+export { boxToLogo, gradientInShapeSpace, ownGradientFromLogoSpace, ownGradientToLogoSpace } from './model/gradient.ts';
 export {
   ID_PATTERN,
   InvalidDocumentError,
