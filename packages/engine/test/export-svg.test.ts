@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   ExportError,
   IDENTITY,
+  SVG_EXPORT,
+  arcToCenter,
   exportSvg,
   geometryTransform,
   isIdentity,
@@ -12,14 +14,16 @@ import {
   ownGradientToLogoSpace,
   parsePathData,
   parseXml,
+  pointOnCenterArc,
   svgToDocument,
   transformGeometry,
   translation,
   typedToPath,
   validateDocument,
-  type Contour,
   type Geometry,
+  type ArcSegment,
   type LogoDocument,
+  type PathGeometry,
   type Point,
   type RgbaImage,
   type Segment,
@@ -100,90 +104,74 @@ function reference(doc: LogoDocument, version: SvgVersion, outlines: Map<string,
   return { ...doc, width: box.width, height: box.height, layers: [], regions: [], gradients, shapes };
 }
 
-// Rounding to 0.01 moves a coordinate at most 0.005; a little more for float noise.
-const HALF_STEP = 0.005 + 1e-9;
+// The exporter checks 33 points along each arc; this checks 257 along every segment.
+const REACH = SVG_EXPORT.OUTLINE_TOLERANCE + 0.001;
+const SHARES = Array.from({ length: 257 }, (_, i) => i / 256);
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function expectNear(actual: Point, expected: Point, where: string): void {
-  expect(Math.abs(actual.x - expected.x), `${where} x`).toBeLessThanOrEqual(HALF_STEP);
-  expect(Math.abs(actual.y - expected.y), `${where} y`).toBeLessThanOrEqual(HALF_STEP);
+/** A segment's point at share f of it: along a line, at t on a cubic, at that share of an arc's sweep. */
+function pointAt(from: Point, s: Segment, f: number): Point {
+  if (s.kind === 'cubic') {
+    const m = 1 - f;
+    const [a, b, c, d] = [m * m * m, 3 * m * m * f, 3 * m * f * f, f * f * f];
+    return { x: a * from.x + b * s.c1.x + c * s.c2.x + d * s.to.x, y: a * from.y + b * s.c1.y + c * s.c2.y + d * s.to.y };
+  }
+  if (s.kind === 'arc') {
+    const c = arcToCenter(from, s);
+    if (c) return pointOnCenterArc(c, c.startAngle + f * c.sweepAngle);
+  }
+  return { x: from.x + (s.to.x - from.x) * f, y: from.y + (s.to.y - from.y) * f };
+}
+
+/** The geometry as drawn: typed shapes as paths, turned by their rotation, all moved by (dx, dy). */
+function drawnOutline(g: Geometry, dx: number, dy: number): PathGeometry {
+  const path = transformGeometry(typedToPath({ ...g, rotation: 0 } as typeof g), geometryTransform(g)) as PathGeometry;
+  const at = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
+  const move = (s: Segment): Segment => (s.kind === 'cubic' ? { ...s, c1: at(s.c1), c2: at(s.c2), to: at(s.to) } : { ...s, to: at(s.to) });
+  return { ...path, contours: path.contours.map((c) => ({ start: at(c.start), segments: c.segments.map(move), closed: c.closed })) };
 }
 
 /**
- * The exported contours against the model's, moved by (dx, dy): the same
- * segments in the same order, each point within 0.005, except segments whose
- * points all lie within 0.01 of where the export already is (rounding shrinks
- * those to nothing, so they are dropped), and contours made only of those.
+ * How far the exported outline is drawn from the model's. Matched segment by
+ * segment, it is the largest distance between their points at the same share
+ * of each, a bound on how far either strays from the other. A segment
+ * rounding dropped counts how far its points stray from where the export
+ * already is, and a contour dropped whole how far it strays from its start.
+ * Infinity when the written outline has a segment or contour the model's
+ * hasn't.
  */
-function expectSameContours(model: Contour[], written: Contour[], dx: number, dy: number, where: string): void {
-  const at = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
-  const within = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) <= 2 * HALF_STEP * Math.SQRT2;
+function outlineGap(model: PathGeometry, written: PathGeometry): number {
+  let gap = 0;
   let w = 0;
-  model.forEach((mc, ci) => {
-    const here = `${where} contour ${ci}`;
-    const wc = written[w];
-    const start = at(mc.start);
-    if (!wc || !within(wc.start, start)) {
-      // Dropped whole: every point stays by its start.
-      for (const s of mc.segments) expect(within(at(s.to), start), `${here} was dropped`).toBe(true);
-      return;
+  for (const mc of model.contours) {
+    const wc = written.contours[w];
+    if (!wc || distance(wc.start, mc.start) > REACH || wc.closed !== mc.closed) {
+      let from = mc.start;
+      for (const s of mc.segments) {
+        for (const f of SHARES) gap = Math.max(gap, distance(pointAt(from, s, f), mc.start));
+        from = s.to;
+      }
+      continue;
     }
     w++;
-    expectNear(wc.start, start, here);
-    expect(wc.closed, here).toBe(mc.closed);
+    gap = Math.max(gap, distance(wc.start, mc.start));
     let k = 0;
-    let pen = wc.start;
-    mc.segments.forEach((ms, si) => {
+    let modelFrom = mc.start;
+    let writtenFrom = wc.start;
+    for (const ms of mc.segments) {
       const ws = wc.segments[k];
-      const points = (s: Segment) => (s.kind === 'cubic' ? [s.c1, s.c2, s.to] : [s.to]);
-      if (ws && ws.kind === ms.kind && within(ws.to, at(ms.to))) {
-        points(ms).forEach((p, i) => expectNear(points(ws)[i]!, at(p), `${here} segment ${si}`));
-        if (ws.kind === 'arc' && ms.kind === 'arc') {
-          expect(Math.abs(ws.rx - Math.max(ms.rx, 0.01)), `${here} segment ${si} rx`).toBeLessThanOrEqual(HALF_STEP);
-          expect(Math.abs(ws.ry - Math.max(ms.ry, 0.01)), `${here} segment ${si} ry`).toBeLessThanOrEqual(HALF_STEP);
-          expect(Math.abs(ws.rotation - ms.rotation), `${here} segment ${si} rotation`).toBeLessThanOrEqual(0.0005 + 1e-9);
-          expect([ws.largeArc, ws.sweep], `${here} segment ${si} flags`).toEqual([ms.largeArc, ms.sweep]);
-        }
-        pen = ws.to;
+      if (ws && ws.kind === ms.kind && distance(ws.to, ms.to) <= REACH) {
+        for (const f of SHARES) gap = Math.max(gap, distance(pointAt(writtenFrom, ws, f), pointAt(modelFrom, ms, f)));
+        writtenFrom = ws.to;
         k++;
       } else {
-        for (const p of points(ms)) expect(within(at(p), pen), `${here} segment ${si} was dropped`).toBe(true);
+        for (const f of SHARES) gap = Math.max(gap, distance(pointAt(modelFrom, ms, f), writtenFrom));
       }
-    });
-    expect(k, `${here}: every written segment matches one of the model's`).toBe(wc.segments.length);
-  });
-  expect(w, `${where}: every written contour matches one of the model's`).toBe(written.length);
-}
-
-/** An exported outline against the model's, moved by (dx, dy): each number within the rounding. */
-function expectSameOutline(model: Geometry, written: Geometry, dx: number, dy: number, where: string): void {
-  const near = (a: number, b: number, what: string, tolerance = HALF_STEP) => expect(Math.abs(a - b), `${where} ${what}`).toBeLessThanOrEqual(tolerance);
-  const angle = (a: number, b: number) => near(((a - b + 540) % 360) - 180, 0, 'rotation', 0.0005 + 1e-9);
-  expect(written.kind).toBe(model.kind);
-  if (model.kind === 'path' && written.kind === 'path') {
-    expect(written.fillRule, where).toBe(model.fillRule);
-    expectSameContours(model.contours, written.contours, dx, dy, where);
-  } else if (model.kind === 'circle' && written.kind === 'circle') {
-    near(written.cx, model.cx + dx, 'cx');
-    near(written.cy, model.cy + dy, 'cy');
-    near(written.r, model.r, 'r');
-  } else if (model.kind === 'ellipse' && written.kind === 'ellipse') {
-    near(written.cx, model.cx + dx, 'cx');
-    near(written.cy, model.cy + dy, 'cy');
-    near(written.rx, model.rx, 'rx');
-    near(written.ry, model.ry, 'ry');
-    angle(written.rotation, model.rotation);
-  } else if ((model.kind === 'rect' || model.kind === 'roundedRect') && (written.kind === 'rect' || written.kind === 'roundedRect')) {
-    // Each edge rounds on its own, so shapes that share an edge still do.
-    near(written.x, model.x + dx, 'left');
-    near(written.y, model.y + dy, 'top');
-    near(written.x + written.width, model.x + model.width + dx, 'right', HALF_STEP + 1e-9);
-    near(written.y + written.height, model.y + model.height + dy, 'bottom', HALF_STEP + 1e-9);
-    angle(written.rotation, model.rotation);
-    if (model.kind === 'roundedRect' && written.kind === 'roundedRect') {
-      near(written.rx, model.rx, 'rx');
-      near(written.ry, model.ry, 'ry');
+      modelFrom = ms.to;
     }
+    if (k !== wc.segments.length) return Infinity;
   }
+  return w === written.contours.length ? gap : Infinity;
 }
 
 /** The largest difference in any channel at any pixel, colour premultiplied by alpha, as a share of 255. */
@@ -264,7 +252,7 @@ describe('exportSvg: fixtures', () => {
     }
   });
 
-  it.each(cases)('%s, %s: coordinates to 0.01, offsets, opacities and angles to 0.001', (_name, version, doc) => {
+  it.each(cases)('%s, %s: coordinates to 0.01, offsets and opacities to 0.001, angles to 0.0001', (_name, version, doc) => {
     const { all } = exported(doc, version);
     const COORDS = ['x', 'y', 'width', 'height', 'cx', 'cy', 'r', 'rx', 'ry', 'x1', 'y1', 'x2', 'y2'];
     const FINE = ['offset', 'stop-opacity', 'fill-opacity'];
@@ -272,7 +260,8 @@ describe('exportSvg: fixtures', () => {
       if (e.name === 'svg') continue;
       for (const k of COORDS) if (attr(e, k) !== undefined) expect(decimals(attr(e, k)!), `${e.name} ${k}`).toBeLessThanOrEqual(2);
       for (const k of FINE) if (attr(e, k) !== undefined) expect(decimals(attr(e, k)!), `${e.name} ${k}`).toBeLessThanOrEqual(3);
-      for (const k of ['transform', 'gradientTransform']) for (const n of numbersIn(attr(e, k) ?? '')) expect(decimals(n)).toBeLessThanOrEqual(3);
+      // Angles keep 4 places; the centres and lengths in these, 3 at most.
+      for (const k of ['transform', 'gradientTransform']) for (const n of numbersIn(attr(e, k) ?? '')) expect(decimals(n)).toBeLessThanOrEqual(4);
       const d = attr(e, 'd');
       if (d === undefined) continue;
       for (const c of parsePathData(d)) {
@@ -300,13 +289,13 @@ describe('exportSvg: fixtures', () => {
     }
   });
 
-  it.each(cases)("%s, %s: every outline is the model's, moved to the box, each number within the rounding", (_name, version, doc) => {
+  it.each(cases)("%s, %s: every outline is drawn within 0.015 of the model's, moved to the box", (_name, version, doc) => {
     const box = logoBounds(doc)!;
     const outlines = exportedOutlines(exportSvg(doc, { version }));
     for (const s of doc.shapes) {
       const written = outlines.get(s.id);
       expect(written, s.id).toBeDefined();
-      expectSameOutline(s.geometry, written!, -box.x, -box.y, s.id);
+      expect(outlineGap(drawnOutline(s.geometry, -box.x, -box.y), drawnOutline(written!, 0, 0)), s.id).toBeLessThanOrEqual(REACH);
     }
   });
 
@@ -431,6 +420,34 @@ describe('exportSvg: edge cases', () => {
       gradients: [{ id: 'g', gradient: { kind: 'linear', x1: 0, y1: 0, x2: 100, y2: 0, stops } }],
     };
     expect(exported(doc, 'gradient').gradients.map((g) => attr(g, 'id'))).toEqual(['card-paint']);
+  });
+
+  const arcDoc = (d: string) => card({ kind: 'path', fillRule: 'nonzero', contours: parsePathData(d) }, { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 });
+  const writtenArc = (doc: LogoDocument) => {
+    const d = attr(exported(doc, 'gradient').drawn[0]!, 'd')!;
+    const [contour] = parsePathData(d);
+    return { d, contour: contour!, centre: arcToCenter(contour!.start, contour!.segments[0] as ArcSegment)! };
+  };
+
+  it('an arc whose radius just fits its ends stays a half circle once its ends are rounded', () => {
+    // Rounded as numbers, this arc's centre would move 0.71 off the model's.
+    const doc = arcDoc('M100.126 200.456 A49.999 49.999 0 0 1 200.124 200.456 Z');
+    const { d, centre } = writtenArc(doc);
+    expect(d).toBe('M0.13 50.46 A49.99 49.99 0 0 1 100.12 50.46 Z');
+    expect(Math.hypot(centre.cx - 50.125, centre.cy - 50.456)).toBeLessThan(0.01);
+    expect(Math.abs(centre.sweepAngle)).toBeCloseTo(Math.PI, 12);
+    const box = logoBounds(doc)!;
+    expect(outlineGap(drawnOutline(doc.shapes[0]!.geometry, -box.x, -box.y), drawnOutline(exportedOutlines(exportSvg(doc)).get('card')!, 0, 0))).toBeLessThanOrEqual(REACH);
+  });
+
+  it('an arc that goes nearly all the way round keeps its end beside its start', () => {
+    // Its ends round to the same point, which would draw nothing.
+    const doc = arcDoc('M150 100 A50 50 0 1 1 150.003 100.001 Z');
+    const { contour, centre } = writtenArc(doc);
+    expect(contour.start).not.toEqual(contour.segments[0]!.to);
+    expect(Math.abs(centre.sweepAngle)).toBeGreaterThan(6.28);
+    const box = logoBounds(doc)!;
+    expect(outlineGap(drawnOutline(doc.shapes[0]!.geometry, -box.x, -box.y), drawnOutline(exportedOutlines(exportSvg(doc)).get('card')!, 0, 0))).toBeLessThanOrEqual(REACH);
   });
 
   it('a rounded rectangle is a rect with rx and ry', () => {

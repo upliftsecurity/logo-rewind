@@ -1,6 +1,7 @@
 // The clean SVGs: the logo as plain SVG for Figma, Illustrator and Inkscape
 // (docs/EXPORT.md, "Clean SVGs").
 import type {
+  ArcSegment,
   Contour,
   Geometry,
   Gradient,
@@ -15,7 +16,7 @@ import type {
   SolidPaint,
 } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
-import { geometryTransform, localBounds, rotationCenter } from '../model/geometry.ts';
+import { arcToCenter, geometryTransform, localBounds, pointOnCenterArc, rotationCenter, type CenterArc } from '../model/geometry.ts';
 import { IDENTITY, applyToPoint, invert, isIdentity, multiply, translation } from '../model/matrix.ts';
 import { transformEllipse } from '../model/transform-geometry.ts';
 import { assertValidDocument, ownGradientElementId } from '../model/validate.ts';
@@ -34,8 +35,19 @@ export interface SvgExportOptions {
 export const SVG_EXPORT = {
   /** Decimal places for coordinates and lengths: 0.01 document units. */
   COORDINATE_PLACES: 2,
-  /** Decimal places for angles (degrees), gradient stop offsets and opacities. */
+  /** Decimal places for gradient stop offsets and opacities. */
   FINE_PLACES: 3,
+  /**
+   * Decimal places for angles, in degrees. Rounding to 0.0001° moves a point
+   * 2,000 units from the centre it turns about at most 0.002.
+   */
+  ANGLE_PLACES: 4,
+  /**
+   * Document units: the furthest an exported outline is drawn from the
+   * model's. Rounding moves lines, curves and typed shapes less than this;
+   * an arc that would move further gets radii chosen to stay within it.
+   */
+  OUTLINE_TOLERANCE: 0.015,
 };
 
 /** A document export can't write. */
@@ -54,6 +66,7 @@ function round(v: number, places: number): number {
 
 const coord = (v: number) => round(v, SVG_EXPORT.COORDINATE_PLACES);
 const fine = (v: number) => round(v, SVG_EXPORT.FINE_PLACES);
+const angle = (v: number) => round(v, SVG_EXPORT.ANGLE_PLACES);
 const str = (v: number) => String(v);
 const roundPoint = (p: Point): Point => ({ x: coord(p.x), y: coord(p.y) });
 const samePoint = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
@@ -96,30 +109,116 @@ function shift(g: Geometry, dx: number, dy: number): Geometry {
   }
 }
 
-function roundSegment(s: Segment): Segment {
-  switch (s.kind) {
-    case 'line':
-      return { kind: 'line', to: roundPoint(s.to) };
-    case 'cubic':
-      return { kind: 'cubic', c1: roundPoint(s.c1), c2: roundPoint(s.c2), to: roundPoint(s.to) };
-    case 'arc':
-      // A radius rounded to 0 would make SVG draw a straight line instead.
-      return {
-        kind: 'arc',
-        rx: Math.max(coord(s.rx), 0.01),
-        ry: Math.max(coord(s.ry), 0.01),
-        rotation: fine(s.rotation),
-        largeArc: s.largeArc,
-        sweep: s.sweep,
-        to: roundPoint(s.to),
-      };
+/**
+ * How far apart two arcs are drawn: the largest distance between their
+ * points at the same share of their sweep, a bound on how far either strays
+ * from the other.
+ */
+function arcGap(a: CenterArc, b: CenterArc, samples = 32): number {
+  let gap = 0;
+  for (let i = 0; i <= samples; i++) {
+    const f = i / samples;
+    const p = pointOnCenterArc(a, a.startAngle + f * a.sweepAngle);
+    const q = pointOnCenterArc(b, b.startAngle + f * b.sweepAngle);
+    gap = Math.max(gap, Math.hypot(p.x - q.x, p.y - q.y));
   }
+  return gap;
 }
 
-/** True when the segment draws nothing from `at`: a line or arc to where it starts, a cubic all at one point. */
-function drawsNothing(at: Point, s: Segment): boolean {
-  if (!samePoint(at, s.to)) return false;
-  return s.kind !== 'cubic' || (samePoint(at, s.c1) && samePoint(at, s.c2));
+const floorTo = (v: number, places: number) => Math.floor(v * 10 ** places) / 10 ** places;
+
+/**
+ * An arc from `pen` (where the rounded path already is) that draws within
+ * SVG_EXPORT.OUTLINE_TOLERANCE of the model's arc from `from`, or null when
+ * the model's draws next to nothing. Rounding the numbers alone isn't enough:
+ * an arc whose radius just fits its ends (about a half ellipse) moves its
+ * centre by about √(2·r·Δ) when an end or the radius moves by Δ, a whole
+ * unit at r = 50. So the radii are chosen, in this order:
+ *
+ * 1. Near a half ellipse: radii a hair under fitting the rounded ends. SVG
+ *    scales radii too small for their ends up to fit them exactly, so every
+ *    viewer draws the exact half ellipse.
+ * 2. The model's radii, rounded.
+ * 3. The ellipse through the rounded ends whose centre is nearest the
+ *    model's, its proportions and turn kept.
+ *
+ * 1 and 3 get more places, up to 8, until one draws close enough. The first
+ * that does is written; if none does, the closest.
+ */
+function roundArc(from: Point, pen: Point, s: ArcSegment): ArcSegment | null {
+  const model = arcToCenter(from, s);
+  const rotation = angle(s.rotation);
+  const arc = (rx: number, ry: number, to: Point): ArcSegment => ({ kind: 'arc', rx, ry, rotation, largeArc: s.largeArc, sweep: s.sweep, to });
+  let to = roundPoint(s.to);
+  // A zero radius can't happen in a valid document; equal ends draw nothing.
+  if (!model) return samePoint(pen, to) ? null : arc(Math.max(coord(s.rx), 0.01), Math.max(coord(s.ry), 0.01), to);
+  const tolerance = SVG_EXPORT.OUTLINE_TOLERANCE;
+  if (samePoint(pen, to)) {
+    // Ends that round together: nothing to draw, unless the arc goes nearly
+    // all the way round. Then its end keeps its place beside the start, with
+    // the places it needs, so the circle doesn't swing about it.
+    if (Math.abs(model.sweepAngle) * Math.max(model.rx, model.ry) <= tolerance) return null;
+    const exact = { x: pen.x + s.to.x - from.x, y: pen.y + s.to.y - from.y };
+    for (let places = SVG_EXPORT.COORDINATE_PLACES + 1; places <= 12 && samePoint(pen, to); places++) {
+      to = { x: round(exact.x, places), y: round(exact.y, places) };
+    }
+  }
+
+  // The rounded ends in the frame where the model's ellipse is a circle of radius model.rx.
+  const k = model.ry / model.rx;
+  const t = (rotation * Math.PI) / 180;
+  const cos = Math.cos(t);
+  const sin = Math.sin(t);
+  const frame = (p: Point): Point => ({ x: cos * p.x + sin * p.y, y: (-sin * p.x + cos * p.y) / k });
+  const a = frame(pen);
+  const b = frame(to);
+  const c = frame({ x: model.cx, y: model.cy });
+  const half = Math.hypot(b.x - a.x, b.y - a.y) / 2;
+  const nx = -(b.y - a.y) / (2 * half);
+  const ny = (b.x - a.x) / (2 * half);
+  const offset = (c.x - (a.x + b.x) / 2) * nx + (c.y - (a.y + b.y) / 2) * ny;
+  const fit = Math.hypot(half, offset);
+  const under = half * (1 - 1e-6);
+
+  const candidates: ArcSegment[] = [arc(floorTo(under, 2), floorTo(k * under, 2), to), arc(Math.max(coord(s.rx), 0.01), Math.max(coord(s.ry), 0.01), to)];
+  for (let places = 2; places <= 8; places++) {
+    const unit = 10 ** -places;
+    candidates.push(arc(Math.max(round(fit, places), unit), Math.max(round(k * fit, places), unit), to));
+    if (places > 2) candidates.push(arc(floorTo(under, places), floorTo(k * under, places), to));
+  }
+  let best = candidates[1]!;
+  let bestGap = Infinity;
+  for (const candidate of candidates) {
+    if (!(candidate.rx > 0 && candidate.ry > 0)) continue;
+    const drawn = arcToCenter(pen, candidate);
+    const gap = drawn ? arcGap(drawn, model) : Infinity;
+    if (gap <= tolerance) return candidate;
+    if (gap < bestGap) {
+      best = candidate;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+/**
+ * A segment rounded, from `pen` (where the rounded path is) for a model
+ * segment from `from`; null when it draws nothing once rounded: a line to
+ * where it starts, or a cubic all at one point.
+ */
+function roundSegment(from: Point, pen: Point, s: Segment): Segment | null {
+  switch (s.kind) {
+    case 'line': {
+      const to = roundPoint(s.to);
+      return samePoint(pen, to) ? null : { kind: 'line', to };
+    }
+    case 'cubic': {
+      const r = { kind: 'cubic', c1: roundPoint(s.c1), c2: roundPoint(s.c2), to: roundPoint(s.to) } as const;
+      return samePoint(pen, r.to) && samePoint(pen, r.c1) && samePoint(pen, r.c2) ? null : r;
+    }
+    case 'arc':
+      return roundArc(from, pen, s);
+  }
 }
 
 /** Rounded edges, so shapes that share an edge still share it once rounded. */
@@ -136,12 +235,14 @@ function roundGeometry(g: Geometry): Geometry | null {
       for (const c of g.contours) {
         const start = roundPoint(c.start);
         const segments: Segment[] = [];
-        let at = start;
+        let from = c.start;
+        let pen = start;
         for (const s of c.segments) {
-          const r = roundSegment(s);
-          if (drawsNothing(at, r)) continue;
+          const r = roundSegment(from, pen, s);
+          from = s.to;
+          if (!r) continue;
           segments.push(r);
-          at = r.to;
+          pen = r.to;
         }
         if (segments.length) contours.push({ start, segments, closed: c.closed });
       }
@@ -154,14 +255,14 @@ function roundGeometry(g: Geometry): Geometry | null {
     case 'ellipse': {
       const rx = coord(g.rx);
       const ry = coord(g.ry);
-      return rx > 0 && ry > 0 ? { kind: 'ellipse', cx: coord(g.cx), cy: coord(g.cy), rx, ry, rotation: fine(g.rotation) } : null;
+      return rx > 0 && ry > 0 ? { kind: 'ellipse', cx: coord(g.cx), cy: coord(g.cy), rx, ry, rotation: angle(g.rotation) } : null;
     }
     case 'rect':
     case 'roundedRect': {
       const [x, width] = roundSpan(g.x, g.width);
       const [y, height] = roundSpan(g.y, g.height);
       if (!(width > 0 && height > 0)) return null;
-      const rotation = fine(g.rotation);
+      const rotation = angle(g.rotation);
       if (g.kind === 'rect') return { kind: 'rect', x, y, width, height, rotation };
       return { kind: 'roundedRect', x, y, width, height, rx: coord(g.rx), ry: coord(g.ry), rotation };
     }
@@ -265,13 +366,13 @@ function radialAttributes(g: RadialGradient, m: Matrix): Record<string, string |
   if (Math.abs(e.rx - e.ry) <= 1e-9 * Math.max(e.rx, e.ry)) {
     return { cx: str(coord(c.x)), cy: str(coord(c.y)), r: str(coord((e.rx + e.ry) / 2)) };
   }
-  const angle = fine(axisAngle(e.rotation));
-  const turn = angle === 0 ? '' : ` rotate(${str(angle)})`;
+  const turn = angle(axisAngle(e.rotation));
+  const rotate = turn === 0 ? '' : ` rotate(${str(turn)})`;
   return {
     cx: '0',
     cy: '0',
     r: '1',
-    gradientTransform: `translate(${str(coord(c.x))} ${str(coord(c.y))})${turn} scale(${str(coord(e.rx))} ${str(coord(e.ry))})`,
+    gradientTransform: `translate(${str(coord(c.x))} ${str(coord(c.y))})${rotate} scale(${str(coord(e.rx))} ${str(coord(e.ry))})`,
   };
 }
 

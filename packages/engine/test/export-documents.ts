@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ownGradientFromLogoSpace,
   parsePathData,
+  pointOnCenterArc,
   svgToDocument,
   type Color,
   type Geometry,
@@ -23,12 +24,30 @@ const solid = (color: string, opacity = 1) => ({ kind: 'solid', color: hex(color
 const path = (d: string, fillRule: 'nonzero' | 'evenodd' = 'nonzero'): Geometry => ({ kind: 'path', fillRule, contours: parsePathData(d) });
 const shared = (gradientId: string): Paint => ({ kind: 'shared', gradientId });
 
+/** A closed path along part of an ellipse and back along its chord, its ends at full precision. */
+function arcShape(cx: number, cy: number, rx: number, ry: number, rotation: number, startAngle: number, sweepAngle: number): Geometry {
+  const arc = { cx, cy, rx, ry, rotation, startAngle, sweepAngle };
+  const to = pointOnCenterArc(arc, startAngle + sweepAngle);
+  return {
+    kind: 'path',
+    fillRule: 'nonzero',
+    contours: [
+      {
+        start: pointOnCenterArc(arc, startAngle),
+        segments: [{ kind: 'arc', rx, ry, rotation, largeArc: Math.abs(sweepAngle) > Math.PI, sweep: sweepAngle > 0, to }],
+        closed: true,
+      },
+    ],
+  };
+}
+
 /**
  * Every shape kind, turned and not; paths with lines, arcs and curves under
  * both fill rules; own and shared gradients, including shared gradients over
  * turned shapes; straight, circular and oval fades; fades to transparent; a
- * gradient with a skewing transform; and a segment rounding shrinks to
- * nothing. The box starts at 37.4, 21.6, so export has to move it.
+ * gradient with a skewing transform; a segment rounding shrinks to nothing;
+ * and arcs about a half ellipse, which rounding alone would move. The box
+ * starts at 37.4, 21.6, so export has to move it.
  */
 export function everyKind(): LogoDocument {
   const tilted: Geometry = { kind: 'rect', x: 600, y: 380, width: 90, height: 70, rotation: -20 };
@@ -63,6 +82,13 @@ export function everyKind(): LogoDocument {
       kind: 'gradient',
       gradient: { kind: 'linear', x1: 0, y1: 0.5, x2: 1, y2: 0.5, transform: [1, 0, 0.5, 1, 0, 0], stops: [stop(0, '#ef476f'), stop(1, '#ffd166', 0.3)] },
     }, '#ef476f'],
+    // Arcs about a half ellipse, whose drawing rounding their numbers would move by up to a unit:
+    // a radius that just fits its ends, as an optimiser writes a half circle...
+    ['bowl', path('M430.126 470.456 A49.999 49.999 0 0 1 530.124 470.456 Z'), solid('#02a4a0'), '#02a4a0'],
+    // ...radii too small for their ends, which SVG scales up to a half circle...
+    ['dome', path('M300.004 60.0049 A15 15 0 0 1 340.0049 60.0049 Z'), solid('#011e50'), '#011e50'],
+    // ...and a turned ellipse arc a little over half way round.
+    ['lens', arcShape(650, 455, 40, 20, 20, 0.3, Math.PI + 0.03), shared('sheen'), '#9f82fb'],
   ];
   return {
     version: 'every-kind',

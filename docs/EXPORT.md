@@ -69,11 +69,26 @@ const flatSvg = exportSvg(doc, { version: 'flat' });
   only transform is a turned ellipse or rectangle's `rotate(angle cx cy)`
   about its own centre.
 - **Rounding.** Coordinates and lengths to 0.01
-  (`SVG_EXPORT.COORDINATE_PLACES`); angles, stop offsets and opacities to
-  0.001 (`SVG_EXPORT.FINE_PLACES`). A rectangle's edges are rounded rather
+  (`SVG_EXPORT.COORDINATE_PLACES`); stop offsets and opacities to 0.001
+  (`SVG_EXPORT.FINE_PLACES`); angles to 0.0001° (`SVG_EXPORT.ANGLE_PLACES`):
+  rounding one moves a corner 2,000 units from its centre at most 0.002. A rectangle's edges are rounded rather
   than its width and height, so shapes that share an edge still do. A path
   segment that rounding shrinks to nothing is dropped, and so is a shape left
-  with nothing to draw. Export adds no points.
+  with nothing to draw. Export adds no points. Every outline is drawn within
+  0.015 of the model's (`SVG_EXPORT.OUTLINE_TOLERANCE`).
+- **Arcs.** Rounding an arc's numbers isn't always enough to keep it in
+  place. When its radius just fits its ends, as in a half circle, moving an
+  end or the radius by 0.005 moves its centre by about √(2·r·0.005): 0.7 at
+  r = 50. So an arc's radii are chosen to keep it drawn where the model's is.
+  An arc within reach of a half ellipse gets radii a hair under fitting its
+  rounded ends. SVG scales radii too small for their ends up until they fit,
+  so every viewer draws the exact half (a half circle of radius 87.2 is
+  written with 87.19). Otherwise the model's radii, rounded, are kept if they
+  draw close enough. If they don't, the radii are those of the ellipse
+  through the rounded ends whose centre is nearest the model's, with the
+  places that keep it there, such as `39.997`. An arc that goes nearly all the
+  way round, with ends that round to the same point, keeps its end beside its
+  start with the places it needs.
 - **Gradients.** Every gradient is in `userSpaceOnUse`, the file's own
   coordinates, with its 2–3 stops, each with its own opacity.
   - A shape's own gradient sits on the shape's box in the model; export
@@ -106,8 +121,11 @@ paint kind, and phase 0's Claude redraws of the lotus and Kansei read into
 the model, their backdrop rectangle taken out. Besides the rules above, two
 checks hold each SVG to the model:
 
-- **Outlines, in numbers.** Read back, every exported coordinate is the
-  model's, moved to the box, within 0.005.
+- **Outlines, as drawn.** Read back, every exported outline is drawn within
+  0.015 of the model's, moved to the box. Segment by segment, points at the
+  same share of each are compared at 257 places along it. Comparing the
+  numbers isn't enough: an arc can move a unit with every number within
+  0.005.
 - **The drawing, in pixels.** Drawn at the logo's size, each SVG is within 1%
   per colour channel at every pixel of the model's own SVG form, with every
   shape painted as the model means it. In that form every turned ellipse and
@@ -117,7 +135,7 @@ checks hold each SVG to the model:
   pixel off, and how it splits a curve jumps with tiny changes to its
   numbers: moving the Kansei redraw by whole pixels changed one edge pixel of
   its "a" by 30%. On the same outlines both drawings get the same pieces, so
-  the 1% checks the paint, and the numbers check the outlines.
+  the 1% checks the paint, and the outline check above checks the outlines.
 
 The exported files are kept in `fixtures/exports/` for the owner to open in
 Figma and Inkscape ([README](../fixtures/exports/README.md)). A test fails
