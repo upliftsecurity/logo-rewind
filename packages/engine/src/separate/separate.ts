@@ -2,7 +2,9 @@
 //
 // 1. Crop to the logo at the measuring scale (crop.ts). An image with
 //    transparency is laid over a stand-in background colour far from its own.
-// 2. Split along hard edges, with the leak split (segment.ts).
+// 2. Split along hard edges, with the leak split (segment.ts). An image
+//    enlarged more than SEGMENT.EDGE_ENLARGEMENT times has its edges looked
+//    for at a coarser scale (see splitShapes).
 // 3. Clean-ups: slivers and edge blends join a neighbour (cleanup.ts).
 // 4. Join pieces another shape cuts apart, and move see-through patches to
 //    the shape on top (join.ts).
@@ -23,7 +25,7 @@ import type { StepKind } from '../model/step.ts';
 import { hasTransparency } from '../image/image.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
 import { compositeOver, imageToLab } from '../measure/color-math.ts';
-import { hardEdges } from '../measure/hard-edges.ts';
+import { HARD_EDGE, hardEdges } from '../measure/hard-edges.ts';
 import { gaussianBlur } from '../measure/raster-ops.ts';
 import { cleanUp } from './cleanup.ts';
 import { labToRgb } from './color.ts';
@@ -56,11 +58,23 @@ export const FLAT_MAX_GLOW = 0.5;
 /**
  * Splits an opaque frame (already cropped and scaled) into shapes: labels
  * 1..count by falling area, 0 for background. `band` marks hard edges.
+ * `enlargement` is frame px per opened-image px. Enlarging spreads a step in
+ * the opened image over about that many frame px, so above
+ * SEGMENT.EDGE_ENLARGEMENT the edge test's blurs widen, and its least
+ * gradient falls, in proportion: an edge is judged as it would be on the
+ * image enlarged only that much. Otherwise the step reads as a fade: the
+ * blend along an edge seeds a shape of its own, or two shapes run together.
  */
-export function splitShapes(frame: RgbaImage, background: Color): { labels: Int32Array; count: number; band: Uint8Array } {
+export function splitShapes(frame: RgbaImage, background: Color, enlargement = 1): { labels: Int32Array; count: number; band: Uint8Array } {
   const { width: w, height: h } = frame;
   const lab = imageToLab(frame);
-  const { band } = hardEdges(lab, w, h, { MIN_SHARPNESS: SEGMENT.EDGE_SHARPNESS });
+  const k = Math.max(1, enlargement / SEGMENT.EDGE_ENLARGEMENT);
+  const { band } = hardEdges(lab, w, h, {
+    MIN_SHARPNESS: SEGMENT.EDGE_SHARPNESS,
+    FINE_SIGMA: HARD_EDGE.FINE_SIGMA * k,
+    COARSE_SIGMA: HARD_EDGE.COARSE_SIGMA * k,
+    MIN_GRADIENT: HARD_EDGE.MIN_GRADIENT / k,
+  });
   const smooth = gaussianBlur(lab, w, h, 3, 1);
   const regions = segmentRegions(lab, smooth, band, w, h, background);
   cleanUp(lab, regions.labels, w, h, background);
@@ -159,7 +173,7 @@ export function separate(doc: LogoDocument): LogoDocument {
     colours = frame;
   }
   const { width: w, height: h } = frame;
-  const { labels, count, band } = splitShapes(frame, background);
+  const { labels, count, band } = splitShapes(frame, background, crop.scale);
   if (count > 65535) throw new SeparateError(`The image split into ${count} shapes, more than a label map holds`);
   const nearHard = nearHardEdges(band, w, h);
   const alpha = matteShapes(frame, background, labels, count, nearHard, given);

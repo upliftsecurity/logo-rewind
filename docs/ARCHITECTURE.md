@@ -59,7 +59,8 @@ connector) gets the same results.
   `Rasterizer`. [MEASURING.md](MEASURING.md) defines each measurement.
 - **Separation.** The `separate` step (`separateStep`, code in
   `packages/engine/src/separate/`) crops the opened image to its logo at the
-  measuring scale and splits it into shapes along its hard edges. It joins
+  measuring scale and splits it into shapes along its hard edges (on a
+  small image enlarged more than twice, judged as if enlarged twice). It joins
   pieces of one shape that another shape cuts apart, finds how see-through
   each shape is and where its outline fades out, finds glows that run across
   several shapes, and fits each shape's paint under any glow. It writes a
