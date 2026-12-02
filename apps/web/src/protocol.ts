@@ -4,7 +4,7 @@
 // its versions, the current one, and that version's picture. Pixel buffers
 // move rather than copy (transferables). Engine work that draws SVG asks the
 // page to draw it (RasterRequest), since a worker can't.
-import type { JsonValue, RgbaImage, VersionId, VersionPicture } from '@logo-rewind/engine';
+import type { Color, JsonValue, RgbaImage, SmallSizeVersion, SmallSizeWarning, VersionId, VersionPicture } from '@logo-rewind/engine';
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp';
 
@@ -148,3 +148,25 @@ export interface RemovedNotice {
 }
 
 export type WorkerNotice = SavingNotice | RemovedNotice;
+
+/**
+ * The small-size check's requests (docs/SMALL-SIZES.md). They run beside the
+ * other requests, not in their queue: another request waits only while the
+ * check works between two drawings, up to a few seconds as it sets up a
+ * version, not for the minutes a check can take at the largest sizes. One
+ * check is open at a time.
+ */
+export type SmallSizeRequest =
+  /** Starts checking an SVG, dropping the check open before. */
+  | { id: number; type: 'small-open'; svg: string }
+  /** A view of the open check: its preview, and its warnings when asked. */
+  | { id: number; type: 'small-view'; check: number; size: number; density: number; version: SmallSizeVersion; background: Color; warnings: boolean }
+  /** Drops the open check. */
+  | { id: number; type: 'small-close' };
+
+export type SmallSizeResponse =
+  /** `drawn` is false when the SVG draws nothing; `leftOut` is what the engine couldn't read in it. */
+  | { id: number; type: 'small-opened'; check: number; drawn: boolean; leftOut: string[] }
+  /** The preview's pixels move to the page. `warnings` is null when they weren't asked for. */
+  | { id: number; type: 'small-view'; preview: RgbaImage; warnings: SmallSizeWarning[] | null }
+  | { id: number; type: 'small-closed' };

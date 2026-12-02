@@ -269,3 +269,117 @@ header p {
 .logo-detail {
   color: #6b6b7b;
 }
+
+.small-sizes {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d0d0da;
+}
+
+.small-sizes h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.small-sizes h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.small-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.small-controls [role='group'] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.small-previews {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.small-size {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  border: 1px solid #d0d0da;
+  border-radius: 0.375rem;
+  background: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.small-size[aria-pressed='true'] {
+  border-color: #3050e0;
+  box-shadow: 0 0 0 2px #3050e0;
+}
+
+/* Actual size: the browser mustn't smooth a preview's pixels when it scales them to the screen. */
+.small-size canvas,
+.small-marked {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.small-magnified {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.small-warnings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.small-warnings li + li {
+  margin-top: 0.25rem;
+}
+
+.small-warnings button {
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid #d0d0da;
+  border-radius: 0.375rem;
+  background: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.small-warnings button[aria-pressed='true'] {
+  border-color: #3050e0;
+  background: #eef1ff;
+}
+
+.small-kind {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border-left: 0.25rem solid;
+  font-weight: 600;
+}
+
+.small-swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.375rem;
+  border: 1px solid #6b6b7b;
+  vertical-align: -0.1em;
+}

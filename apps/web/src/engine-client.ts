@@ -1,12 +1,14 @@
 // The page's side of the engine worker: one promise per request. It also
 // draws the SVG the worker's engine work asks for (raster-bridge.ts).
-import type { JsonValue, Rasterizer, VersionId, VersionPicture } from '@logo-rewind/engine';
+import type { Color, JsonValue, Rasterizer, RgbaImage, SmallSizeVersion, SmallSizeWarning, VersionId, VersionPicture } from '@logo-rewind/engine';
 import {
   HISTORY_CAP,
   type History,
   type Logos,
   type RasterRequest,
   type Saving,
+  type SmallSizeRequest,
+  type SmallSizeResponse,
   type WorkerNotice,
   type WorkerRequest,
   type WorkerResponse,
@@ -19,7 +21,8 @@ import { answerRaster } from './raster-bridge.ts';
 // <meta> tag can't provide.
 import EngineWorker from './worker/engine.worker.ts?worker&inline';
 
-type Pending = { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void; failure: string };
+type Answer = WorkerResponse | SmallSizeResponse;
+type Pending = { resolve: (r: Answer) => void; reject: (e: Error) => void; failure: string };
 
 /** Distributes Omit over a union, so each request keeps its own fields. */
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -45,7 +48,7 @@ export class EngineClient {
   private start(): Worker {
     const worker: Worker = new EngineWorker();
     worker.postMessage({ type: 'settings', ...this.settings } satisfies WorkerSettings);
-    worker.addEventListener('message', (e: MessageEvent<WorkerResponse | WorkerNotice | RasterRequest>) => {
+    worker.addEventListener('message', (e: MessageEvent<Answer | WorkerNotice | RasterRequest>) => {
       const msg = e.data;
       if (msg.type === 'rasterize') {
         // Answered to the worker that asked, even if it has been replaced since.
@@ -77,11 +80,13 @@ export class EngineClient {
   }
 
   /** Sends a request; its answer, or an Error with the worker's message. */
-  private async ask(req: Without<WorkerRequest, 'id'>, transfer: Transferable[], failure: string): Promise<WorkerResponse> {
+  private async ask(req: Without<WorkerRequest, 'id'>, transfer: Transferable[], failure: string): Promise<WorkerResponse>;
+  private async ask(req: Without<SmallSizeRequest, 'id'>, transfer: Transferable[], failure: string): Promise<SmallSizeResponse>;
+  private async ask(req: Without<WorkerRequest | SmallSizeRequest, 'id'>, transfer: Transferable[], failure: string): Promise<Answer> {
     const id = this.nextId++;
-    const res = await new Promise<WorkerResponse>((resolve, reject) => {
+    const res = await new Promise<Answer>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, failure });
-      this.worker.postMessage({ ...req, id } as WorkerRequest, transfer);
+      this.worker.postMessage({ ...req, id }, transfer);
     });
     if (res.type === 'error') throw new Error(res.message);
     return res;
@@ -140,7 +145,32 @@ export class EngineClient {
   async delete(timeline: string): Promise<Logos> {
     return expectLogos(await this.ask({ type: 'delete', timeline }, [], 'Something went wrong while deleting this logo’s history.'));
   }
+
+  /** Starts checking an SVG at small sizes, dropping the check open before. */
+  async smallOpen(svg: string): Promise<{ check: number; drawn: boolean; leftOut: string[] }> {
+    const res = await this.ask({ type: 'small-open', svg }, [], SMALL_FAILURE);
+    if (res.type !== 'small-opened') throw new Error(SMALL_FAILURE);
+    return { check: res.check, drawn: res.drawn, leftOut: res.leftOut };
+  }
+
+  /** A view of the open check: its preview, and its warnings when asked (null otherwise). */
+  async smallView(
+    check: number,
+    view: { size: number; density: number; version: SmallSizeVersion; background: Color },
+    warnings: boolean,
+  ): Promise<{ preview: RgbaImage; warnings: SmallSizeWarning[] | null }> {
+    const res = await this.ask({ type: 'small-view', check, ...view, warnings }, [], SMALL_FAILURE);
+    if (res.type !== 'small-view') throw new Error(SMALL_FAILURE);
+    return { preview: res.preview, warnings: res.warnings };
+  }
+
+  /** Drops the open small-size check, stopping its work. */
+  async smallClose(): Promise<void> {
+    await this.ask({ type: 'small-close' }, [], SMALL_FAILURE);
+  }
 }
+
+const SMALL_FAILURE = 'Something went wrong while checking this logo at small sizes.';
 
 function expectLogos(res: WorkerResponse): Logos {
   if (res.type !== 'logos') throw new Error('Something went wrong while listing your logos.');

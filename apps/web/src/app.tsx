@@ -10,6 +10,7 @@ import { LogoList } from './logo-list.tsx';
 import { drawPicture, pictureLayer } from './picture.ts';
 import { HISTORY_CAP, type History, type ImageFormat, type ImageInfo, type Logos } from './protocol.ts';
 import { capSize } from './saving-note.ts';
+import { SmallSizePanel } from './small-size-panel.tsx';
 import { TestStepsMenu } from './test-steps-menu.tsx';
 
 /** The test logos and test steps are offered in development and the fixtures build, never in production (see vite.config.ts). */
@@ -280,7 +281,7 @@ function ImageView({ history }: { history: History }) {
   const { image, picture, current } = history;
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
-  const [overlay, setOverlay] = useState<{ name: string; pixels: RgbaImage } | null>(null);
+  const [overlay, setOverlay] = useState<{ name: string; svg: string; pixels: RgbaImage } | null>(null);
   const [overlayError, setOverlayError] = useState<string | null>(null);
   const [opacity, setOpacity] = useState(50);
   const [difference, setDifference] = useState(false);
@@ -313,8 +314,9 @@ function ImageView({ history }: { history: History }) {
     setOverlayError(null);
     try {
       const canvas = base.current;
-      const pixels = await rasterizer.rasterize(await file.text(), canvas?.width ?? image.width, canvas?.height ?? image.height);
-      setOverlay({ name: file.name, pixels });
+      const svg = await file.text();
+      const pixels = await rasterizer.rasterize(svg, canvas?.width ?? image.width, canvas?.height ?? image.height);
+      setOverlay({ name: file.name, svg, pixels });
     } catch {
       setOverlayError('This SVG could not be drawn.');
     }
@@ -388,6 +390,7 @@ function ImageView({ history }: { history: History }) {
           </p>
         )}
       </div>
+      <SmallSizePanel engine={engine} compared={overlay && { name: overlay.name, svg: overlay.svg }} picture={picture} />
     </section>
   );
 }

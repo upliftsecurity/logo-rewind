@@ -241,3 +241,47 @@ borderline.
 
 The flat version of a VTracer drawing is the drawing itself, so both versions
 give these results.
+
+## In the app
+
+The "Small sizes" panel sits under the image. It checks an SVG as soon as
+it is opened to compare. When the current version is drawn as shapes, the
+panel offers to check it, and checks it only when asked: a version can hold
+many shapes, and moving through history changes it. Every size's preview shows at actual size, one CSS
+px per px, so at 2x a high-resolution screen shows its device px. The
+choices are the density (1x or 2x), the background (light #ffffff, dark
+#42414d or any colour) and the version (gradients or flat colours).
+Choosing a size checks it. Up to 64 px the chosen size is magnified, each
+device px a square of whole CSS px with a grid between them, and its
+warnings are outlined on it; above 64 px its warnings are tinted on it at
+actual size. Choosing a warning in the list shows it alone, filled. When the
+SVG holds what the document model doesn't (strokes, text, images), the panel
+lists what the check left out.
+
+The check runs in the engine's worker, beside its queue of other requests
+rather than in it, so a request such as Back doesn't wait for the whole
+check. It waits only while the check works between two drawings. In Node,
+on the Kansei and knot VTracer drawings, that was 1 to 2.5 s while the check
+set up a version, the first time the version was checked, and up to about
+a second at other times. A worker can't draw SVG, so the check draws through the
+page's `CanvasRasterizer`, by way of the worker's `PageRasterizer`
+([ARCHITECTURE.md](ARCHITECTURE.md), "Rasterizing"). Opening another SVG
+stops the check at its next drawing. Every size's preview comes first, then
+the chosen size's warnings.
+
+Times in Chromium for the Kansei and knot VTracer drawings, on the machine
+the cost table above was measured on:
+
+| What | Time |
+|---|---|
+| Every size's preview | under 0.7 s |
+| 16 px, with the version's set-up | 3.0 to 3.4 s |
+| 48 px | 3.5 to 4.0 s |
+| 128 px | 10 to 17 s |
+| 512 px | 32 to 87 s |
+| 512 px at 2x | 56 to 127 s |
+| 20 px, asked for while 256 px is being checked | about 2 s |
+
+The panel says when a size can take up to a minute (128 to 511 device px)
+or a minute or two (512 device px and up: 512 px, and 256 px at 2x).
+
