@@ -5,7 +5,7 @@
   "background": null,
   "derivedFrom": {
     "id": "concept-d-kansei-eye",
-    "how": "The white background removed: each pixel is read as one of the logo's three colours over white, and how much it covers becomes its transparency, so edges stay smooth. Made by packages/fixtures/scripts/derive.ts."
+    "how": "The white background removed: each pixel is read as one or two of the logo's three colours over white, and how much they cover becomes its transparency, so edges stay smooth. Made by packages/fixtures/scripts/derive.ts."
   },
   "shapes": [
     {
