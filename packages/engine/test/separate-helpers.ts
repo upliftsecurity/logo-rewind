@@ -78,6 +78,67 @@ export function crossingImages(): Map<string, RgbaImage> {
   return out;
 }
 
+/**
+ * The band cutting the bar with no background: transparent, the shapes
+ * anti-aliased into it by their coverage (4 × 4 supersampling), colour
+ * noise sigma 1.
+ */
+export function transparentCrossing(): RgbaImage {
+  const W = 520;
+  const H = 360;
+  const rnd = lcg(5);
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const acc = [0, 0, 0];
+      let cover = 0;
+      for (let sy = 0; sy < 4; sy++) {
+        for (let sx = 0; sx < 4; sx++) {
+          const px = x + (sx + 0.5) / 4;
+          const py = y + (sy + 0.5) / 4;
+          const c = inBand(px, py) ? TEAL : inBar(px, py) ? NAVY : null;
+          if (!c) continue;
+          cover++;
+          for (let k = 0; k < 3; k++) acc[k]! += c[k]!;
+        }
+      }
+      const i = y * W + x;
+      if (!cover) continue;
+      for (let k = 0; k < 3; k++) data[i * 4 + k] = acc[k]! / cover + gauss(rnd);
+      data[i * 4 + 3] = Math.round((255 * cover) / 16);
+    }
+  }
+  return { width: W, height: H, data };
+}
+
+// ---------------------------------------------------------------------------
+// A glow fading into the background (600 × 600, near-black background, noise
+// sigma 1): a disc of radius 60, opaque, whose opacity falls off outside it
+// as a Gaussian of the distance from its edge.
+
+export const GLOW_BG: RGB = [2, 3, 2];
+
+export function fadingGlow(sigma: number, colour: RGB): { image: RgbaImage; opacity: (x: number, y: number) => number } {
+  const size = 600;
+  const r0 = 60;
+  const c = size / 2;
+  const opacity = (x: number, y: number) => {
+    const r = Math.hypot(x + 0.5 - c, y + 0.5 - c);
+    return r <= r0 ? 1 : Math.exp(-((r - r0) ** 2) / (2 * sigma * sigma));
+  };
+  const rnd = lcg(1);
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const a = opacity(x, y);
+      const i = (y * size + x) * 4;
+      for (let k = 0; k < 3; k++) data[i + k] = GLOW_BG[k]! + a * (colour[k]! - GLOW_BG[k]!) + gauss(rnd);
+      data[i + 3] = 255;
+    }
+  }
+  return { image: { width: size, height: size, data }, opacity };
+}
+
 // ---------------------------------------------------------------------------
 // Paint kinds: one ellipse (420 × 320, light background, noise sigma 1)
 // painted flat, with 2- and 3-colour straight, circular and oval gradients,

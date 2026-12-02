@@ -16,6 +16,9 @@ export const PAINT = {
   /** Geometry is searched on every 4th pixel each way, and fits are scored on every 2nd. */
   SEARCH_STRIDE: 4,
   SCORE_STRIDE: 2,
+  /** ... or sparser, so a large shape has at most about this many search and score samples. */
+  MAX_SEARCH: 20_000,
+  MAX_SCORE: 80_000,
   /** Straight gradients: the direction is searched in steps of this many degrees, then refined. */
   ANGLE_STEP: 3,
   /** Circular gradients: centre candidates per axis, coarse then fine. */
@@ -26,7 +29,19 @@ export const PAINT = {
   COMPLEX_P95: 10,
   /** A fade: some gradient lowers the mean from the flat colour's by at least this. */
   FADE_MEAN_GAIN: 1,
+  /** Gradients are fitted to pixels at least this opaque; fainter ones are only judged. */
+  FIT_MIN_OPACITY: 0.5,
 };
+
+/**
+ * How see-through a shape is: each pixel's opacity (0..1) over the
+ * background colour. A fit is drawn at that opacity before it is judged, and
+ * fitted to the colour the pixel has with the background taken out.
+ */
+export interface PaintMatte {
+  alpha: Float32Array;
+  background: Color;
+}
 
 /** The paint kept for a shape: its flat colour when it is solid, otherwise the best gradient, in logo coordinates. */
 export type PaintFit = SolidPaint | Gradient;
@@ -46,28 +61,57 @@ interface Samples {
   px: Float64Array;
   /** r, g, b per pixel. */
   cs: Float64Array;
-  /** L, a, b per pixel. */
+  /** L, a, b per pixel, as the original shows it. */
   labs: Float64Array;
+  /** Opacity per pixel and the background it is drawn over, when the shape has a matte. */
+  alpha: Float64Array | null;
+  background: [number, number, number];
   n: number;
 }
 
-function samples(img: { width: number; data: Uint8ClampedArray }, inner: Uint8Array, w: number, h: number, stride: number): Samples {
+/**
+ * Every `stride`th pixel of `inner` at least `minAlpha` opaque. `cs` holds
+ * each one's colour with the background taken out (the original colour where
+ * the pixel is opaque); `labs` the original's colour.
+ */
+function samples(
+  img: { width: number; data: Uint8ClampedArray },
+  inner: Uint8Array,
+  w: number,
+  h: number,
+  stride: number,
+  matte?: PaintMatte,
+  minAlpha = 0,
+): Samples {
   const px: number[] = [];
   const cs: number[] = [];
   const labs: number[] = [];
+  const alpha: number[] = [];
+  const bg: [number, number, number] = matte ? [matte.background.r, matte.background.g, matte.background.b] : [0, 0, 0];
   for (let y = 0; y < h; y += stride) {
     for (let x = 0; x < w; x += stride) {
       const i = y * w + x;
       if (!inner[i]) continue;
+      const a = matte ? matte.alpha[i]! : 1;
+      if (a < minAlpha) continue;
       const r = img.data[i * 4]!;
       const g = img.data[i * 4 + 1]!;
       const b = img.data[i * 4 + 2]!;
       px.push(x, y);
-      cs.push(r, g, b);
+      if (a < 1 && a > 0) cs.push(...[r, g, b].map((v, k) => Math.max(0, Math.min(255, bg[k]! + (v - bg[k]!) / a))));
+      else cs.push(r, g, b);
       labs.push(...rgbToLab(r, g, b));
+      alpha.push(a);
     }
   }
-  return { px: Float64Array.from(px), cs: Float64Array.from(cs), labs: Float64Array.from(labs), n: px.length / 2 };
+  return {
+    px: Float64Array.from(px),
+    cs: Float64Array.from(cs),
+    labs: Float64Array.from(labs),
+    alpha: matte ? Float64Array.from(alpha) : null,
+    background: bg,
+    n: px.length / 2,
+  };
 }
 
 function solve(Ain: ArrayLike<number>, bin: ArrayLike<number>, k: number): number[] {
@@ -248,13 +292,17 @@ export function gradientAt(g: Gradient, x: number, y: number, inverse?: Matrix):
   return rgb(s[s.length - 1]!.color);
 }
 
-/** Mean and 95th percentile of CIEDE2000 between a paint and the samples. */
+/** Mean and 95th percentile of CIEDE2000 between a paint, drawn at the samples' opacity, and the samples. */
 function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
   const d = new Float64Array(S.n);
   const inverse = fit.kind !== 'solid' && fit.transform ? invert(fit.transform) : undefined;
+  const bg = S.background;
   let sum = 0;
   for (let i = 0; i < S.n; i++) {
-    const c = fit.kind === 'solid' ? [fit.color.r, fit.color.g, fit.color.b] : gradientAt(fit, S.px[i * 2]!, S.px[i * 2 + 1]!, inverse).map(Math.round);
+    let c = fit.kind === 'solid' ? [fit.color.r, fit.color.g, fit.color.b] : gradientAt(fit, S.px[i * 2]!, S.px[i * 2 + 1]!, inverse);
+    const a = S.alpha ? S.alpha[i]! : 1;
+    if (a < 1) c = c.map((v, k) => bg[k]! + a * (v - bg[k]!));
+    c = c.map(Math.round);
     const lab = rgbToLab(c[0]!, c[1]!, c[2]!);
     d[i] = deltaE2000(lab[0], lab[1], lab[2], S.labs[i * 3]!, S.labs[i * 3 + 1]!, S.labs[i * 3 + 2]!);
     sum += d[i]!;
@@ -279,12 +327,15 @@ const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, ov
  * percentile; the shape is complex when even that is over COMPLEX_P95,
  * otherwise solid when no gradient lowers the mean from the flat colour's by
  * FADE_MEAN_GAIN or more, else a fade. A solid shape keeps its flat colour.
+ * With a matte, each fit is drawn at the shape's opacity over the background
+ * before it is judged.
  */
 export function fitPaint(
   img: { width: number; height: number; data: Uint8ClampedArray },
   labels: Int32Array,
   label: number,
   flat: Color,
+  matte?: PaintMatte,
 ): FitResult {
   const { width: w, height: h } = img;
   const mask = new Uint8Array(w * h);
@@ -307,11 +358,20 @@ export function fitPaint(
   let m = 0;
   for (const v of inner) m += v;
   if (m < 50) inner = mask;
-  const search = samples(img, inner, w, h, PAINT.SEARCH_STRIDE);
-  const scoreSet = samples(img, inner, w, h, PAINT.SCORE_STRIDE);
-  const S = search.n >= 20 ? search : scoreSet;
+  const stride = (base: number, max: number) => Math.max(base, Math.ceil(Math.sqrt(m / max)));
+  const searchStride = stride(PAINT.SEARCH_STRIDE, PAINT.MAX_SEARCH);
+  const scoreStride = stride(PAINT.SCORE_STRIDE, PAINT.MAX_SCORE);
+  // Geometry is searched and colours fitted on pixels opaque enough to show
+  // their colour; every pixel inside is judged.
+  const minAlpha = matte ? PAINT.FIT_MIN_OPACITY : 0;
+  let fitSet = samples(img, inner, w, h, scoreStride, matte, minAlpha);
+  if (fitSet.n < 20) fitSet = samples(img, inner, w, h, scoreStride, matte);
+  const search = samples(img, inner, w, h, searchStride, matte, minAlpha);
+  const scoreSet = matte ? samples(img, inner, w, h, scoreStride, matte) : fitSet;
+  const S = search.n >= 20 ? search : fitSet;
   const T = new Float64Array(S.n);
   const TS = new Float64Array(scoreSet.n);
+  const TF = new Float64Array(fitSet.n);
   const candidates: FitResult['candidates'] = [];
   const add = (name: string, fit: PaintFit) => candidates.push({ name, fit, ...score(fit, scoreSet) });
 
@@ -353,7 +413,8 @@ export function fitPaint(
     const ct = Math.cos(th);
     const st = Math.sin(th);
     const proj = cx * ct + cy * st;
-    const fit = three ? bestHinge(TS, scoreSet.cs) : { ...fitLine(TS, scoreSet.cs), tm: undefined };
+    setLinear(TF, fitSet, deg);
+    const fit = three ? bestHinge(TF, fitSet.cs) : { ...fitLine(TF, fitSet.cs), tm: undefined };
     const span = t1 - t0 || 1;
     add(name, {
       kind: 'linear',
@@ -400,8 +461,8 @@ export function fitPaint(
     [centre.x, centre.y],
     [bw / 8 + 1, bh / 8 + 1],
   );
-  const radial = (name: string, ccx: number, ccy: number, transform: Matrix | undefined, setTs: (ts: Float64Array) => void, three: boolean) => {
-    setTs(TS);
+  const radial = (name: string, ccx: number, ccy: number, transform: Matrix | undefined, setTs: (ts: Float64Array, X: Samples) => void, three: boolean) => {
+    setTs(TS, scoreSet);
     let d0 = Infinity;
     let d1 = -Infinity;
     for (const t of TS) {
@@ -409,14 +470,15 @@ export function fitPaint(
       if (t > d1) d1 = t;
     }
     if (!(d1 > 0)) return;
-    const fit = three ? bestHinge(TS, scoreSet.cs) : { ...fitLine(TS, scoreSet.cs), tm: undefined };
+    setTs(TF, fitSet);
+    const fit = three ? bestHinge(TF, fitSet.cs) : { ...fitLine(TF, fitSet.cs), tm: undefined };
     const g: Gradient = { kind: 'radial', cx: ccx, cy: ccy, r: d1, stops: stopsFrom(fit.coef, d0, d1, fit.tm, (t) => t / d1) };
     if (transform) g.transform = transform;
     add(name, g);
   };
-  radial('radial2', centre.x, centre.y, undefined, (ts) => setRadial(ts, scoreSet, centre.x, centre.y), false);
-  radial('radial3', centre3[0]!, centre3[1]!, undefined, (ts) => setRadial(ts, scoreSet, centre3[0]!, centre3[1]!), true);
-  radial('radial3', centre.x, centre.y, undefined, (ts) => setRadial(ts, scoreSet, centre.x, centre.y), true);
+  radial('radial2', centre.x, centre.y, undefined, (ts, X) => setRadial(ts, X, centre.x, centre.y), false);
+  radial('radial3', centre3[0]!, centre3[1]!, undefined, (ts, X) => setRadial(ts, X, centre3[0]!, centre3[1]!), true);
+  radial('radial3', centre.x, centre.y, undefined, (ts, X) => setRadial(ts, X, centre.x, centre.y), true);
 
   // Oval: a circular gradient squashed along one axis and turned (SVG's
   // radialGradient with a gradientTransform), searched from the circular
@@ -461,7 +523,7 @@ export function fitPaint(
     const st = Math.sin(th);
     // Gradient space (u, v / k) to logo space: translate · rotate · scale(1, k).
     const transform: Matrix = [ct, st, -st * k, ct * k, ox, oy];
-    radial(name, 0, 0, transform, (ts) => setOval(ts, scoreSet, g), three);
+    radial(name, 0, 0, transform, (ts, X) => setOval(ts, X, g), three);
   }
 
   // #4's rule.

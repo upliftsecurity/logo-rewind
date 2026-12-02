@@ -4,7 +4,7 @@ import { geometryTransform, rotationCenter } from '../model/geometry.ts';
 import { gradientInShapeSpace } from '../model/gradient.ts';
 import { isIdentity } from '../model/matrix.ts';
 import { assertValidDocument, ownGradientElementId } from '../model/validate.ts';
-import { encodePng, encodeLabelPng } from '../image/png.ts';
+import { encodeGreyPng, encodePng, encodeLabelPng } from '../image/png.ts';
 import { encodeBase64 } from './base64.ts';
 import { formatNumber as n, formatPathData } from './path-data.ts';
 import { formatMatrix } from './transform.ts';
@@ -119,8 +119,18 @@ function layerElement(layer: RasterLayer): XmlElement {
     const png = encodePng(layer.image);
     return element('lr:layer', {
       ...base,
+      role: layer.role,
       'pixel-width': String(layer.image.width),
       'pixel-height': String(layer.image.height),
+      href: `data:image/png;base64,${encodeBase64(png)}`,
+    });
+  }
+  if (layer.kind === 'edges') {
+    const png = encodeGreyPng(layer.width, layer.height, layer.data);
+    return element('lr:layer', {
+      ...base,
+      'pixel-width': String(layer.width),
+      'pixel-height': String(layer.height),
       href: `data:image/png;base64,${encodeBase64(png)}`,
     });
   }
@@ -188,6 +198,7 @@ export function documentToSvg(doc: LogoDocument): string {
             flags: r.flags.join(' '),
             shapes: r.shapeIds.join(' '),
             labels: r.labelIds.join(' '),
+            layers: r.layerIds?.join(' '),
           }),
         ),
       ),

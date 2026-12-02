@@ -81,6 +81,28 @@ describe('validateDocument', () => {
     ).toEqual([expect.stringContaining('wrong length')]);
   });
 
+  it('checks edges values, image roles and the layers a region names', () => {
+    expect(
+      errorsAfter((d) => {
+        const l = d.layers[2]!;
+        if (l.kind === 'edges') l.data[5] = 3;
+      }),
+    ).toEqual([expect.stringContaining('0, 1 or 2')]);
+    expect(
+      errorsAfter((d) => {
+        const l = d.layers[2]!;
+        if (l.kind === 'edges') l.height = 5;
+      }),
+    ).toEqual([expect.stringContaining('wrong length')]);
+    expect(
+      errorsAfter((d) => {
+        const l = d.layers[3]!;
+        if (l.kind === 'image') l.role = 'two words';
+      }),
+    ).toEqual([expect.stringContaining('one word')]);
+    expect(errorsAfter((d) => (d.regions[2]!.layerIds = ['nowhere']))).toEqual([expect.stringContaining('no layer "nowhere"')]);
+  });
+
   it('rejects an own gradient on a shape with a flat bounding box', () => {
     expect(
       errorsAfter((d) => {

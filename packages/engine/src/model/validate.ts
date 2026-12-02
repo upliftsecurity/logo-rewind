@@ -186,6 +186,7 @@ export function validateDocument(doc: LogoDocument): string[] {
     for (const f of r.flags) if (!/^\S+$/.test(f)) errors.push(`${where}: flag "${f}" must be one word`);
     for (const id of r.shapeIds) if (!shapeIds.has(id)) errors.push(`${where}: no shape "${id}"`);
     for (const l of r.labelIds) if (!isLabelId(l)) errors.push(`${where}: label ${l} must be an integer 1-65535`);
+    for (const id of r.layerIds ?? []) if (!doc.layers.some((l) => l.id === id)) errors.push(`${where}: no layer "${id}"`);
   }
 
   const layerIds = new Set<string>();
@@ -200,6 +201,12 @@ export function validateDocument(doc: LogoDocument): string[] {
       if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0)) {
         errors.push(`${where}: image size must be positive integers`);
       } else if (data.length !== width * height * 4) errors.push(`${where}: image data has the wrong length`);
+      if (l.role !== undefined && !/^\S+$/.test(l.role)) errors.push(`${where}: role "${l.role}" must be one word`);
+    } else if (l.kind === 'edges') {
+      if (!(Number.isInteger(l.width) && Number.isInteger(l.height) && l.width > 0 && l.height > 0)) {
+        errors.push(`${where}: edges map size must be positive integers`);
+      } else if (l.data.length !== l.width * l.height) errors.push(`${where}: edges data has the wrong length`);
+      else if (l.data.some((v) => v > 2)) errors.push(`${where}: edges values must be 0, 1 or 2`);
     } else if (l.kind === 'labels') {
       if (!(Number.isInteger(l.width) && Number.isInteger(l.height) && l.width > 0 && l.height > 0)) {
         errors.push(`${where}: label map size must be positive integers`);

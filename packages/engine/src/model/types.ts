@@ -214,8 +214,12 @@ export interface Shape {
   labelId?: number;
 }
 
-/** Known region flags. Other strings are allowed for flags later phases add. */
-export type RegionFlag = 'lettering' | (string & {});
+/**
+ * Known region flags. Other strings are allowed for flags later phases add.
+ * A 'glow' region is paint that runs across the shapes it groups, kept in
+ * the image layers it names.
+ */
+export type RegionFlag = 'lettering' | 'glow' | (string & {});
 
 /** A group of shapes (and their label IDs) that carries flags. */
 export interface Region {
@@ -223,6 +227,8 @@ export interface Region {
   flags: RegionFlag[];
   shapeIds: string[];
   labelIds: number[];
+  /** Raster layers that belong to the region, such as a glow's own image layer. */
+  layerIds?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -235,10 +241,20 @@ export interface RgbaImage {
   data: Uint8ClampedArray;
 }
 
+/**
+ * What an image layer holds. 'source': the opened image. 'paint': the logo's
+ * own colours with the background taken out, its alpha how see-through each
+ * shape is. 'glow': one glow's colour, its alpha the glow's strength. Other
+ * strings are allowed for roles later phases add.
+ */
+export type ImageRole = 'source' | 'paint' | 'glow' | (string & {});
+
 /** A raster image, such as the working copy of the original. */
 export interface ImageLayer {
   kind: 'image';
   id: string;
+  /** What the image holds. A layer without one is the source when its id is 'source'. */
+  role?: ImageRole;
   /** Where the image sits, in logo coordinates. */
   bounds: Bounds;
   image: RgbaImage;
@@ -284,7 +300,24 @@ export interface LabelLayer {
   paints?: LabelPaint[];
 }
 
-export type RasterLayer = ImageLayer | LabelLayer;
+/** What an outline pixel is, in an edges layer. */
+export type EdgeMark = 0 | 1 | 2;
+
+/**
+ * How each shape's outline ends, one value per pixel: 0 not on an outline,
+ * 1 a hard edge, 2 a fade into the background. Tracing and fitting use it so
+ * they don't treat a fade as an edge.
+ */
+export interface EdgesLayer {
+  kind: 'edges';
+  id: string;
+  bounds: Bounds;
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export type RasterLayer = ImageLayer | LabelLayer | EdgesLayer;
 
 // ---------------------------------------------------------------------------
 // The document

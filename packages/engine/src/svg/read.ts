@@ -20,7 +20,7 @@ import { gradientInShapeSpace, ownGradientFromLogoSpace, ownGradientToLogoSpace 
 import { IDENTITY, isIdentity, multiply, translation } from '../model/matrix.ts';
 import { transformGeometry } from '../model/transform-geometry.ts';
 import { ID_PATTERN, ownGradientElementId } from '../model/validate.ts';
-import { decodeLabelPng, decodePng } from '../image/png.ts';
+import { decodeGreyPng, decodeLabelPng, decodePng } from '../image/png.ts';
 import { decodeBase64 } from './base64.ts';
 import { parsePathData } from './path-data.ts';
 import { parseTransform } from './transform.ts';
@@ -235,7 +235,12 @@ class Reader {
         } else if (a.get('kind') === 'image') {
           const image = decodePng(bytes);
           if (image.width !== pw || image.height !== ph) throw new SvgReadError(`Layer "${id}" has the wrong pixel size`);
-          layers.push({ kind: 'image', id, bounds, image });
+          const role = a.get('role');
+          layers.push(role === undefined ? { kind: 'image', id, bounds, image } : { kind: 'image', id, role, bounds, image });
+        } else if (a.get('kind') === 'edges') {
+          const edges = decodeGreyPng(bytes);
+          if (edges.width !== pw || edges.height !== ph) throw new SvgReadError(`Layer "${id}" has the wrong pixel size`);
+          layers.push({ kind: 'edges', id, bounds, width: edges.width, height: edges.height, data: edges.data });
         } else {
           this.warn(`Layer "${id}" is of an unknown kind and was left out`);
         }
@@ -291,12 +296,15 @@ class Reader {
       for (const el of group.children) {
         if (el.type !== 'element' || !this.isLr(el, 'region')) continue;
         const a = el.attributes;
-        regions.push({
+        const region: Region = {
           id: this.lrAttr(el, 'id') ?? `region-${regions.length + 1}`,
           flags: words(a.get('flags')),
           shapeIds: words(a.get('shapes')),
           labelIds: words(a.get('labels')).map(Number),
-        });
+        };
+        const layers = a.get('layers');
+        if (layers !== undefined) region.layerIds = words(layers);
+        regions.push(region);
       }
     }
     return regions;

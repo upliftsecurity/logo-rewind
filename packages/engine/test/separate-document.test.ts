@@ -107,14 +107,9 @@ describe('the separate step', { timeout: 300_000 }, () => {
 });
 
 describe('what the separate step refuses', () => {
-  test('an image with transparency (not yet)', () => {
-    const img = createImage(200, 200, [255, 255, 255, 255]);
-    img.data[3] = 0;
-    expect(() => separateStep.run(createDocument(img, 'v'), {})).toThrow(SeparateError);
-  });
-
   test('an image with nothing on it', () => {
     expect(() => separateStep.run(createDocument(createImage(200, 200, [9, 9, 9, 255]), 'v'), {})).toThrow(NoLogoError);
+    expect(() => separateStep.run(createDocument(createImage(200, 200, [9, 9, 9, 0]), 'v'), {})).toThrow(NoLogoError);
   });
 
   test('a document without a source image', () => {
