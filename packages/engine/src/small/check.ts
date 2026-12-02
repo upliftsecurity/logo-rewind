@@ -5,7 +5,8 @@ import type { Bounds, Color, LogoDocument, RgbaImage } from '../model/types.ts';
 import type { Rasterizer } from '../raster/rasterizer.ts';
 import { colorToHex, parseCssColor } from '../model/color.ts';
 import { MIN_GRAPHIC_CONTRAST, TAB_BACKGROUND_DARK, TAB_BACKGROUND_LIGHT } from '../measure/color-math.ts';
-import { elementRaster } from '../measure/render.ts';
+import type { Frame } from '../measure/frame.ts';
+import { elementRaster, renderOnFrame } from '../measure/render.ts';
 import { iconFrame } from '../export/frame.ts';
 import { flatVersion } from '../model/flat.ts';
 import {
@@ -344,6 +345,22 @@ function contrastWarnings(ctx: VersionContext, side: number, background: Color, 
   return out;
 }
 
+/**
+ * Frame pixels that show at least half logo: every shape drawn in its order,
+ * the logo's in black and those that draw only background in white, all
+ * opaque, so shapes that only meet cover the line between them together, and
+ * background drawn over the logo hides it.
+ */
+async function logoCoverage(doc: LogoDocument, backgroundOnly: boolean[], frame: Frame, rasterizer: Rasterizer): Promise<Uint8Array> {
+  const fill = (white: boolean) => ({ kind: 'solid', color: white ? { r: 255, g: 255, b: 255 } : { r: 0, g: 0, b: 0 }, opacity: 1 }) as const;
+  const silhouettes: LogoDocument = { ...doc, gradients: [], shapes: doc.shapes.map((s, i) => ({ ...s, paint: fill(backgroundOnly[i]!), flat: fill(backgroundOnly[i]!) })) };
+  const { data } = await renderOnFrame(silhouettes, frame, rasterizer);
+  const out = new Uint8Array(frame.width * frame.height);
+  // Straight alpha: the black share of a pixel is its alpha times how dark it is.
+  for (let p = 0; p < out.length; p++) out[p] = data[p * 4 + 3]! * (255 - data[p * 4]!) >= 128 * 255 ? 1 : 0;
+  return out;
+}
+
 async function versionContext(doc: LogoDocument, version: SmallSizeVersion, background: Color | null, viewBox: Bounds, rasterizer: Rasterizer): Promise<VersionContext> {
   const vdoc = version === 'flat' ? flatVersion(doc) : doc;
   const cutOut = background !== null && hasBackgroundLike(vdoc, background);
@@ -354,8 +371,9 @@ async function versionContext(doc: LogoDocument, version: SmallSizeVersion, back
   };
   const backgroundOnly = vdoc.shapes.map((s) => background !== null && drawsOnlyBackground(vdoc, s.paint, background));
   const F = SMALL_SIZE.FRAME;
-  const top = await elementRaster(vdoc, { width: F, height: F, scale: F / viewBox.width, originX: viewBox.x, originY: viewBox.y }, rasterizer);
-  const touching = touchingBackground(top, F, F, (i) => backgroundOnly[i]!);
+  const frame = { width: F, height: F, scale: F / viewBox.width, originX: viewBox.x, originY: viewBox.y };
+  const top = await elementRaster(vdoc, frame, rasterizer);
+  const touching = touchingBackground(top, await logoCoverage(vdoc, backgroundOnly, frame, rasterizer), F, F, (i) => backgroundOnly[i]!);
   const drawnArea = vdoc.shapes.map(() => 0);
   for (const t of top) if (t) drawnArea[t - 1]!++;
   return { doc: vdoc, version, docs, viewBox, rasterizer, backgroundOnly, top, drawnArea, touching };

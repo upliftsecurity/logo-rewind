@@ -19,7 +19,7 @@ import { rasterizer } from './measure-helpers.ts';
 /**
  * The full run (LR_SMALL_SIZE_FULL=1): the listed cases at every eighth of a
  * frame px, 200 random cases per size, and the test logos at 64@2x too. It
- * takes about 45 minutes, so a plain run takes fewer cases at every size: the
+ * takes about 25 minutes, so a plain run takes fewer cases at every size: the
  * listed cases at every other eighth, 10 random cases per size, and the test
  * logos at 48@1x only.
  */

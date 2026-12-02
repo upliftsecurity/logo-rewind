@@ -50,16 +50,14 @@ export function drawnColors(doc: LogoDocument, flat: boolean, background: Color 
 /**
  * Shapes that touch the background: on the element raster (each pixel's
  * topmost shape covering half of it, as index + 1, 0 for none), a pixel of the
- * shape next to a pixel of no shape, of a shape that draws only background, or
- * outside the frame.
+ * shape next to a pixel that shows less than half logo (`logo` is 0 there), or
+ * outside the frame. Where two shapes only meet, neither may cover half of a
+ * pixel on the line between them, but together they cover it, so that line
+ * isn't background.
  */
-export function touchingBackground(top: Int32Array, w: number, h: number, isBackground: (shape: number) => boolean): Set<number> {
+export function touchingBackground(top: Int32Array, logo: Uint8Array, w: number, h: number, isBackground: (shape: number) => boolean): Set<number> {
   const out = new Set<number>();
-  const bgAt = (x: number, y: number) => {
-    if (x < 0 || y < 0 || x >= w || y >= h) return true;
-    const t = top[y * w + x]!;
-    return t === 0 || isBackground(t - 1);
-  };
+  const bgAt = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h || !logo[y * w + x];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const t = top[y * w + x]!;

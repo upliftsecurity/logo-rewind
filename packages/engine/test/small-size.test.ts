@@ -1,7 +1,7 @@
 // The small-size check's parts (docs/SMALL-SIZES.md): framing, the
 // background and the cut-out, the distance transform, thin parts and gaps of
 // known width, the rules that keep a part from warning, and contrast.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   TAB_BACKGROUND_DARK,
   TAB_BACKGROUND_LIGHT,
@@ -21,6 +21,10 @@ import { renderCutOut } from '../src/small/render.ts';
 import { viewSvg } from '../src/measure/render.ts';
 import { BLACK, Layout, UNITS, WHITE, check, grey, solidPaint, warningsIn } from './small-size-helpers.ts';
 import { rasterizer } from './measure-helpers.ts';
+
+// Each check draws the logo several times: a second or two alone, far more on
+// a busy machine, so no test here is held to vitest's 5 s default.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe('shared constants', () => {
   it('are the tab backgrounds phase 8 uses', () => {
@@ -387,6 +391,21 @@ describe('low contrast', () => {
     L.circle(20, 20, 0.1, solidPaint(grey(230))); // a speck
     const [view] = await check(L.document(), 32);
     expect(view!.warnings.filter((w) => w.kind === 'contrast')).toEqual([]);
+  });
+
+  it('does not count a shape that only meets others, along pixels none of them covers half of', async () => {
+    for (const backdrop of [false, true]) {
+      const L = new Layout(32);
+      const back = backdrop ? L.rect(0, 0, 32, 32, solidPaint(WHITE)) : null; // a backdrop: it draws only background
+      L.ring(16, 16, 9.3, 5.1, solidPaint(BLACK)); // a ring whose hole, 4.2 px in radius, the disc fills
+      L.circle(16, 16, 4.2, solidPaint(grey(245)));
+      const doc = L.document();
+      // The backdrop goes to the bottom.
+      if (back) doc.shapes.find((s) => s.id === back.id)!.order = 0;
+      if (back) expect(backgroundColor(doc)).toEqual(WHITE);
+      const [view] = await check(doc, 32);
+      expect(view!.warnings.filter((w) => w.kind === 'contrast'), backdrop ? 'over a backdrop' : 'alone').toEqual([]);
+    }
   });
 
   it('places a warning everywhere its colour is drawn, and gives its ratio', async () => {

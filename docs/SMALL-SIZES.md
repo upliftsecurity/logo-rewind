@@ -96,8 +96,11 @@ its opacity. In the gradient version each gradient stop with an opacity of
 more; a glow fading to transparent doesn't warn. Background-like colours are
 cut out, so they never count. Only colours of shapes that touch the
 background count: on the element raster (each pixel's topmost shape covering
-half of it), a pixel of the shape next to background, a shape that draws only
-background, or the frame's edge. A colour drawn over less than a speck at
+half of it), a pixel of the shape next to the frame's edge or to a pixel that
+shows less than half logo. That is judged with every shape drawn opaque in
+its order, the logo's in black and those that draw only background in white,
+so shapes that only meet cover the line between them together, though
+neither may cover half of a pixel on it. A colour drawn over less than a speck at
 that size doesn't count. One warning is one colour; its place is every pixel
 where a shape of that colour is the topmost.
 
@@ -176,7 +179,7 @@ gives the same warnings as deciding the candidates. In
 `small-size-windows.test.ts`, at 256, 512 and 1024 device px, so does
 deciding whole windows round each of the hand-made cases and 200 random ones
 per size. The hand-made cases sit at every eighth of a frame px from a
-shape's edge. That full run takes about 45 minutes, so it runs with
+shape's edge. That full run takes about 25 minutes, so it runs with
 `LR_SMALL_SIZE_FULL=1`. A plain `npm test` checks every size with fewer
 cases: the hand-made cases at every other eighth (at 1024 device px, the two
 pairs of widths take turns at them), 10 random cases per size, and the test
