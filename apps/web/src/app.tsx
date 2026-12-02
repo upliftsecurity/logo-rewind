@@ -276,6 +276,7 @@ export function App() {
                 onMerge={() => runStep('Merging…', 'merge-shapes', { shapes: selected })}
                 onCut={setCutting}
                 onClear={clearSelection}
+                onTrace={() => runStep('Tracing outlines…', 'trace', {})}
               />
               <HistoryPanel
                 history={history}

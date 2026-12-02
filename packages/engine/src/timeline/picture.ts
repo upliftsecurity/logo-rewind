@@ -7,8 +7,8 @@ import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { documentToSvg } from '../svg/write.ts';
 
 export type PictureContent =
-  /** The shapes as SVG with no raster layers or regions, drawn to fill the logo's coordinate space. */
-  | { kind: 'shapes'; svg: string }
+  /** The shapes as SVG with no raster layers or regions, drawn to fill the logo's coordinate space, and how many there are. */
+  | { kind: 'shapes'; svg: string; count: number }
   /**
    * The shape-label map: each shape in its flat colour, the background in the
    * document's background colour. `labels` is the map itself, the same size
@@ -48,7 +48,7 @@ export interface VersionPicture {
 export function versionPicture(doc: LogoDocument): VersionPicture {
   const base = { width: doc.width, height: doc.height, background: doc.background, placement: sourcePlacement(doc) };
   if (doc.shapes.length > 0) {
-    return { ...base, content: { kind: 'shapes', svg: documentToSvg({ ...doc, layers: [], regions: [] }) } };
+    return { ...base, content: { kind: 'shapes', svg: documentToSvg({ ...doc, layers: [], regions: [] }), count: doc.shapes.length } };
   }
   const labels = shapeMapLayer(doc);
   if (labels) {

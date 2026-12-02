@@ -11,6 +11,7 @@ import {
   Timeline,
   createDocument,
   decodePng,
+  documentToSvg,
   hasTransparency,
   prepareImage,
   versionPicture,
@@ -42,7 +43,7 @@ import { PageRasterizer } from '../raster-bridge.ts';
 import { MAX_PIXELS, MIME, pngSize, sniffFormat } from './formats.ts';
 import { IdbStore } from './idb-store.ts';
 import { SmallSizeError, smallSizes } from './small-sizes.ts';
-import { createRegistry } from './steps.ts';
+import { createRegistry, prepareStep } from './steps.ts';
 
 /** A message written for the visitor, shown as it is. */
 class UserError extends Error {}
@@ -56,7 +57,7 @@ interface Storage {
 const registry = createRegistry();
 /** Draws SVG for engine work here, by asking the page. */
 const rasterizer = new PageRasterizer((request) => post(request));
-let settings: WorkerSettings = { type: 'settings', failStorage: false, cap: HISTORY_CAP };
+let settings: WorkerSettings = { type: 'settings', failStorage: false, cap: HISTORY_CAP, base: '' };
 let opening: Promise<Storage> | null = null;
 let opened: Storage | null = null;
 /** The open logo's timeline. */
@@ -75,6 +76,15 @@ const held = new Map<string, { letGo: () => void; gone: Promise<unknown> }>();
 /** The current version's document, or null when no logo is open. Export and later steps read the logo through this. */
 export async function currentDocument(): Promise<LogoDocument | null> {
   return timeline ? timeline.document() : null;
+}
+
+// The browser tests measure a trace in Node from the whole document, layers
+// and all, read out as SVG here. The fixtures build only.
+if (import.meta.env.MODE === 'fixtures') {
+  (self as unknown as { testDocumentSvg: () => Promise<string | null> }).testDocumentSvg = async () => {
+    const doc = await currentDocument();
+    return doc && documentToSvg(doc);
+  };
 }
 
 /** IndexedDB under the size cap, opened at the first request; a store in memory if it won't open. */
@@ -313,9 +323,10 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
     case 'run': {
       const t = await timelineFor(req.timeline);
       try {
+        await prepareStep(req.kind, settings.base);
         await t.apply(req.kind, req.params);
       } catch (e) {
-        // Steps' errors are written for the visitor.
+        // Steps' errors, and the tracer's when it won't load, are written for the visitor.
         throw new UserError(asError(e).message);
       }
       break;

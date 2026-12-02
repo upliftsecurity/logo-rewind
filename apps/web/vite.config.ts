@@ -7,11 +7,14 @@ import { defineConfig, type Plugin } from 'vite';
  * its own origin, so nothing the app does can send an image anywhere else.
  * blob: images are the SVGs the app draws; the blob: worker is the engine's,
  * built into the page so this policy covers it (see src/engine-client.ts).
+ * 'wasm-unsafe-eval' lets the worker compile WebAssembly, the tracer's
+ * (src/worker/tracer.ts), which it fetches from the site like any script;
+ * it allows nothing else, no eval of JavaScript and no other origin.
  * The dev server runs without it: its live reloading needs inline styles.
  */
 export const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "img-src 'self' blob: data:",
   "font-src 'self'",

@@ -1,6 +1,7 @@
 // @logo-rewind/fixtures: the manifest format of the test logos in
-// fixtures/logos, and the corrections each needs after separation. Node code
-// reads them with @logo-rewind/fixtures/node.
+// fixtures/logos, the corrections each needs after separation, and what a
+// trace of each is measured against. Node code reads them with
+// @logo-rewind/fixtures/node.
 export {
   PAINT_KINDS,
   SMALL_SIZE_NOTE_BACKGROUNDS,
@@ -29,3 +30,4 @@ export {
   type Trait,
 } from './manifest.ts';
 export { SEPARATION_CORRECTIONS, framePoint, labelAt, separationLabels } from './separation.ts';
+export { TRACE_BEHIND, TRACE_MEETS_TARGET, TRACE_TIME_SHARE, measureTrace, pixelShapes } from './trace.ts';

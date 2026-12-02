@@ -1,5 +1,6 @@
-// Separating the logo into shapes, and correcting the split: the panel's
-// buttons, and what's drawn over the picture to pick shapes and cut one.
+// Separating the logo into shapes, correcting the split, and tracing the
+// shapes' outlines: the panel's buttons, and what's drawn over the picture
+// to pick shapes and cut one.
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { VersionPicture } from '@logo-rewind/engine';
 import { pictureSize, pixelCanvas } from './picture.ts';
@@ -17,9 +18,10 @@ export interface ShapeToolsProps {
   onMerge: () => void;
   onCut: (cutting: boolean) => void;
   onClear: () => void;
+  onTrace: () => void;
 }
 
-export function ShapeTools({ picture, selected, cutting, busy, onSeparate, onMerge, onCut, onClear }: ShapeToolsProps) {
+export function ShapeTools({ picture, selected, cutting, busy, onSeparate, onMerge, onCut, onClear, onTrace }: ShapeToolsProps) {
   const { content } = picture;
   // Counted once per map: it holds a number for every pixel.
   const n = useMemo(() => (content.kind === 'shape-map' ? shapeCount(content) : 0), [content]);
@@ -31,6 +33,17 @@ export function ShapeTools({ picture, selected, cutting, busy, onSeparate, onMer
         <button type="button" data-testid="separate" disabled={busy} onClick={onSeparate}>
           Separate into shapes
         </button>
+      </section>
+    );
+  }
+  if (content.kind === 'shapes') {
+    return (
+      <section class="shape-tools" aria-label="Shapes" data-testid="shape-tools">
+        <h2>Shapes</h2>
+        <p data-testid="shape-count">{content.count === 1 ? '1 shape' : `${content.count} shapes`}</p>
+        <p class="hint" data-testid="shape-hint">
+          To merge or split shapes, go back to the shape map in the history, change it there, and trace again.
+        </p>
       </section>
     );
   }
@@ -66,6 +79,12 @@ export function ShapeTools({ picture, selected, cutting, busy, onSeparate, onMer
         )}
         <button type="button" data-testid="clear-selection" disabled={!selected.length} onClick={onClear}>
           Clear
+        </button>
+      </div>
+      <div class="shape-trace">
+        <p class="hint">Once the shapes are right, trace their outlines.</p>
+        <button type="button" data-testid="trace" disabled={busy || cutting} title="Draw each shape’s outline as a vector path" onClick={onTrace}>
+          Trace outlines
         </button>
       </div>
       {warnings.length > 0 && (
