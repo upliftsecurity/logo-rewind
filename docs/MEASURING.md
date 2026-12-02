@@ -189,16 +189,25 @@ frame.
 
 - **Straight runs** are stretches at least 80 px long that stay within 2 px of
   their best-fit line and bow less than a circle of radius 1,500 px would
-  over that length (phase 0's `straightRuns`). A run passes when the result
-  draws it with straight segments only (lines, or a rectangle's sides),
-  covering at least 90% of it, with no anchor point within 2 px of the line
-  between its ends. Anchors within 6 px of an end belong to the corner.
+  over that length (phase 0's `straightRuns`). A segment draws a run when at
+  least half of it lies within 2 px of the run's line, between its ends. A
+  run passes when the segments drawing it are all straight (lines, or a
+  rectangle's sides), cover at least 90% of it, and no anchor point within
+  2 px of the line between its ends breaks it: an anchor breaks a run where
+  its outline draws the run on both sides of it. Where another shape's
+  corner touches the run, that shape's outline turns off the run, so its
+  anchor doesn't break the run (`cornersTouching` counts them). Anchors
+  within 6 px of an end belong to the corner.
 - **Circles** are whole outlines within 2 px of a circle of radius 10 px or
   more. A circle passes when the result draws it with arcs only (a circle or
   round ellipse shape, or a path's arcs), at most four per shape, covering at
-  least 90% of it.
+  least 90% of it. Coverage is counted in one-degree bins, but none shorter
+  than 1 px of the circle: segments are sampled about 1 px apart, so a small
+  circle drawn whole fills every bin.
 
-A boundary shared by two shapes is listed once.
+A run or circle two shapes share is listed once. Where two runs overlap,
+the longer is kept: a shape's long edge with a short one standing on part
+of it is checked whole.
 
 ## Points (`countPoints`)
 
