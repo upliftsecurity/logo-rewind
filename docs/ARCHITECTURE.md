@@ -194,6 +194,16 @@ no DOM or canvas globals exist while the engine works.
   with focus keeps the keys for its own undo. The main view shows the
   current version's picture (`versionPicture()`): its shapes, else its
   shape-label map, else the opened image.
+- **Shapes.** The panel beside the picture offers to separate a version
+  that shows the opened image into shapes. On a shape map, the picture
+  outlines every shape (dark on light shapes, light on dark ones, so two of
+  one colour that touch can be told apart), and boxes the places separation
+  warns about, with a line for each kind of warning. Clicking a shape
+  selects it, and Shift-clicking selects more; Escape clears the selection.
+  Merge joins the shapes selected; Split, with one selected, waits for a line
+  dragged across it and cuts it there. Each runs as a step, so it is a
+  version in the history like any other, and a step's error is shown as it
+  is.
 - **Comparing versions.** Marking two versions in the history panel shows
   them side by side, or one over the other at an adjustable opacity or as
   differences only. Both are drawn on the opened image's frame: each
