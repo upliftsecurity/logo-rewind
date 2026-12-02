@@ -1,0 +1,232 @@
+import type {
+  Bounds,
+  Geometry,
+  Gradient,
+  LogoDocument,
+  Matrix,
+  Paint,
+  Segment,
+  SolidPaint,
+} from './types.ts';
+import { isValidColor } from './color.ts';
+import { localBounds } from './geometry.ts';
+import { isInvertible } from './matrix.ts';
+
+/** Shape, gradient, layer and region ids: usable as XML ids and in space-separated lists. */
+export const ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+
+/** The XML id the SVG form gives a shape's own gradient. */
+export function ownGradientElementId(shapeId: string): string {
+  return `${shapeId}-paint`;
+}
+
+const finite = (...vs: number[]) => vs.every((v) => Number.isFinite(v));
+const unit = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
+
+function checkMatrix(m: Matrix | undefined, where: string, errors: string[]): void {
+  if (m === undefined) return;
+  if (m.length !== 6 || !finite(...m)) errors.push(`${where}: transform must be 6 finite numbers`);
+  else if (!isInvertible(m)) errors.push(`${where}: transform must be invertible`);
+}
+
+function checkSolid(p: SolidPaint, where: string, errors: string[]): void {
+  if (p.kind !== 'solid') errors.push(`${where}: must be a solid paint`);
+  if (!isValidColor(p.color)) errors.push(`${where}: colour channels must be integers 0-255`);
+  if (!unit(p.opacity)) errors.push(`${where}: opacity must be 0-1`);
+}
+
+export function checkGradient(g: Gradient, where: string, errors: string[]): void {
+  if (g.stops.length < 2 || g.stops.length > 3) errors.push(`${where}: needs 2 or 3 stops, has ${g.stops.length}`);
+  let last = -Infinity;
+  g.stops.forEach((s, i) => {
+    if (!unit(s.offset)) errors.push(`${where}: stop ${i} offset must be 0-1`);
+    if (s.offset < last) errors.push(`${where}: stop offsets must not decrease`);
+    last = s.offset;
+    if (!isValidColor(s.color)) errors.push(`${where}: stop ${i} colour channels must be integers 0-255`);
+    if (!unit(s.opacity)) errors.push(`${where}: stop ${i} opacity must be 0-1`);
+  });
+  if (g.kind === 'linear') {
+    if (!finite(g.x1, g.y1, g.x2, g.y2)) errors.push(`${where}: coordinates must be finite`);
+  } else {
+    if (!finite(g.cx, g.cy, g.r)) errors.push(`${where}: coordinates must be finite`);
+    if (!(g.r > 0)) errors.push(`${where}: radius must be positive`);
+  }
+  checkMatrix(g.transform, where, errors);
+}
+
+function checkSegment(s: Segment, where: string, errors: string[]): void {
+  const pts = s.kind === 'cubic' ? [s.c1, s.c2, s.to] : [s.to];
+  if (!pts.every((p) => finite(p.x, p.y))) errors.push(`${where}: points must be finite`);
+  if (s.kind === 'arc') {
+    if (!finite(s.rx, s.ry, s.rotation)) errors.push(`${where}: arc parameters must be finite`);
+    if (!(s.rx > 0 && s.ry > 0)) errors.push(`${where}: arc radii must be positive`);
+  }
+}
+
+function checkGeometry(g: Geometry, where: string, errors: string[]): void {
+  switch (g.kind) {
+    case 'path':
+      if (g.fillRule !== 'nonzero' && g.fillRule !== 'evenodd') errors.push(`${where}: unknown fill rule`);
+      if (g.contours.length === 0) errors.push(`${where}: a path needs at least one contour`);
+      g.contours.forEach((c, ci) => {
+        if (!finite(c.start.x, c.start.y)) errors.push(`${where} contour ${ci}: start must be finite`);
+        let at = c.start;
+        c.segments.forEach((s, si) => {
+          checkSegment(s, `${where} contour ${ci} segment ${si}`, errors);
+          // SVG draws nothing for an arc that ends where it starts, and drops it.
+          if (s.kind === 'arc' && s.to.x === at.x && s.to.y === at.y) {
+            errors.push(`${where} contour ${ci} segment ${si}: an arc must end away from its start point`);
+          }
+          at = s.to;
+        });
+      });
+      break;
+    case 'circle':
+      if (!finite(g.cx, g.cy, g.r) || !(g.r > 0)) errors.push(`${where}: circle needs a finite centre and positive radius`);
+      break;
+    case 'ellipse':
+      if (!finite(g.cx, g.cy, g.rx, g.ry, g.rotation) || !(g.rx > 0 && g.ry > 0)) {
+        errors.push(`${where}: ellipse needs a finite centre, rotation and positive radii`);
+      }
+      break;
+    case 'rect':
+      if (!finite(g.x, g.y, g.width, g.height, g.rotation) || !(g.width > 0 && g.height > 0)) {
+        errors.push(`${where}: rectangle needs finite position and rotation, and a positive size`);
+      }
+      break;
+    case 'roundedRect':
+      if (!finite(g.x, g.y, g.width, g.height, g.rx, g.ry, g.rotation) || !(g.width > 0 && g.height > 0)) {
+        errors.push(`${where}: rounded rectangle needs finite position and rotation, and a positive size`);
+      } else if (!(g.rx > 0 && g.ry > 0 && g.rx <= g.width / 2 && g.ry <= g.height / 2)) {
+        errors.push(`${where}: corner radii must be positive and at most half the width and height`);
+      }
+      break;
+    default:
+      errors.push(`${where}: unknown geometry kind`);
+  }
+}
+
+function checkBounds(b: Bounds, where: string, errors: string[]): void {
+  if (!finite(b.x, b.y, b.width, b.height) || !(b.width > 0 && b.height > 0)) {
+    errors.push(`${where}: bounds need a finite position and positive size`);
+  }
+}
+
+const isLabelId = (v: number) => Number.isInteger(v) && v >= 1 && v <= 65535;
+
+/** Every way the document breaks the model's rules; empty when it is valid. */
+export function validateDocument(doc: LogoDocument): string[] {
+  const errors: string[] = [];
+  if (typeof doc.version !== 'string' || doc.version === '') errors.push('document: version must be a non-empty string');
+  if (!finite(doc.width, doc.height) || !(doc.width > 0 && doc.height > 0)) {
+    errors.push('document: width and height must be positive');
+  }
+  if (doc.background !== null && !isValidColor(doc.background)) errors.push('document: invalid background colour');
+
+  // One XML id space: shapes, their own gradients, and shared gradients.
+  const xmlIds = new Set<string>();
+  const claim = (id: string, where: string) => {
+    if (!ID_PATTERN.test(id)) errors.push(`${where}: id "${id}" must match ${ID_PATTERN}`);
+    if (xmlIds.has(id)) errors.push(`${where}: id "${id}" is used twice`);
+    xmlIds.add(id);
+  };
+
+  const shared = new Set<string>();
+  for (const sg of doc.gradients) {
+    claim(sg.id, `gradient ${sg.id}`);
+    shared.add(sg.id);
+    checkGradient(sg.gradient, `gradient ${sg.id}`, errors);
+  }
+
+  const orders = new Set<number>();
+  const shapeIds = new Set<string>();
+  for (const s of doc.shapes) {
+    const where = `shape ${s.id}`;
+    claim(s.id, where);
+    shapeIds.add(s.id);
+    if (!Number.isFinite(s.order)) errors.push(`${where}: order must be finite`);
+    if (orders.has(s.order)) errors.push(`${where}: order ${s.order} is used twice`);
+    orders.add(s.order);
+    checkGeometry(s.geometry, where, errors);
+    checkPaint(s.paint, s.geometry, where, shared, errors, claim, s.id);
+    checkSolid(s.flat, `${where} flat colour`, errors);
+    if (s.labelId !== undefined && !isLabelId(s.labelId)) errors.push(`${where}: labelId must be an integer 1-65535`);
+  }
+
+  const regionIds = new Set<string>();
+  for (const r of doc.regions) {
+    const where = `region ${r.id}`;
+    if (!ID_PATTERN.test(r.id)) errors.push(`${where}: id must match ${ID_PATTERN}`);
+    if (regionIds.has(r.id)) errors.push(`${where}: id is used twice`);
+    regionIds.add(r.id);
+    for (const f of r.flags) if (!/^\S+$/.test(f)) errors.push(`${where}: flag "${f}" must be one word`);
+    for (const id of r.shapeIds) if (!shapeIds.has(id)) errors.push(`${where}: no shape "${id}"`);
+    for (const l of r.labelIds) if (!isLabelId(l)) errors.push(`${where}: label ${l} must be an integer 1-65535`);
+  }
+
+  const layerIds = new Set<string>();
+  for (const l of doc.layers) {
+    const where = `layer ${l.id}`;
+    if (!ID_PATTERN.test(l.id)) errors.push(`${where}: id must match ${ID_PATTERN}`);
+    if (layerIds.has(l.id)) errors.push(`${where}: id is used twice`);
+    layerIds.add(l.id);
+    checkBounds(l.bounds, where, errors);
+    if (l.kind === 'image') {
+      const { width, height, data } = l.image;
+      if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0)) {
+        errors.push(`${where}: image size must be positive integers`);
+      } else if (data.length !== width * height * 4) errors.push(`${where}: image data has the wrong length`);
+    } else if (l.kind === 'labels') {
+      if (!(Number.isInteger(l.width) && Number.isInteger(l.height) && l.width > 0 && l.height > 0)) {
+        errors.push(`${where}: label map size must be positive integers`);
+      } else if (l.data.length !== l.width * l.height) errors.push(`${where}: label data has the wrong length`);
+    } else {
+      errors.push(`${where}: unknown layer kind`);
+    }
+  }
+  return errors;
+}
+
+function checkPaint(
+  p: Paint,
+  geometry: Geometry,
+  where: string,
+  shared: Set<string>,
+  errors: string[],
+  claim: (id: string, where: string) => void,
+  shapeId: string,
+): void {
+  switch (p.kind) {
+    case 'solid':
+      checkSolid(p, `${where} paint`, errors);
+      break;
+    case 'gradient': {
+      claim(ownGradientElementId(shapeId), `${where} own gradient`);
+      checkGradient(p.gradient, `${where} own gradient`, errors);
+      const b = localBounds(geometry);
+      if (!b || b.width === 0 || b.height === 0) {
+        errors.push(`${where}: a shape with a flat bounding box cannot carry its own gradient`);
+      }
+      break;
+    }
+    case 'shared':
+      if (!shared.has(p.gradientId)) errors.push(`${where}: no shared gradient "${p.gradientId}"`);
+      break;
+    default:
+      errors.push(`${where}: unknown paint kind`);
+  }
+}
+
+export class InvalidDocumentError extends Error {
+  readonly errors: string[];
+  constructor(errors: string[]) {
+    super(`Invalid document:\n- ${errors.join('\n- ')}`);
+    this.name = 'InvalidDocumentError';
+    this.errors = errors;
+  }
+}
+
+export function assertValidDocument(doc: LogoDocument): void {
+  const errors = validateDocument(doc);
+  if (errors.length) throw new InvalidDocumentError(errors);
+}

@@ -1,0 +1,28 @@
+{
+  "name": "logo-rewind",
+  "private": true,
+  "description": "Turn AI-generated logo images into clean, editable SVGs",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "check:engine-imports": "node scripts/check-engine-imports.mjs",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/engine/tsconfig.test.json && tsc -p packages/raster-node",
+    "test": "vitest run",
+    "build": "npm run check:engine-imports && npm run typecheck && npm run build --workspaces --if-present",
+    "check": "npm run check:licenses && npm run build && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,38 @@
+import type { Geometry, Gradient, Matrix } from './types.ts';
+import { localBounds, geometryTransform } from './geometry.ts';
+import { IDENTITY, invert, isIdentity, multiply } from './matrix.ts';
+
+/**
+ * The transform from a shape's box units (objectBoundingBox) to logo
+ * coordinates, including the shape's own rotation.
+ */
+export function boxToLogo(geometry: Geometry): Matrix {
+  const b = localBounds(geometry);
+  if (!b || b.width === 0 || b.height === 0) {
+    throw new Error('A shape with an empty or flat bounding box cannot carry its own gradient');
+  }
+  return multiply(geometryTransform(geometry), [b.width, 0, 0, b.height, b.x, b.y]);
+}
+
+function withTransform(gradient: Gradient, transform: Matrix): Gradient {
+  const { transform: _old, ...rest } = gradient;
+  return isIdentity(transform) ? rest : { ...rest, transform };
+}
+
+/**
+ * Turns a gradient drawn in logo coordinates (as a fit to the image finds it,
+ * say a circular fade of radius 552.6 px) into the same gradient as the
+ * shape's own. The gradient's coordinates stay as they are; its transform
+ * absorbs the mapping into the shape's box, so a circle stays a circle on a
+ * shape of any proportions.
+ */
+export function ownGradientFromLogoSpace(geometry: Geometry, gradient: Gradient): Gradient {
+  const g = gradient.transform ?? IDENTITY;
+  return withTransform(gradient, multiply(invert(boxToLogo(geometry)), g));
+}
+
+/** The inverse of ownGradientFromLogoSpace(): a shape's own gradient in logo coordinates. */
+export function ownGradientToLogoSpace(geometry: Geometry, gradient: Gradient): Gradient {
+  const t = gradient.transform ?? IDENTITY;
+  return withTransform(gradient, multiply(boxToLogo(geometry), t));
+}

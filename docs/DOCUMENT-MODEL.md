@@ -1,0 +1,234 @@
+# The document model
+
+Every phase reads and writes one structure, the `LogoDocument`: the logo's
+shapes, how each is painted, which shapes belong together, the raster layers
+they were found in, and which version of the logo this is. The types are in
+[`packages/engine/src/model/types.ts`](../packages/engine/src/model/types.ts).
+This page explains them, the rules a valid document keeps, and how a document
+is written to SVG and read back.
+
+## Coordinates
+
+Everything is in **logo coordinates**: pixels of the working image (the
+opened image, scaled down if its longer side was over 2048 px), with x to the
+right, y down, and the origin at the top left. The document's `width` and
+`height` are the size of that space, and its SVG's viewBox is
+`0 0 width height`.
+
+Angles are in degrees. A positive rotation turns clockwise on screen, as SVG's
+`rotate()` does.
+
+## The document
+
+| Field | What |
+|-------|------|
+| `version` | The id of this version on the timeline (any non-empty string; see Steps). |
+| `width`, `height` | The size of the logo coordinate space. |
+| `background` | The original's background colour, or `null` when the original is transparent or the background isn't known yet. |
+| `layers` | Raster layers: the working image and shape-label maps. |
+| `gradients` | Shared gradients, which several shapes can use. |
+| `shapes` | The logo's shapes. |
+| `regions` | Groups of shapes that carry flags, such as lettering. |
+
+Colours (`Color`) are sRGB with integer channels `r`, `g`, `b` from 0 to 255.
+Opacity is always kept separately, from 0 (transparent) to 1 (opaque).
+
+## Shapes
+
+A `Shape` has:
+
+- `id`: unique in the document (letters, digits, `_`, `.`, `-`; starting with a
+  letter or `_`), so it can be an XML id.
+- `order`: painting order, lower further back. Unique within the document;
+  any finite number, so a shape can be slotted between two others.
+- `geometry`: its outline (below).
+- `paint`: how it is painted at full size (below).
+- `flat`: a single solid colour used at small sizes.
+- `labelId` (optional): the shape's ID in the shape-label map, linking it to
+  the pixels it was found in.
+
+### Geometry
+
+A shape is either a **path** made of typed segments, or a **typed whole
+shape**.
+
+| Kind | Fields |
+|------|--------|
+| `path` | `contours` and a `fillRule` (`nonzero` or `evenodd`). |
+| `circle` | `cx`, `cy`, `r`. |
+| `ellipse` | `cx`, `cy`, `rx`, `ry`, `rotation` (about its centre). |
+| `rect` | `x`, `y`, `width`, `height`, `rotation` (about its centre). |
+| `roundedRect` | as `rect`, plus corner radii `rx`, `ry` (at most half the width and height). |
+
+A **contour** is one subpath: a `start` point, a list of `segments`, and
+`closed`. A closed contour returns to its start, with a straight line if its
+last segment ends elsewhere. Segments are:
+
+| Kind | Fields |
+|------|--------|
+| `line` | `to` |
+| `cubic` | `c1`, `c2` (control points), `to`: a cubic Bézier |
+| `arc` | `rx`, `ry`, `rotation`, `largeArc`, `sweep`, `to`: an elliptical arc, as SVG's `A` command |
+
+Arcs keep SVG's endpoint form, so they are written and read back exactly.
+`arcToCenter()` gives the centre form (centre, radii, start and sweep angles)
+when a phase needs it. There are no quadratic segments: a quadratic read from
+SVG becomes the cubic that draws exactly the same curve.
+
+### Paint
+
+`paint` is one of:
+
+- **Solid**: `{ kind: 'solid', color, opacity }`.
+- **The shape's own gradient**: `{ kind: 'gradient', gradient }`. Its
+  coordinates are in the shape's **box units**: (0, 0) is the top left of the
+  shape's bounding box and (1, 1) its bottom right. For a rotated typed shape
+  this is the box before rotating, so the gradient turns with the shape. The
+  gradient therefore moves and scales with its shape.
+- **A shared gradient**: `{ kind: 'shared', gradientId }`, referring to one of
+  the document's `gradients`. Shared gradients are placed in logo
+  coordinates, so a glow that spans several shapes stays continuous across
+  them.
+
+A **gradient** is linear (`x1`, `y1` to `x2`, `y2`) or radial (centre `cx`,
+`cy`, radius `r`), with **2 or 3 stops**. Each stop has an `offset` from 0 to
+1, a `color` and an `opacity`, so a glow can fade to transparent. Offsets
+never decrease. Beyond the first and last stops the colour holds (SVG's
+`pad`).
+
+Any gradient may have a `transform`, an affine matrix `[a, b, c, d, e, f]` as
+in SVG's `matrix()`, applied to its coordinates. It is what lets a gradient be
+stretched or turned. It also keeps a **circular fade circular on a shape that
+isn't square**: box units stretch with the box, and the transform undoes
+that. Fitting code finds a fade in logo coordinates (for example a circle of
+radius 552.6 px). `ownGradientFromLogoSpace(geometry, gradient)` turns that
+into the shape's own gradient: the coordinates stay as fitted and the
+transform maps them into the shape's box. `ownGradientToLogoSpace()` goes the
+other way.
+
+`flat` is always a solid paint.
+
+## Regions
+
+A `Region` groups shapes and carries `flags`:
+
+| Field | What |
+|-------|------|
+| `id` | Unique among regions. |
+| `flags` | Words such as `lettering`. Later phases may add their own. |
+| `shapeIds` | The shapes in the region. |
+| `labelIds` | The label IDs in the region, for work done on the label map before there are shapes. |
+
+## Raster layers
+
+| Kind | Fields |
+|------|--------|
+| `image` | `image`: straight-alpha RGBA pixels. The working image is the layer with id `source`. |
+| `labels` | A shape-label map: `width` × `height` IDs (`Uint16Array`). `0` is background; every other ID is one shape, so IDs run from 1 to 65535. |
+
+Every layer has an `id` and `bounds`: the rectangle it covers, in logo
+coordinates. A layer's pixels need not match the working image's. A label map
+can be finer than the working image, or cover only the logo's area.
+
+## Steps and versions
+
+Every document is one **version**, named by its `version` id. A **step**
+records how one version was made from another:
+
+```ts
+{ kind: string, params: JSON, input: VersionId | null, output: VersionId }
+```
+
+`params` must be plain JSON, so a timeline can be saved and loaded. A step
+whose `input` is `null` starts a timeline (opening an image). A `StepRegistry`
+holds the code for each step kind:
+
+- `apply(kind, params, input, outputVersion)` runs a step and returns the
+  step and the new document.
+- `replay(step, input)` runs a recorded step again on its input version.
+
+Running a step on an older version is how a timeline branches. Step code must
+not change its input. The timeline itself (storing versions, comparing them)
+is phase 6's.
+
+## Validity
+
+`validateDocument()` lists every broken rule, and `documentToSvg()` refuses a
+document that has any:
+
+- `version` non-empty; `width`, `height` positive; colours with integer
+  channels 0–255; opacities 0–1; every number finite.
+- Shape ids and shared gradient ids unique together, and each shape's own
+  gradient's SVG id (`<shape id>-paint`) unique too. Shape orders unique.
+  Region and layer ids unique among themselves.
+- Positive radii and sizes; corner radii at most half the width and height;
+  arc radii positive; an arc ends away from its start point (SVG draws
+  nothing for one that doesn't); a path has at least one contour.
+- Gradients with 2 or 3 stops, offsets 0–1 and never decreasing, a positive
+  radial radius, and a transform that can be inverted.
+- A shape with its own gradient has a bounding box of positive width and
+  height; a shared paint names an existing shared gradient.
+- Label IDs from 1 to 65535; regions name existing shapes; raster data has
+  the length its size says.
+
+## SVG form
+
+`documentToSvg()` writes a document as SVG, and `svgToDocument()` reads it
+back. For a document written this way, model → SVG → model gives back exactly
+the same document (shapes come back sorted by `order`). Numbers are written
+with every digit they need to read back as the same number; rounding for
+export is phase 8's job.
+
+The file is ordinary SVG that any viewer draws:
+
+| Model | SVG |
+|-------|-----|
+| Document | `<svg viewBox="0 0 width height" width height>` |
+| Path | `<path d fill-rule>`, with absolute `M`, `L`, `C`, `A`, `Z` commands |
+| Circle, ellipse | `<circle>`, `<ellipse>` |
+| Rectangle, rounded rectangle | `<rect>`, with `rx` and `ry` when rounded |
+| Rotation | `transform="rotate(angle cx cy)"` about the shape's centre |
+| Solid paint | `fill="#rrggbb"`, plus `fill-opacity` when not 1 |
+| Own gradient | `fill="url(#<shape id>-paint)"`, a gradient in `<defs>` with `gradientUnits="objectBoundingBox"` |
+| Shared gradient | `fill="url(#<gradient id>)"`, a gradient in `<defs>` with `gradientUnits="userSpaceOnUse"` |
+| Gradient transform | `gradientTransform="matrix(a b c d e f)"` |
+| Stop | `<stop offset stop-color stop-opacity>` |
+
+Shapes are written in painting order. What only Logo Rewind needs is in the
+namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
+
+| Where | What |
+|-------|------|
+| `<svg>` | `lr:format` (the SVG form's version, `1`), `lr:version`, `lr:background` |
+| Each shape | `lr:order`, `lr:flat` (+ `lr:flat-opacity` when not 1), `lr:label` |
+| Own gradients | `lr:owner`: the shape it belongs to |
+| `<metadata>` → `<lr:layers>` | One `<lr:layer>` per raster layer: `lr:id`, `kind`, bounds (`x`, `y`, `width`, `height`), `pixel-width`, `pixel-height`, and the pixels as a PNG data URL in `href`. Images are 8-bit RGBA PNGs, label maps 16-bit greyscale PNGs. |
+| `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels` |
+
+Layers and regions carry `lr:id` rather than `id`: browsers treat any `id`
+attribute as an element ID, even inside `<metadata>`, so a layer named like a
+gradient could capture that gradient's `url(#...)`.
+
+### Reading other SVG
+
+`svgToDocument()` also reads SVG that Logo Rewind didn't write, such as a
+tracer's output or an editor's export, as far as the model allows. It returns
+the document and a list of warnings for whatever it left out or changed:
+
+- **Read:** `path`, `circle`, `ellipse`, `rect`, `polygon` and `polyline` with
+  their fills; fill, fill-opacity, fill-rule and opacity, as attributes or in
+  `style`, inherited through groups; linear and radial gradients, following
+  `href` chains; transforms on elements and groups; a viewBox that doesn't
+  start at 0, 0.
+- **Transforms are baked in.** A shape keeps its type where it can: a circle
+  under a non-uniform scale becomes an ellipse, and a skewed rectangle
+  becomes a path. Box-unit gradients are re-expressed against the new
+  bounding box, and user-space gradients take the element's transform.
+- **Gradients** with more than 3 stops keep their first, middle and last.
+  A gradient with one stop is a solid colour. Focal points move to the centre
+  and other spread methods become `pad`. Element opacity is folded into the
+  stops.
+- **Left out, with a warning:** strokes, `line`, text, images, `use`, CSS in
+  `<style>`, clip paths, masks and filters.
+- Shapes without an `lr:flat` colour get one: their solid colour, or the
+  average of their gradient's stop colours.

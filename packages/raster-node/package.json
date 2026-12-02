@@ -1,0 +1,17 @@
+{
+  "name": "@logo-rewind/raster-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The engine's Rasterizer for Node, used by tests and command-line tools.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1"
+  },
+  "devDependencies": {
+    "@logo-rewind/engine": "^0.0.0"
+  }
+}

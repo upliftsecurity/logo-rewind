@@ -1,0 +1,669 @@
+import type {
+  Color,
+  Geometry,
+  Gradient,
+  GradientStop,
+  LabelLayer,
+  LogoDocument,
+  Matrix,
+  Paint,
+  RasterLayer,
+  Region,
+  Shape,
+  SharedGradient,
+  SolidPaint,
+} from '../model/types.ts';
+import { parseCssColor } from '../model/color.ts';
+import { rotationCenter } from '../model/geometry.ts';
+import { ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
+import { IDENTITY, isIdentity, multiply, translation } from '../model/matrix.ts';
+import { transformGeometry } from '../model/transform-geometry.ts';
+import { ID_PATTERN, ownGradientElementId } from '../model/validate.ts';
+import { decodeLabelPng, decodePng } from '../image/png.ts';
+import { decodeBase64 } from './base64.ts';
+import { parsePathData } from './path-data.ts';
+import { parseTransform } from './transform.ts';
+import { parseXml, type XmlElement } from './xml.ts';
+import { LR_NAMESPACE } from './namespace.ts';
+
+export interface ReadResult {
+  document: LogoDocument;
+  /** What the SVG had that the model can't hold, and what was done about it. */
+  warnings: string[];
+}
+
+export interface ReadOptions {
+  /** Version id for an SVG that doesn't carry one (one not written by Logo Rewind). */
+  version?: string;
+}
+
+export class SvgReadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SvgReadError';
+  }
+}
+
+const PLAIN_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+const localName = (name: string) => name.slice(name.indexOf(':') + 1);
+
+interface Inherited {
+  transform: Matrix;
+  fill: string;
+  fillOpacity: number;
+  fillRule: 'nonzero' | 'evenodd';
+  opacity: number;
+  stroke: string;
+}
+
+/**
+ * Reads an SVG into the document model. A file written by documentToSvg()
+ * comes back exactly. Other SVG (a tracer's output, an editor's export) is
+ * read as far as the model allows: filled paths and basic shapes, solid and
+ * gradient fills, transforms (baked into the geometry). Anything else is left
+ * out with a warning.
+ */
+export function svgToDocument(svg: string, options: ReadOptions = {}): ReadResult {
+  const root = parseXml(svg);
+  if (localName(root.name) !== 'svg') throw new SvgReadError(`The root element is <${root.name}>, not <svg>`);
+  return new Reader(root, options).read();
+}
+
+class Reader {
+  private readonly warnings = new Set<string>();
+  private readonly lr: string | null;
+  private readonly gradientsById = new Map<string, XmlElement>();
+  private readonly shared: SharedGradient[] = [];
+  private readonly sharedKeys = new Map<string, string>();
+  private readonly shapes: Shape[] = [];
+  private readonly usedIds = new Set<string>();
+  private width = 0;
+  private height = 0;
+
+  private readonly root: XmlElement;
+  private readonly options: ReadOptions;
+
+  constructor(root: XmlElement, options: ReadOptions) {
+    this.root = root;
+    this.options = options;
+    let prefix: string | null = null;
+    for (const [k, v] of root.attributes) if (k.startsWith('xmlns:') && v === LR_NAMESPACE) prefix = k.slice(6);
+    this.lr = prefix;
+  }
+
+  private warn(message: string): void {
+    this.warnings.add(message);
+  }
+
+  private lrAttr(el: XmlElement, name: string): string | undefined {
+    return this.lr === null ? undefined : el.attributes.get(`${this.lr}:${name}`);
+  }
+
+  private isLr(el: XmlElement, name: string): boolean {
+    return this.lr !== null && el.name === `${this.lr}:${name}`;
+  }
+
+  /** A length attribute: plain numbers exactly, px allowed, other units warned about. */
+  private length(value: string | undefined, fallback: number, percentOf?: number): number {
+    if (value === undefined) return fallback;
+    const v = value.trim();
+    if (PLAIN_NUMBER.test(v)) return Number(v);
+    if (v.endsWith('%') && percentOf !== undefined) return (parseFloat(v) / 100) * percentOf;
+    const n = parseFloat(v);
+    if (!Number.isFinite(n)) {
+      this.warn(`Unreadable length "${value}" was treated as ${fallback}`);
+      return fallback;
+    }
+    if (!v.endsWith('px') && !PLAIN_NUMBER.test(v)) this.warn(`Length "${value}" was read as ${n} px`);
+    return n;
+  }
+
+  read(): ReadResult {
+    const root = this.root;
+    let rootTransform: Matrix = IDENTITY;
+    const viewBox = root.attributes.get('viewBox');
+    if (viewBox) {
+      const parts = viewBox.trim().split(/[\s,]+/).map(Number);
+      if (parts.length !== 4 || parts.some((p) => !Number.isFinite(p)) || !(parts[2]! > 0 && parts[3]! > 0)) {
+        throw new SvgReadError(`Unreadable viewBox "${viewBox}"`);
+      }
+      const [minX, minY, w, h] = parts as [number, number, number, number];
+      this.width = w;
+      this.height = h;
+      if (minX !== 0 || minY !== 0) rootTransform = translation(-minX, -minY);
+    } else {
+      this.width = this.length(root.attributes.get('width'), NaN);
+      this.height = this.length(root.attributes.get('height'), NaN);
+      if (!(this.width > 0 && this.height > 0)) throw new SvgReadError('The SVG has neither a viewBox nor a width and height');
+    }
+
+    this.collectGradients(root);
+    // Shared gradients are listed in file order, used or not, so a document's own list comes back as it was.
+    if (this.lr !== null) {
+      for (const el of this.gradientsById.values()) {
+        if (this.lrAttr(el, 'owner') === undefined && el.attributes.get('gradientUnits') === 'userSpaceOnUse') {
+          this.sharedGradientFor(el.attributes.get('id')!, IDENTITY);
+        }
+      }
+    }
+
+    const inherited: Inherited = {
+      transform: rootTransform,
+      fill: 'black',
+      fillOpacity: 1,
+      fillRule: 'nonzero',
+      opacity: 1,
+      stroke: 'none',
+    };
+    let layers: RasterLayer[] = [];
+    let regions: Region[] = [];
+    for (const child of root.children) {
+      if (child.type !== 'element') continue;
+      if (localName(child.name) === 'metadata') {
+        layers = this.readLayers(child);
+        regions = this.readRegions(child);
+      }
+    }
+    this.walk(root, inherited, true);
+
+    const bg = this.lrAttr(root, 'background');
+    let background: Color | null = null;
+    if (bg !== undefined) {
+      const c = parseCssColor(bg);
+      if (c) background = c.color;
+      else this.warn(`Unreadable background colour "${bg}"`);
+    }
+    const document: LogoDocument = {
+      version: this.lrAttr(root, 'version') ?? this.options.version ?? 'imported',
+      width: this.width,
+      height: this.height,
+      background,
+      layers,
+      gradients: this.shared,
+      shapes: this.shapes,
+      regions,
+    };
+    return { document, warnings: [...this.warnings] };
+  }
+
+  private collectGradients(el: XmlElement): void {
+    for (const child of el.children) {
+      if (child.type !== 'element') continue;
+      const name = localName(child.name);
+      if ((name === 'linearGradient' || name === 'radialGradient') && child.attributes.has('id')) {
+        this.gradientsById.set(child.attributes.get('id')!, child);
+      }
+      this.collectGradients(child);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Metadata
+
+  private readLayers(metadata: XmlElement): RasterLayer[] {
+    const layers: RasterLayer[] = [];
+    for (const group of metadata.children) {
+      if (group.type !== 'element' || !this.isLr(group, 'layers')) continue;
+      for (const el of group.children) {
+        if (el.type !== 'element' || !this.isLr(el, 'layer')) continue;
+        const a = el.attributes;
+        const id = this.lrAttr(el, 'id') ?? `layer-${layers.length + 1}`;
+        const bounds = {
+          x: this.length(a.get('x'), 0),
+          y: this.length(a.get('y'), 0),
+          width: this.length(a.get('width'), NaN),
+          height: this.length(a.get('height'), NaN),
+        };
+        const href = a.get('href') ?? '';
+        const m = /^data:image\/png;base64,(.*)$/s.exec(href);
+        if (!m) {
+          this.warn(`Layer "${id}" has no PNG data and was left out`);
+          continue;
+        }
+        const bytes = decodeBase64(m[1]!);
+        const pw = Number(a.get('pixel-width'));
+        const ph = Number(a.get('pixel-height'));
+        if (a.get('kind') === 'labels') {
+          const labels = decodeLabelPng(bytes);
+          if (labels.width !== pw || labels.height !== ph) throw new SvgReadError(`Layer "${id}" has the wrong pixel size`);
+          const layer: LabelLayer = { kind: 'labels', id, bounds, width: labels.width, height: labels.height, data: labels.data };
+          layers.push(layer);
+        } else if (a.get('kind') === 'image') {
+          const image = decodePng(bytes);
+          if (image.width !== pw || image.height !== ph) throw new SvgReadError(`Layer "${id}" has the wrong pixel size`);
+          layers.push({ kind: 'image', id, bounds, image });
+        } else {
+          this.warn(`Layer "${id}" is of an unknown kind and was left out`);
+        }
+      }
+    }
+    return layers;
+  }
+
+  private readRegions(metadata: XmlElement): Region[] {
+    const regions: Region[] = [];
+    const words = (v: string | undefined) => (v ?? '').split(/\s+/).filter(Boolean);
+    for (const group of metadata.children) {
+      if (group.type !== 'element' || !this.isLr(group, 'regions')) continue;
+      for (const el of group.children) {
+        if (el.type !== 'element' || !this.isLr(el, 'region')) continue;
+        const a = el.attributes;
+        regions.push({
+          id: this.lrAttr(el, 'id') ?? `region-${regions.length + 1}`,
+          flags: words(a.get('flags')),
+          shapeIds: words(a.get('shapes')),
+          labelIds: words(a.get('labels')).map(Number),
+        });
+      }
+    }
+    return regions;
+  }
+
+  // -------------------------------------------------------------------------
+  // Drawing elements
+
+  private styleOf(el: XmlElement): Map<string, string> {
+    const props = new Map<string, string>();
+    for (const name of ['fill', 'fill-opacity', 'fill-rule', 'opacity', 'stroke', 'display', 'visibility', 'stop-color', 'stop-opacity']) {
+      const v = el.attributes.get(name);
+      if (v !== undefined) props.set(name, v.trim());
+    }
+    const style = el.attributes.get('style');
+    if (style) {
+      for (const decl of style.split(';')) {
+        const i = decl.indexOf(':');
+        if (i > 0) props.set(decl.slice(0, i).trim(), decl.slice(i + 1).trim());
+      }
+    }
+    return props;
+  }
+
+  private inherit(el: XmlElement, parent: Inherited, isRoot: boolean): Inherited | null {
+    const s = this.styleOf(el);
+    if (s.get('display') === 'none') return null;
+    const t = el.attributes.get('transform');
+    let transform = parent.transform;
+    if (t && !isRoot) {
+      try {
+        transform = multiply(parent.transform, parseTransform(t));
+      } catch {
+        this.warn(`Unreadable transform "${t}"; the element was left out`);
+        return null;
+      }
+    }
+    const fillRule = s.get('fill-rule');
+    return {
+      transform,
+      fill: s.get('fill') ?? parent.fill,
+      fillOpacity: s.has('fill-opacity') ? this.opacityValue(s.get('fill-opacity')!) : parent.fillOpacity,
+      fillRule: fillRule === 'evenodd' || fillRule === 'nonzero' ? fillRule : parent.fillRule,
+      opacity: parent.opacity * (s.has('opacity') ? this.opacityValue(s.get('opacity')!) : 1),
+      stroke: s.get('stroke') ?? parent.stroke,
+    };
+  }
+
+  private opacityValue(v: string): number {
+    const n = v.endsWith('%') ? parseFloat(v) / 100 : Number(v);
+    if (!Number.isFinite(n)) return 1;
+    return n < 0 ? 0 : n > 1 ? 1 : n; // not Math.max/min, which turn -0 into 0
+  }
+
+  private walk(el: XmlElement, parent: Inherited, isRoot = false): void {
+    const state = this.inherit(el, parent, isRoot);
+    if (!state) return;
+    for (const child of el.children) {
+      if (child.type !== 'element') continue;
+      const name = localName(child.name);
+      if (child.name.includes(':') && !child.name.startsWith('svg:')) continue; // other namespaces
+      switch (name) {
+        case 'g':
+        case 'a':
+          if (child.attributes.has('opacity') || this.styleOf(child).has('opacity')) {
+            this.warn('Group opacity was applied to each shape in the group separately');
+          }
+          this.walk(child, state);
+          break;
+        case 'svg':
+          this.warn('A nested <svg> was read without its own viewport');
+          this.walk(child, state);
+          break;
+        case 'path':
+        case 'circle':
+        case 'ellipse':
+        case 'rect':
+        case 'polygon':
+        case 'polyline':
+          this.shape(child, state);
+          break;
+        case 'line':
+          this.warn('A <line> has no area and was left out');
+          break;
+        case 'style':
+          this.warn('CSS in <style> was ignored; only style attributes are read');
+          break;
+        case 'defs':
+        case 'metadata':
+        case 'title':
+        case 'desc':
+        case 'linearGradient':
+        case 'radialGradient':
+          break;
+        default:
+          this.warn(`<${name}> is not part of the model and was left out`);
+      }
+    }
+  }
+
+  private shape(el: XmlElement, parent: Inherited): void {
+    const state = this.inherit(el, parent, false);
+    if (!state) return;
+    const s = this.styleOf(el);
+    if (s.get('visibility') === 'hidden' || s.get('visibility') === 'collapse') return;
+    for (const attr of ['clip-path', 'mask', 'filter']) {
+      if (el.attributes.has(attr)) this.warn(`The ${attr} attribute was ignored`);
+    }
+    if (state.stroke !== 'none') this.warn('Strokes were ignored; only fills are read');
+    if (state.fill === 'none') return;
+
+    const base = this.baseGeometry(el, state.fillRule);
+    if (!base) return;
+
+    // A rotation about the shape's own centre, as documentToSvg() writes it, is kept exactly.
+    let geometry: Geometry = base;
+    let transform = state.transform;
+    const own = el.attributes.get('transform');
+    if ((base.kind === 'ellipse' || base.kind === 'rect' || base.kind === 'roundedRect') && own && isIdentity(parent.transform)) {
+      const m = /^\s*rotate\(\s*([^\s,()]+)[\s,]+([^\s,()]+)[\s,]+([^\s,()]+)\s*\)\s*$/.exec(own);
+      if (m && [m[1], m[2], m[3]].every((x) => PLAIN_NUMBER.test(x!))) {
+        const c = rotationCenter(base);
+        if (Number(m[2]) === c.x && Number(m[3]) === c.y) {
+          geometry = { ...base, rotation: Number(m[1]) };
+          transform = IDENTITY;
+        }
+      }
+    }
+    const baked = transformGeometry(geometry, transform);
+    const opacity = state.fillOpacity * state.opacity;
+    let paint: Paint | null;
+    try {
+      paint = this.paint(state.fill, opacity, geometry, baked, transform);
+    } catch (e) {
+      this.warn(`A shape whose gradient could not be placed was left out (${(e as Error).message})`);
+      return;
+    }
+    if (!paint) return;
+
+    const order = this.lrAttr(el, 'order');
+    const shape: Shape = {
+      id: this.shapeId(el.attributes.get('id'), paint.kind === 'gradient'),
+      order: order !== undefined && PLAIN_NUMBER.test(order) ? Number(order) : this.shapes.length,
+      geometry: baked,
+      paint,
+      flat: this.flat(el, paint),
+    };
+    const label = this.lrAttr(el, 'label');
+    if (label !== undefined) shape.labelId = Number(label);
+    this.shapes.push(shape);
+  }
+
+  /**
+   * The file's id if it is usable and unclaimed, otherwise shape-N. A shape
+   * with its own gradient also claims that gradient's SVG id (<id>-paint),
+   * as validateDocument() requires; in a Logo Rewind file the gradient
+   * already there under that id is its own (lr:owner).
+   */
+  private shapeId(id: string | undefined, ownGradient: boolean): string {
+    const free = (c: string) => {
+      if (this.usedIds.has(c) || this.gradientsById.has(c)) return false;
+      if (!ownGradient) return true;
+      const paintId = ownGradientElementId(c);
+      const existing = this.gradientsById.get(paintId);
+      return !this.usedIds.has(paintId) && (!existing || this.lrAttr(existing, 'owner') === c);
+    };
+    let chosen = id && ID_PATTERN.test(id) && free(id) ? id : undefined;
+    for (let n = this.shapes.length + 1; !chosen; n++) if (free(`shape-${n}`)) chosen = `shape-${n}`;
+    this.usedIds.add(chosen);
+    if (ownGradient) this.usedIds.add(ownGradientElementId(chosen));
+    return chosen;
+  }
+
+  private baseGeometry(el: XmlElement, fillRule: 'nonzero' | 'evenodd'): Geometry | null {
+    const a = el.attributes;
+    const num = (name: string, fallback = 0, percentOf?: number) => this.length(a.get(name), fallback, percentOf);
+    switch (localName(el.name)) {
+      case 'path': {
+        try {
+          const contours = parsePathData(a.get('d') ?? '');
+          if (contours.length === 0) return null;
+          return { kind: 'path', contours, fillRule };
+        } catch (e) {
+          this.warn(`A path with unreadable data was left out (${(e as Error).message})`);
+          return null;
+        }
+      }
+      case 'circle': {
+        const r = num('r', 0, Math.hypot(this.width, this.height) / Math.SQRT2);
+        if (!(r > 0)) return null;
+        return { kind: 'circle', cx: num('cx', 0, this.width), cy: num('cy', 0, this.height), r };
+      }
+      case 'ellipse': {
+        const rx = num('rx', 0, this.width);
+        const ry = num('ry', 0, this.height);
+        if (!(rx > 0 && ry > 0)) return null;
+        return { kind: 'ellipse', cx: num('cx', 0, this.width), cy: num('cy', 0, this.height), rx, ry, rotation: 0 };
+      }
+      case 'rect': {
+        const width = num('width', 0, this.width);
+        const height = num('height', 0, this.height);
+        if (!(width > 0 && height > 0)) return null;
+        const x = num('x', 0, this.width);
+        const y = num('y', 0, this.height);
+        const rxAttr = a.get('rx');
+        const ryAttr = a.get('ry');
+        let rx = rxAttr !== undefined && rxAttr !== 'auto' ? num('rx', 0, this.width) : undefined;
+        let ry = ryAttr !== undefined && ryAttr !== 'auto' ? num('ry', 0, this.height) : undefined;
+        rx ??= ry ?? 0;
+        ry ??= rx;
+        rx = Math.min(rx, width / 2);
+        ry = Math.min(ry, height / 2);
+        if (rx > 0 && ry > 0) return { kind: 'roundedRect', x, y, width, height, rx, ry, rotation: 0 };
+        return { kind: 'rect', x, y, width, height, rotation: 0 };
+      }
+      case 'polygon':
+      case 'polyline': {
+        const nums = (a.get('points') ?? '').trim().split(/[\s,]+/).filter(Boolean).map(Number);
+        if (nums.length < 4 || nums.some((v) => !Number.isFinite(v))) return null;
+        const pts = [];
+        for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ x: nums[i]!, y: nums[i + 1]! });
+        return {
+          kind: 'path',
+          fillRule,
+          contours: [
+            {
+              start: pts[0]!,
+              segments: pts.slice(1).map((p) => ({ kind: 'line' as const, to: p })),
+              closed: localName(el.name) === 'polygon',
+            },
+          ],
+        };
+      }
+      default:
+        return null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Paint
+
+  private paint(fill: string, opacity: number, geometry: Geometry, baked: Geometry, transform: Matrix): Paint | null {
+    const url = /^url\(\s*['"]?#([^'")]+)['"]?\s*\)/.exec(fill);
+    if (url) {
+      const el = this.gradientsById.get(url[1]!);
+      if (!el) {
+        this.warn(`Fill refers to a missing gradient "#${url[1]}"; the shape was left out`);
+        return null;
+      }
+      const g = this.resolveGradient(el);
+      if (g.kind === 'none') return null;
+      if (g.kind === 'solid') return { kind: 'solid', color: g.color, opacity: g.opacity * opacity };
+      if (opacity < 1) {
+        // The model has no element opacity: fold it into the stops.
+        if (g.units === 'userSpaceOnUse') {
+          this.warn('A see-through shape on a shared gradient was given its own copy of the gradient');
+        }
+        g.gradient = { ...g.gradient, stops: g.gradient.stops.map((s) => ({ ...s, opacity: s.opacity * opacity })) };
+      }
+      if (g.units === 'objectBoundingBox') {
+        // Box units are relative to the shape as written; once a transform is
+        // baked into the geometry, re-express the gradient against the new box.
+        if (isIdentity(transform)) return { kind: 'gradient', gradient: g.gradient };
+        const inLogo = withMatrix(ownGradientToLogoSpace(geometry, g.gradient), transform);
+        return { kind: 'gradient', gradient: ownGradientFromLogoSpace(baked, inLogo) };
+      }
+      const placed = withMatrix(g.gradient, transform);
+      if (opacity < 1) {
+        // Box units relative to this shape keep it its own gradient.
+        return { kind: 'gradient', gradient: ownGradientFromLogoSpace(baked, placed) };
+      }
+      return { kind: 'shared', gradientId: this.sharedGradientFor(el.attributes.get('id')!, transform) };
+    }
+    const c = parseCssColor(fill === 'currentColor' ? 'black' : fill);
+    if (fill === 'currentColor') this.warn('currentColor was read as black');
+    if (!c) {
+      this.warn(`Unreadable fill "${fill}" was read as black`);
+      return { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity };
+    }
+    return { kind: 'solid', color: c.color, opacity: c.alpha * opacity };
+  }
+
+  /** The shared gradient for an element placed under `transform`, created on first use. */
+  private sharedGradientFor(id: string, transform: Matrix): string {
+    const key = `${id}|${transform.join(',')}`;
+    const existing = this.sharedKeys.get(key);
+    if (existing) return existing;
+    const resolved = this.resolveGradient(this.gradientsById.get(id)!);
+    if (resolved.kind !== 'gradient') throw new SvgReadError(`Shared gradient "${id}" has fewer than 2 stops`);
+    let newId = id;
+    if (!isIdentity(transform) || this.usedIds.has(id)) {
+      let n = 2;
+      while (this.usedIds.has(`${id}-${n}`) || this.gradientsById.has(`${id}-${n}`)) n++;
+      newId = `${id}-${n}`;
+    }
+    this.usedIds.add(newId);
+    this.sharedKeys.set(key, newId);
+    this.shared.push({ id: newId, gradient: withMatrix(resolved.gradient, transform) });
+    return newId;
+  }
+
+  /** A gradient element with its href chain followed, as the model's types. */
+  private resolveGradient(
+    el: XmlElement,
+  ):
+    | { kind: 'none' }
+    | { kind: 'solid'; color: Color; opacity: number }
+    | { kind: 'gradient'; gradient: Gradient; units: 'objectBoundingBox' | 'userSpaceOnUse' } {
+    const chain: XmlElement[] = [];
+    for (let cur: XmlElement | undefined = el; cur && !chain.includes(cur); ) {
+      chain.push(cur);
+      const href: string | undefined = cur.attributes.get('href') ?? cur.attributes.get('xlink:href');
+      cur = href?.startsWith('#') ? this.gradientsById.get(href.slice(1)) : undefined;
+    }
+    const attr = (name: string) => {
+      for (const c of chain) {
+        const v = c.attributes.get(name);
+        if (v !== undefined) return v;
+      }
+      return undefined;
+    };
+    const stopsEl = chain.find((c) => c.children.some((ch) => ch.type === 'element' && localName(ch.name) === 'stop'));
+    const stops: GradientStop[] = [];
+    let last = -Infinity;
+    for (const ch of stopsEl?.children ?? []) {
+      if (ch.type !== 'element' || localName(ch.name) !== 'stop') continue;
+      const s = this.styleOf(ch);
+      const off = ch.attributes.get('offset') ?? '0';
+      let offset = off.trim().endsWith('%') ? parseFloat(off) / 100 : Number(off);
+      if (!Number.isFinite(offset)) offset = 0;
+      // As SVG: clamp to 0-1, and an offset below the one before takes that one's value.
+      if (offset < 0) offset = 0;
+      if (offset > 1) offset = 1;
+      if (offset < last) offset = last;
+      last = offset;
+      const c = parseCssColor(s.get('stop-color') ?? 'black') ?? { color: { r: 0, g: 0, b: 0 }, alpha: 1 };
+      const op = s.has('stop-opacity') ? this.opacityValue(s.get('stop-opacity')!) : 1;
+      stops.push({ offset, color: c.color, opacity: c.alpha === 1 ? op : c.alpha * op });
+    }
+    if (stops.length === 0) return { kind: 'none' };
+    if (stops.length === 1) return { kind: 'solid', color: stops[0]!.color, opacity: stops[0]!.opacity };
+    let kept = stops;
+    if (stops.length > 3) {
+      this.warn('A gradient with more than 3 stops was reduced to its first, middle and last stops');
+      kept = [stops[0]!, stops[Math.floor(stops.length / 2)]!, stops[stops.length - 1]!];
+    }
+    const spread = attr('spreadMethod');
+    if (spread && spread !== 'pad') this.warn(`Gradient spreadMethod "${spread}" was read as pad`);
+    const units = attr('gradientUnits') === 'userSpaceOnUse' ? 'userSpaceOnUse' : 'objectBoundingBox';
+    const box = units === 'objectBoundingBox';
+    const coord = (name: string, fallback: number, span: number) => {
+      const v = attr(name);
+      if (v === undefined) return fallback;
+      const t = v.trim();
+      if (t.endsWith('%')) return (parseFloat(t) / 100) * (box ? 1 : span);
+      return this.length(t, fallback);
+    };
+    const diag = Math.hypot(this.width, this.height) / Math.SQRT2;
+    const t = attr('gradientTransform');
+    let transform: Matrix | undefined;
+    if (t) {
+      try {
+        transform = parseTransform(t);
+      } catch {
+        this.warn(`Unreadable gradientTransform "${t}" was ignored`);
+      }
+    }
+    let gradient: Gradient;
+    if (localName(el.name) === 'linearGradient') {
+      gradient = {
+        kind: 'linear',
+        x1: coord('x1', 0, this.width),
+        y1: coord('y1', 0, this.height),
+        x2: coord('x2', box ? 1 : this.width, this.width),
+        y2: coord('y2', 0, this.height),
+        stops: kept,
+      };
+    } else {
+      const cx = coord('cx', box ? 0.5 : this.width / 2, this.width);
+      const cy = coord('cy', box ? 0.5 : this.height / 2, this.height);
+      const fx = attr('fx');
+      const fy = attr('fy');
+      if ((fx !== undefined && coord('fx', cx, this.width) !== cx) || (fy !== undefined && coord('fy', cy, this.height) !== cy)) {
+        this.warn('A radial gradient focal point was moved to its centre');
+      }
+      if (attr('fr') !== undefined) this.warn('A radial gradient focal radius was ignored');
+      gradient = { kind: 'radial', cx, cy, r: coord('r', box ? 0.5 : diag / 2, diag), stops: kept };
+    }
+    if (transform) gradient.transform = transform;
+    return { kind: 'gradient', gradient, units };
+  }
+
+  private flat(el: XmlElement, paint: Paint): SolidPaint {
+    const flat = this.lrAttr(el, 'flat');
+    if (flat !== undefined) {
+      const c = parseCssColor(flat);
+      const op = this.lrAttr(el, 'flat-opacity');
+      if (c) return { kind: 'solid', color: c.color, opacity: op !== undefined ? Number(op) : 1 };
+      this.warn(`Unreadable flat colour "${flat}"`);
+    }
+    if (paint.kind === 'solid') return { ...paint };
+    // No flat colour given: the average of the stop colours, opaque.
+    const g = paint.kind === 'gradient' ? paint.gradient : this.shared.find((s) => s.id === paint.gradientId)!.gradient;
+    const avg = (k: 'r' | 'g' | 'b') => Math.round(g.stops.reduce((sum, s) => sum + s.color[k], 0) / g.stops.length);
+    return { kind: 'solid', color: { r: avg('r'), g: avg('g'), b: avg('b') }, opacity: 1 };
+  }
+}
+
+function withMatrix(g: Gradient, m: Matrix): Gradient {
+  if (isIdentity(m)) return g;
+  return { ...g, transform: g.transform ? multiply(m, g.transform) : m };
+}

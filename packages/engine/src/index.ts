@@ -1,0 +1,31 @@
+// @logo-rewind/engine: the document model, SVG reading and writing, image
+// input and (from phase 1's measuring tools on) measurements. No UI, no DOM,
+// no Canvas: it takes RGBA pixel buffers and returns the model or SVG.
+
+export type * from './model/types.ts';
+export { colorToHex, colorsEqual, isValidColor, parseCssColor, type ParsedColor } from './model/color.ts';
+export { IDENTITY, applyToPoint, determinant, invert, isIdentity, multiply, rotation, scaling, translation } from './model/matrix.ts';
+export { arcToCenter, geometryTransform, localBounds, pointOnCenterArc, rotationCenter, type CenterArc } from './model/geometry.ts';
+export { transformEllipse, transformGeometry, typedToPath } from './model/transform-geometry.ts';
+export { boxToLogo, ownGradientFromLogoSpace, ownGradientToLogoSpace } from './model/gradient.ts';
+export {
+  ID_PATTERN,
+  InvalidDocumentError,
+  assertValidDocument,
+  ownGradientElementId,
+  validateDocument,
+} from './model/validate.ts';
+export { StepRegistry, type JsonValue, type Step, type StepKind } from './model/step.ts';
+
+export { createImage, hasTransparency, resizeArea } from './image/image.ts';
+export { SOURCE_LAYER_ID, WORKING_SIZE, createDocument, prepareImage, type PreparedImage } from './image/prepare.ts';
+export { decodeLabelPng, decodePng, encodeLabelPng, encodePng } from './image/png.ts';
+
+export { documentToSvg } from './svg/write.ts';
+export { SvgReadError, svgToDocument, type ReadOptions, type ReadResult } from './svg/read.ts';
+export { PathDataError, formatNumber, formatPathData, parsePathData } from './svg/path-data.ts';
+export { formatMatrix, parseTransform } from './svg/transform.ts';
+export { XmlError, parseXml, writeXml, type XmlElement, type XmlNode } from './svg/xml.ts';
+export { FORMAT_VERSION, LR_NAMESPACE } from './svg/namespace.ts';
+
+export type { Rasterizer } from './raster/rasterizer.ts';
