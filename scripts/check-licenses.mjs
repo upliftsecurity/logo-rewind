@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Fails when any package in package-lock.json, direct or indirect, dev or
 // not, has a license outside the allowlist in license-allowlist.json, or
-// when a package the site's code can come from has no notice in the
-// third-party notices the site serves (apps/web/public/third-party-notices.txt).
-// npm records each package's license and dependencies in the lockfile, so
-// this needs no install and sees optional platform packages that aren't
-// installed here.
-import { readFileSync } from 'node:fs';
+// when code the site serves has no notice in the third-party notices it
+// serves with it (apps/web/public/third-party-notices.txt): an npm package
+// its scripts can come from, or a Rust crate VTracer's WebAssembly file
+// names. npm records each package's license and dependencies in the
+// lockfile, so the npm checks need no install and see optional platform
+// packages that aren't installed here; the crates are read from the
+// installed file.
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -142,8 +144,30 @@ export function missingNotices(names, notices) {
   });
 }
 
+/**
+ * The Rust crates whose sources a WebAssembly file names (`<crate>-<version>/src/`
+ * paths, which Rust keeps for panic messages), each once, sorted. Not every
+ * crate compiled in leaves one, so this is a floor, not the whole list.
+ */
+export function wasmCrates(bytes) {
+  const text = Buffer.from(bytes).toString('latin1');
+  const found = new Map();
+  for (const [, name, version] of text.matchAll(/([A-Za-z0-9_-]+?)-(\d+\.\d+\.\d+)\/src\//g)) found.set(`${name} ${version}`, { name, version });
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+}
+
+/** The crates among `crates` with no notice: a heading line `<name> <versions>` naming the version. */
+export function missingCrateNotices(crates, notices) {
+  const lines = notices.split('\n');
+  return crates.filter(({ name, version }) =>
+    !lines.some((line) => line.startsWith(`${name} `) && line.slice(name.length + 1).split(/[ ,]+/).includes(version)),
+  );
+}
+
 /** The notices the site serves, beside its built files. */
 export const NOTICES = 'apps/web/public/third-party-notices.txt';
+/** VTracer's WebAssembly file, which the site serves as it is. */
+export const VTRACER_WASM = 'node_modules/@visioncortex/vtracer/pkg/vtracer_wasm_bg.wasm';
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -156,11 +180,23 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     );
     process.exit(1);
   }
+  const notices = readFileSync(join(repo, NOTICES), 'utf8');
   const shipped = shippedPackages(lock, 'apps/web');
-  const missing = missingNotices(shipped, readFileSync(join(repo, NOTICES), 'utf8'));
+  const missing = missingNotices(shipped, notices);
   if (missing.length) {
-    console.error(`The site ships code from these packages, and ${NOTICES} has no notice for them (a heading naming the package, then its license text):\n- ${missing.join('\n- ')}`);
+    console.error(`The site ships code from these npm packages, and ${NOTICES} has no notice for them (a heading naming the package, then its license text):\n- ${missing.join('\n- ')}`);
     process.exit(1);
   }
-  console.log(`All ${checked} packages have allowed licenses, and the ${shipped.length} the site ships have notices.`);
+  console.log(`All ${checked} packages have allowed licenses, and the ${shipped.length} npm packages the site ships have notices.`);
+  if (!existsSync(join(repo, VTRACER_WASM))) {
+    console.log(`${VTRACER_WASM} isn't installed, so the Rust crates in it weren't checked: run npm ci first.`);
+  } else {
+    const crates = wasmCrates(readFileSync(join(repo, VTRACER_WASM)));
+    const missingCrates = missingCrateNotices(crates, notices);
+    if (missingCrates.length) {
+      console.error(`VTracer's WebAssembly file holds these Rust crates, and ${NOTICES} has no notice for them:\n- ${missingCrates.map((c) => `${c.name} ${c.version}`).join('\n- ')}`);
+      process.exit(1);
+    }
+    console.log(`The ${crates.length} Rust crates VTracer's WebAssembly file names have notices.`);
+  }
 }

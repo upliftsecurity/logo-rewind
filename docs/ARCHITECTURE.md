@@ -310,15 +310,34 @@ VTracer (`@visioncortex/vtracer`) is MIT OR Apache-2.0. The engine's
 loader for it is adapted from the package's own, and says so, with its
 license, at its top.
 
-The site serves third-party code: VTracer's `.wasm` file as it is, and
-other packages' code inside its scripts. Their licenses ask for their
-notices to go with every copy, so the site serves them too, in
-`third-party-notices.txt` beside its pages
-(`apps/web/public/third-party-notices.txt`). The license check fails when a
-package the site's code can come from (the app's dependencies and theirs,
-through the engine's, read from the lockfile) has no notice there with its
-license text. VTracer's package carries no license file, so its notice is
-the MIT license from its repository, as at the top of the engine's loader.
+The site serves third-party code: npm packages' code inside its scripts,
+and VTracer's `.wasm` file as it is, which holds VTracer's own Rust code,
+the Rust crates it is built with and the Rust standard library. Their
+licenses ask for their notices to go with every copy, so the site serves
+them too, in `third-party-notices.txt` beside its pages
+(`apps/web/public/third-party-notices.txt`), each with its license text.
+VTracer's package carries no license file, so its notice is the MIT
+license from its repository, as at the top of the engine's loader.
+
+The crates in VTracer's file are those of VTracer's `vtracer-wasm` crate at
+1.0.0 for `wasm32-unknown-unknown`, as `cargo metadata` resolves them,
+without dev dependencies, build dependencies and procedural macros, which
+run while it is built rather than going into it; the repository keeps no
+lockfile for that crate, so each crate whose sources the file names is
+pinned to the version it names. Where a crate offers a choice, the notice
+uses MIT, else BSD, else Zlib, else Apache-2.0. A crate whose license file
+has no copyright line gets one naming its authors from its manifest. The
+standard library brings `dlmalloc` and `hashbrown`, which the file names;
+the rest of it is the Rust project's own code. Updating VTracer means
+listing its crates again this way.
+
+The license check fails when an npm package the site's code can come from
+(the app's dependencies and theirs, through the engine's, read from the
+lockfile) has no notice with its license text, or when a crate whose
+sources VTracer's installed file names (`<crate>-<version>/src/` paths,
+which Rust keeps for panic messages) has no notice for that version. Not
+every crate leaves such a path, so the crate check is a floor: it catches a
+new VTracer that brings crates the notices don't name.
 
 Copyleft licenses such as GPL and MPL fail the check, including in build
 tools. That is why the repository uses Vite 7 and not Vite 8, and why the Node
