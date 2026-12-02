@@ -229,7 +229,7 @@ test('the icons at real size on a light and a dark tab, following the current ve
   await page.getByTestId('show-icons').click();
   const view = page.getByTestId('icons-view');
   await expect(view).toHaveAttribute('data-version', shapes);
-  await expect(page.getByTestId('image')).toHaveCount(0);
+  await expect(page.getByTestId('image')).toBeHidden();
 
   for (const mode of ['light', 'dark'] as const) {
     const box = page.getByTestId(`icons-${mode}`);
@@ -276,6 +276,26 @@ test('the icons at real size on a light and a dark tab, following the current ve
   await page.getByTestId('show-icons').click();
   await at(page, shapes);
   expect(opened).not.toBe(shapes);
+});
+
+test("the logo's view, hidden while the icons are shown, keeps its SVG to compare and its small-size check", async ({ page }) => {
+  test.setTimeout(120_000);
+  await withShapes(page);
+  await made(page);
+  await page.getByTestId('svg-input').setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LOGO) });
+  await expect(page.getByTestId('overlay-name')).toHaveText('logo.svg');
+  await expect(page.getByTestId('small-sizes')).toHaveAttribute('data-state', 'ready');
+  await page.getByTestId('small-density-2').check();
+
+  await page.getByTestId('show-icons').click();
+  await expect(page.getByTestId('icons-view')).toBeVisible();
+  await expect(page.getByTestId('image')).toBeHidden();
+  await page.getByTestId('show-icons').click();
+  await expect(page.getByTestId('icons-view')).toHaveCount(0);
+  await expect(page.getByTestId('image')).toBeVisible();
+  await expect(page.getByTestId('overlay-name')).toHaveText('logo.svg');
+  await expect(page.getByTestId('small-source')).toHaveText('The compared SVG, logo.svg');
+  await expect(page.getByTestId('small-density-2')).toBeChecked();
 });
 
 test("a version that export can't draw says why, in the panel", async ({ page }) => {

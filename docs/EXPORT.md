@@ -310,7 +310,8 @@ there is nothing to export yet.
   the tab icon at 16, 32 and 48 px as Chrome and Firefox show the SVG favicon
   in that mode (`set.tabIcons`), the .ico's three images, and the three app
   icons. The view follows the current version, and shows the logo again for a
-  version with no shapes.
+  version with no shapes. The logo's view is hidden meanwhile, not closed, so
+  an SVG opened to compare and its small-size check are still there after.
 
 The worker draws through the page (the raster bridge, see
 [ARCHITECTURE.md](ARCHITECTURE.md), Rasterizing) and makes each export beside

@@ -60,6 +60,8 @@ export function App() {
   /** The favicon set the export panel made last, and whether the main view shows its icons instead of the logo. */
   const [favicon, setFavicon] = useState<FaviconExport | null>(null);
   const [showIcons, setShowIcons] = useState(false);
+  /** The icons the main view shows: only those of the current version. */
+  const icons = showIcons && favicon && favicon.version === history?.current ? favicon : null;
   // The latest history, for the keyboard listener; how many requests are out.
   const latest = useRef<History | null>(null);
   latest.current = history;
@@ -257,21 +259,24 @@ export function App() {
                 rasterizer={rasterizer}
                 onClose={() => setMarked([])}
               />
-            ) : showIcons && favicon?.version === history.current ? (
-              <IconsView favicon={favicon} />
             ) : (
-              <ImageView
-                history={history}
-                key={history.timeline}
-                selected={selected}
-                cutting={cutting}
-                onPick={pick}
-                onCutDrawn={(cut) => {
-                  const [shape] = selected;
-                  setCutting(false);
-                  if (shape !== undefined) runStep('Splitting…', 'split-shape', { shape, cut });
-                }}
-              />
+              <>
+                {icons && <IconsView favicon={icons} />}
+                {/* Hidden, not removed, while the icons are shown: it keeps its SVG to compare and its small-size check. */}
+                <ImageView
+                  history={history}
+                  key={history.timeline}
+                  hidden={icons !== null}
+                  selected={selected}
+                  cutting={cutting}
+                  onPick={pick}
+                  onCutDrawn={(cut) => {
+                    const [shape] = selected;
+                    setCutting(false);
+                    if (shape !== undefined) runStep('Splitting…', 'split-shape', { shape, cut });
+                  }}
+                />
+              </>
             )}
             <div class="side">
               <ShapeTools
@@ -342,6 +347,8 @@ function describe(image: ImageInfo): string {
 
 interface ImageViewProps {
   history: History;
+  /** Hidden, not removed, while the icons are shown. */
+  hidden: boolean;
   /** On a shape map: the shapes selected, whether a cut is being drawn, and what to do with a click or a cut. */
   selected: readonly number[];
   cutting: boolean;
@@ -350,7 +357,7 @@ interface ImageViewProps {
 }
 
 /** The current version's picture, with an SVG drawn over it to compare, and on a shape map, its shapes to pick and cut. */
-function ImageView({ history, selected, cutting, onPick, onCutDrawn }: ImageViewProps) {
+function ImageView({ history, hidden, selected, cutting, onPick, onCutDrawn }: ImageViewProps) {
   const { image, picture, current } = history;
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
@@ -396,7 +403,7 @@ function ImageView({ history, selected, cutting, onPick, onCutDrawn }: ImageView
   }
 
   return (
-    <section class="view">
+    <section class="view" hidden={hidden}>
       <p data-testid="image-info">{describe(image)}</p>
       <div class={image.transparent ? 'stage checkered' : 'stage'}>
         <canvas
