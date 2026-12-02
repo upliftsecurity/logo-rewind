@@ -36,3 +36,17 @@ export function ownGradientToLogoSpace(geometry: Geometry, gradient: Gradient): 
   const t = gradient.transform ?? IDENTITY;
   return withTransform(gradient, multiply(boxToLogo(geometry), t));
 }
+
+/**
+ * A gradient placed in logo coordinates, as seen from inside a turned shape.
+ * SVG places a userSpaceOnUse gradient in the coordinates of the element that
+ * uses it, and a turned ellipse or rectangle's rotate() turns those. Written
+ * on such an element, this gradient draws where the logo-space one does: its
+ * transform first undoes the shape's rotation. A shape that isn't turned gets
+ * the gradient unchanged.
+ */
+export function gradientInShapeSpace(geometry: Geometry, gradient: Gradient): Gradient {
+  const turn = geometryTransform(geometry);
+  if (isIdentity(turn)) return gradient;
+  return withTransform(gradient, multiply(invert(turn), gradient.transform ?? IDENTITY));
+}
