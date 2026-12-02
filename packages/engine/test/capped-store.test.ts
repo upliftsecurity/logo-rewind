@@ -17,7 +17,10 @@ import {
 } from '../src/index.ts';
 import { describeStore } from './timeline-store-suite.ts';
 
-describeStore('CappedStore', () => new CappedStore(new MemoryStore(), { cap: 1e9, open: () => new Set() }));
+/** Claims anything: no timeline is open. */
+const claimAny = async () => () => {};
+
+describeStore('CappedStore', () => new CappedStore(new MemoryStore(), { cap: 1e9, claim: claimAny }));
 
 const record = (id: string, used: number, current = `${id}-v0`): TimelineRecord => ({ id, name: `${id}.png`, created: 1, used, current, forward: {} });
 
@@ -46,10 +49,37 @@ async function three() {
   return { inner, sizes: sizes as Record<'a' | 'b' | 'c', number> };
 }
 
+/**
+ * Claims for a cap as locks would give them: none on a timeline that is open,
+ * and none opens a claimed one. Records what was claimed, and what is still
+ * claimed.
+ */
+class Claims {
+  readonly open: Set<string>;
+  readonly claimed: string[] = [];
+  readonly holding = new Set<string>();
+  constructor(open: string[] = []) {
+    this.open = new Set(open);
+  }
+  claim = async (id: string) => {
+    if (this.open.has(id)) return null;
+    this.claimed.push(id);
+    this.holding.add(id);
+    return () => void this.holding.delete(id);
+  };
+  /** Opens a timeline, unless it is claimed. */
+  tryOpen(id: string): boolean {
+    if (this.holding.has(id)) return false;
+    this.open.add(id);
+    return true;
+  }
+}
+
 function capped(inner: MemoryStore, cap: number, open: string[] = []) {
   const removed: string[][] = [];
-  const store = new CappedStore(inner, { cap, open: async () => new Set(open), onRemoved: (r: TimelineSummary[]) => removed.push(r.map((t) => t.name)) });
-  return { store, removed };
+  const claims = new Claims(open);
+  const store = new CappedStore(inner, { cap, claim: claims.claim, onRemoved: (r: TimelineSummary[]) => removed.push(r.map((t) => t.name)) });
+  return { store, removed, claims };
 }
 
 const ids = async (store: { list(): Promise<TimelineSummary[]> }) => (await store.list()).map((t) => t.id).sort();
@@ -111,15 +141,50 @@ describe('the size cap', () => {
     expect(removed).toEqual([]);
   });
 
-  test('refuses a save when only open timelines could make room, and removes nothing', async () => {
+  test('refuses a save when only open timelines could make room, removes nothing, and gives up its claims', async () => {
     const { inner, sizes } = await three();
     const next = version('d', 0, 1000);
     const bound = saveSizeBound(next.version, next.pixels);
     // Removing c alone wouldn't make room; a and b are open.
-    const { store, removed } = capped(inner, sizes.a + sizes.b + bound - 1, ['a', 'b']);
+    const { store, removed, claims } = capped(inner, sizes.a + sizes.b + bound - 1, ['a', 'b']);
     await expect(store.saveVersion(record('d', 4), next.version, next.pixels)).rejects.toMatchObject({ name: 'HistoryCapError', reason: 'open' });
     expect(await ids(inner)).toEqual(['a', 'b', 'c']);
     expect(removed).toEqual([]);
+    expect(claims.claimed).toEqual(['c']);
+    expect([...claims.holding]).toEqual([]);
+  });
+
+  test('keeps a timeline opened after the cap read the list, and removes the next instead', async () => {
+    const { inner, sizes } = await three();
+    const next = version('d', 0, 1000);
+    const { store, removed, claims } = capped(inner, sizes.a + sizes.b + sizes.c + saveSizeBound(next.version, next.pixels) - 1);
+    // a, used longest ago, is opened once the cap has read which timelines there are.
+    const list = inner.list.bind(inner);
+    inner.list = async () => {
+      const all = await list();
+      claims.tryOpen('a');
+      return all;
+    };
+    await store.saveVersion(record('d', 4), next.version, next.pixels);
+    expect(await ids(inner)).toEqual(['a', 'b', 'd']);
+    expect(removed).toEqual([['c.png']]);
+  });
+
+  test('holds each claim until its timeline is gone, so nothing opens it meanwhile', async () => {
+    const { inner, sizes } = await three();
+    const next = version('d', 0, 1000);
+    const { store, claims } = capped(inner, sizes.b + saveSizeBound(next.version, next.pixels));
+    const opened: Record<string, boolean> = {};
+    const remove = inner.deleteTimeline.bind(inner);
+    inner.deleteTimeline = async (id: string) => {
+      // While a is being removed, another tab tries to open both a and c, the next to go.
+      if (id === 'a') for (const t of ['a', 'c']) opened[t] = claims.tryOpen(t);
+      await remove(id);
+    };
+    await store.saveVersion(record('d', 4), next.version, next.pixels);
+    expect(opened).toEqual({ a: false, c: false });
+    expect(await ids(inner)).toEqual(['b', 'd']);
+    expect([...claims.holding]).toEqual([]);
   });
 });
 
@@ -138,7 +203,7 @@ describe('a timeline under the cap', () => {
     Timeline.start(options(store), { name, document: createDocument(createImage(40, 40, [9, 9, 9, 255]), 'ignored') });
 
   test('stops saving once it would go over by itself, with the cap’s error, and goes on in memory', async () => {
-    const store = new CappedStore(new MemoryStore(), { cap: 20_000, open: () => new Set() });
+    const store = new CappedStore(new MemoryStore(), { cap: 20_000, claim: claimAny });
     const t = await open(store, 'big.png');
     const kept = (await t.apply('grow', { n: 1 })).version;
     await t.saved();
@@ -155,7 +220,7 @@ describe('a timeline under the cap', () => {
   test('touch marks a timeline as just used, so another goes first', async () => {
     const inner = new MemoryStore();
     const removed: string[] = [];
-    const cap = { cap: 1e9, open: () => new Set<string>(), onRemoved: (r: TimelineSummary[]) => removed.push(...r.map((t) => t.name)) };
+    const cap = { cap: 1e9, claim: claimAny, onRemoved: (r: TimelineSummary[]) => removed.push(...r.map((t) => t.name)) };
     const store = new CappedStore(inner, cap);
     const first = await open(store, 'first.png');
     await first.saved();

@@ -137,9 +137,14 @@ no DOM or canvas globals exist while the engine works.
   dismisses the note. A logo open in any tab is never removed: each tab's
   worker holds a shared Web Lock (`logo-rewind:timeline:<id>`) on the logo
   it has open, and on one it has just left until that logo's saves are
-  done. If only removing open logos would make room, nothing is removed and
-  the save is refused. Tabs check the cap separately, so two saving at the
-  same moment can go over it by as much as they add.
+  done, and a tab takes that lock before it loads a logo. The cap claims
+  each logo it removes with an exclusive lock on the same name, granted
+  only if no tab holds or is waiting for one, and holds every claim until
+  its logo is gone, so no tab opens a logo while it is being removed; a
+  logo it can't claim is skipped. If only removing open logos would make
+  room, nothing is removed and the save is refused. Tabs check the cap
+  separately, so two saving at the same moment can go over it by as much
+  as they add.
 - **Your logos.** The page lists every logo whose history is kept, most
   recently used first, to reopen (at the version that was current) or
   delete. Deleting asks first, waits for the logo's saves to land, then

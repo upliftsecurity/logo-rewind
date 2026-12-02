@@ -76,7 +76,7 @@ function storage(): Promise<Storage> {
       if (settings.failStorage) throw new DOMException('Storage was turned off for this test', 'InvalidStateError');
       const store = new CappedStore(await IdbStore.open(), {
         cap: settings.cap,
-        open: openTimelines,
+        claim,
         onRemoved: (removed) => post({ type: 'removed', names: removed.map((t) => t.name) }),
       });
       opened = { store, unavailable: null };
@@ -112,14 +112,20 @@ async function release(id: string): Promise<void> {
   await lock.gone;
 }
 
-/** The timelines open in any tab of this site: every one with a lock held or asked for, and this tab's own. */
-async function openTimelines(): Promise<ReadonlySet<string>> {
-  const ids = new Set(live.keys());
-  if (locks) {
-    const { held: holding = [], pending = [] } = await locks.query();
-    for (const { name } of [...holding, ...pending]) if (name?.startsWith(LOCK)) ids.add(name.slice(LOCK.length));
-  }
-  return ids;
+/**
+ * Claims a timeline for the size cap to remove: an exclusive lock, granted
+ * only if no tab holds or is waiting for one on it, and held until given up,
+ * so no tab opens it while it goes. Null if it is open in any tab.
+ */
+function claim(id: string): Promise<(() => void) | null> {
+  if (live.has(id)) return Promise.resolve(null);
+  if (!locks) return Promise.resolve(() => {});
+  return new Promise((resolve) => {
+    void locks.request(LOCK + id, { mode: 'exclusive', ifAvailable: true }, (granted) => {
+      if (!granted) return resolve(null);
+      return new Promise<void>((giveUp) => resolve(giveUp));
+    });
+  });
 }
 
 /** Makes a timeline the open one. The one open before keeps its lock until its saves are done. */
