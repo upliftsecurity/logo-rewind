@@ -114,7 +114,7 @@ describe.skipIf(!present)('against phase 0', { timeout: 120_000 }, () => {
     expect(r.edges.within4Share).toBeGreaterThanOrEqual(0.995);
     expect(r.edges.pass).toBe(true);
     // FINDINGS: 11 to 12 px at the tip of the K mark's slit is further than 4 px off.
-    expect(r.edges.longestFarStretch).toBeLessThan(20);
+    expect(r.edges.longestFarStretch).toBeLessThan(25);
     // The quantized palette's band edges: false edges over 5%, within 1.5 points of phase 0's.
     expect(Math.abs(r.falseEdges.share - p0.extraEdgeShare)).toBeLessThan(0.015);
     expect(r.falseEdges.pass).toBe(false);

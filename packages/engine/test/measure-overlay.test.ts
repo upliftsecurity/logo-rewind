@@ -40,6 +40,28 @@ describe('overlay match', { timeout: 60_000 }, () => {
     expect(dotRow.elements).toEqual(['dot']);
   });
 
+  it('judges a small original’s edges up to 6x enlargement, and its colour at its own pixel size', async () => {
+    const doc = ringAndDot();
+    const labels = await drawLabels(doc, 1400, 1400);
+    // 240 px: the logo is 180 px across, enlarged 5.7x onto the frame.
+    const small = await measureOverlay({ result: doc, original: await drawOriginal(doc, 240, 240), labels, background: doc.background, rasterizer });
+    expect(small.edges.enlargement).toBeCloseTo(1024 / 180, 6);
+    expect(small.edges.judged).toBe(true);
+    expect(small.edges.within2Share).toBeGreaterThanOrEqual(0.99);
+    expect(small.edges.within4Share).toBe(1);
+    expect(small.edges.pass).toBe(true);
+    // The thin ring's colour, even though every edge of the original is blurred over 5.7 px.
+    for (const s of small.shapes) expect(s.color!.p95).toBeLessThan(2);
+    expect(small.pass).toBe(true);
+    // 160 px: 8.5x. The edges are reported but not judged.
+    const tiny = await measureOverlay({ result: doc, original: await drawOriginal(doc, 160, 160), labels, background: doc.background, rasterizer });
+    expect(tiny.edges.enlargement).toBeGreaterThan(8);
+    expect(tiny.edges.judged).toBe(false);
+    expect(tiny.edges.pass).toBeNull();
+    expect(tiny.edges.within4Share).toBe(1);
+    expect(tiny.pass).toBe(true);
+  });
+
   it('gives a 100 px square moved by 1 px an IoU of 0.980198 and edges 1 px off', async () => {
     // Two squares 1024 px apart end to end, so the frame is at scale 1.
     const doc = logo(1200, 1200, [

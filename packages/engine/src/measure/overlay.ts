@@ -7,6 +7,8 @@ import {
   frameFromLabels,
   labelsOnFrame,
   measurementBackgrounds,
+  likeOriginalOnFrame,
+  originalEnlargement,
   originalHardEdges,
   originalOnFrame,
   type Frame,
@@ -14,7 +16,7 @@ import {
 } from './frame.ts';
 import { hardEdges } from './hard-edges.ts';
 import { dilate, erode, insideDistance, nearestRank } from './raster-ops.ts';
-import { elementRaster, renderOnFrame } from './render.ts';
+import { elementRaster, renderOnFrame, viewSvg } from './render.ts';
 import { filterSites, findSites, longestStretch, nearestDistances, sitePositions, type Sites } from './sites.ts';
 import { centreLinePoints } from './frame.ts';
 
@@ -26,6 +28,13 @@ export const TARGETS = {
   IOU_MIN_AREA_SHARE: 0.02,
   /** ...and at least this thick (the largest circle that fits inside, frame px). */
   IOU_MIN_THICKNESS: 100,
+  /**
+   * Edges are judged only on originals enlarged at most this much onto the
+   * frame (a logo at least about 171 px across). Beyond it, the original's
+   * own pixels can't place an edge to 2 px: at 8.5x, a tenth of a pixel of
+   * anti-aliasing error is already a frame pixel.
+   */
+  EDGE_MAX_ENLARGEMENT: 6,
   EDGE_NEAR: 2,
   EDGE_NEAR_SHARE: 0.99,
   EDGE_FAR: 4,
@@ -48,7 +57,12 @@ export interface EdgeReport {
   max: number;
   /** The longest connected stretch of edge further than 4 px from the result. */
   longestFarStretch: number;
-  pass: boolean;
+  /** Frame pixels per pixel of the original. */
+  enlargement: number;
+  /** False when the original is enlarged more than EDGE_MAX_ENLARGEMENT: the numbers are reported but not judged. */
+  judged: boolean;
+  /** Null when not judged. */
+  pass: boolean | null;
   /**
    * The part of `length` inside shapes (more than 3 px from every shape
    * boundary), such as folds in shading that phase 2 didn't split at, and
@@ -190,6 +204,8 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
   const labels = labelsOnFrame(frame, input.labels);
   const originals = originalOnFrame(frame, original, backgrounds);
   const hard = originalHardEdges(frame, original, backgrounds);
+  const enlargement = originalEnlargement(frame, original);
+  const edgesJudged = enlargement <= TARGETS.EDGE_MAX_ENLARGEMENT;
 
   // The result: drawn, and as an element raster.
   const drawn = await renderOnFrame(result, frame, rasterizer);
@@ -319,7 +335,9 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
     p99: ref.w.length ? weightedQuantile(dist, Float64Array.from(ref.w), 0.99) : 0,
     max,
     longestFarStretch: longestStretch(ref.x, ref.y, ref.w, (k) => dist[k]! > TARGETS.EDGE_FAR, reach),
-    pass: within2Share >= TARGETS.EDGE_NEAR_SHARE && within4Share >= TARGETS.EDGE_FAR_SHARE,
+    judged: edgesJudged,
+    enlargement,
+    pass: edgesJudged ? within2Share >= TARGETS.EDGE_NEAR_SHARE && within4Share >= TARGETS.EDGE_FAR_SHARE : null,
     insideShapes: { length: insideLength, within2Share: insideLength > 0 ? insideNear / insideLength : 1 },
   };
 
@@ -337,8 +355,20 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
   // Per shape.
   let logoArea = 0;
   for (let i = 0; i < n; i++) if (labels[i]) logoArea++;
+  // Colour compares like with like: an original enlarged onto the frame
+  // blurs every edge by its own pixel size, so the result is drawn at the
+  // original's pixel size and enlarged the same way.
+  const colorRenders =
+    enlargement > 1
+      ? likeOriginalOnFrame(
+          frame,
+          original,
+          await rasterizer.rasterize(viewSvg(result, original.bounds), original.image.width, original.image.height),
+          backgrounds,
+        )
+      : renders;
   const origLab = originals.map(imageToLab);
-  const renderLab = renders.map(imageToLab);
+  const renderLab = colorRenders.map(imageToLab);
   const judgedColor = input.colorJudgedLabels ? new Set(input.colorJudgedLabels) : null;
   // Each label's box, joined with the box of the result pixels matched to it,
   // so per-shape work stays inside the shape's own area.
@@ -455,7 +485,7 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
   }
   const unmatchedElements = result.shapes.filter((_, j) => elementLabel[j + 1] === 0 && !backdrop[j + 1]).map((s) => s.id);
   const pass =
-    edges.pass &&
+    edges.pass !== false &&
     falseEdges.pass &&
     shapes.every((s) => s.iouPass !== false && s.colorPass !== false);
   return { frame, silhouetteIoU: su ? si / su : 1, edges, falseEdges, shapes, unmatchedElements, pass };

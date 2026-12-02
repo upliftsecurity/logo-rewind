@@ -1,17 +1,22 @@
 // Drawing a result document on the measurement frame through a Rasterizer.
-import type { LogoDocument, RgbaImage, Shape } from '../model/types.ts';
+import type { Bounds, LogoDocument, RgbaImage, Shape } from '../model/types.ts';
 import type { Rasterizer } from '../raster/rasterizer.ts';
 import { documentToSvg } from '../svg/write.ts';
 import { formatNumber } from '../svg/path-data.ts';
 import type { Frame } from './frame.ts';
 
-/** The document's shapes as SVG whose viewBox is the frame's area of the logo. */
-export function frameSvg(doc: LogoDocument, f: Frame): string {
+/** The document's shapes as SVG whose viewBox is the given area of the logo. */
+export function viewSvg(doc: LogoDocument, area: Bounds): string {
   // Only the shapes are drawn; raster layers and regions are left out so the
   // SVG stays small.
   const svg = documentToSvg({ ...doc, layers: [], regions: [] });
-  const viewBox = [f.originX, f.originY, f.width / f.scale, f.height / f.scale].map(formatNumber).join(' ');
+  const viewBox = [area.x, area.y, area.width, area.height].map(formatNumber).join(' ');
   return svg.replace(/(<svg\b[^>]*?\s)viewBox="[^"]*"/, `$1viewBox="${viewBox}"`);
+}
+
+/** The document's shapes as SVG whose viewBox is the frame's area of the logo. */
+export function frameSvg(doc: LogoDocument, f: Frame): string {
+  return viewSvg(doc, { x: f.originX, y: f.originY, width: f.width / f.scale, height: f.height / f.scale });
 }
 
 /** The document drawn on the frame: straight alpha, transparent where nothing is drawn. */

@@ -31,6 +31,9 @@ export interface HardEdges {
    */
   offsetX: Float32Array;
   offsetY: Float32Array;
+  /** For centre-line pixels, the unit direction across the edge; 0 elsewhere. */
+  acrossX: Float32Array;
+  acrossY: Float32Array;
 }
 
 /** Gradient magnitude of three blurred colour planes (central differences, one-sided at the border). */
@@ -103,6 +106,8 @@ export function hardEdges(lab: Float32Array, w: number, h: number, options: Part
   const thin = new Uint8Array(w * h);
   const offsetX = new Float32Array(w * h);
   const offsetY = new Float32Array(w * h);
+  const acrossX = new Float32Array(w * h);
+  const acrossY = new Float32Array(w * h);
   const at = (xx: number, yy: number) => fine[Math.min(h - 1, Math.max(0, yy)) * w + Math.min(w - 1, Math.max(0, xx))]!;
   const sample = (sx: number, sy: number) => {
     const x0 = Math.floor(sx);
@@ -127,8 +132,10 @@ export function hardEdges(lab: Float32Array, w: number, h: number, options: Part
         const t = curve < 0 ? Math.max(-0.5, Math.min(0.5, (behind - ahead) / (2 * curve))) : 0;
         offsetX[i] = t * ddx;
         offsetY[i] = t * ddy;
+        acrossX[i] = ddx;
+        acrossY[i] = ddy;
       }
     }
   }
-  return { band, thin, offsetX, offsetY };
+  return { band, thin, offsetX, offsetY, acrossX, acrossY };
 }

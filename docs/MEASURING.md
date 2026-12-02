@@ -61,13 +61,15 @@ one.
   frame pixels, where it would look like a fade.
 - A frame position is on a hard edge when a detected pixel is within 1.5
   detector pixels of it.
-- The band's centre line (the ridge of the colour change) is where the edge
-  is, placed to a fraction of a pixel by a parabola through the gradient
-  across it. On an enlarged original, the ridge is found on the enlarged
-  image, at the usual gradient floor and any steepness, and kept where the
-  original's own pixels say the edge is hard: those pixels are too coarse to
-  place a line on the frame. Only chains that span at least 20 frame px
-  across or down count, which keeps compact clumps of compression noise out.
+- The band's centre line is where the edge is. Each point is placed where
+  the colour across the edge is halfway between its two sides: a pixel's
+  colour mixes the two by how much of it each covers, so that is the edge's
+  exact position. Where the two sides barely differ, the peak of a parabola
+  through the gradient is used instead. On an enlarged original this is done
+  at its own resolution, where an edge's gradient has a clear peak. On the
+  enlarged image it can be a flat plateau. Only chains that span at least 20
+  frame px across or down count, which keeps compact clumps of compression
+  noise out.
 
 The umbrella leaves out edges where a shape fades into the background, and
 edges where shading darkens to the background colour right beside a hard
@@ -112,6 +114,14 @@ Tracers often draw such a backdrop rectangle.
   within 2 px and within 4 px (targets 99% and 99.5%), the distance 99% is
   within, the largest, and the longest connected stretch beyond 4 px. That
   stretch tells a lost edge from a stray junction.
+
+  Edges are judged only when the original is enlarged at most 6 times onto
+  the frame, so its logo is at least about 171 px across. Beyond that, its
+  own pixels can't place an edge to within 2 px. Drawing software's
+  anti-aliasing is off by about a tenth of a pixel, which at 8.5 times is
+  already a frame pixel. The report still gives the numbers, with `judged`
+  false and `pass` null, and the enlargement. An exact redraw of a thin ring
+  passes both lines at 5.7 times and reads 99.6% within 2 px at 6.8 times.
 - **False edges.** These are result edge sites a person can see (hard in the
   drawing) that lie more than 4 px from every hard edge of the original: its
   hard shape boundaries and every centre line, so a result may draw a fold
@@ -127,6 +137,12 @@ each shrunk by 2 px (pixels more than 2 px from the outside, as phase 0
 measured). An outline error then counts once, in the edge rule, and not again
 as colour. Reported per shape: the mean and the 95th percentile (nearest
 rank), targets 5 and 10.
+
+An enlarged original blurs every edge over several frame pixels, wider than
+the 2 px left out. So for colour the result is drawn at the original's own
+pixel size and enlarged onto the frame the same way, and the two are
+compared like with like. An exact redraw of a thin ring drawn at 240 px then
+reads a 95th percentile under 2.
 
 The colour target judges shapes painted in a solid colour or a simple fade:
 the umbrella's rule is that the best 2–3 stop linear, radial or elliptical
@@ -177,20 +193,20 @@ is present. Measured on the three tracers and three logos:
 - **Edges.** The shares within 2 px and within 4 px are within 0.4 of a
   percentage point of phase 0's, with the same verdicts: Kansei passes both
   lines for all three tracers, and the lotus (its flame's lost top) and the
-  knot (its folds) fail. On Kansei, the longest stretch beyond 4 px is 11 px,
-  at the tip of the K mark's slit, where FINDINGS found 11 to 12.
-- **False edges.** On Kansei the shares are within 1.3 points of phase 0's.
-  On the lotus and the knot they are 0.7 to 6.8 points lower (for example
+  knot (its folds) fail. On Kansei, the longest stretch beyond 4 px is 16 to
+  18 px, at the tip of the K mark's slit, where FINDINGS found 11 to 12.
+- **False edges.** On Kansei the shares are within 1.2 points of phase 0's.
+  On the lotus and the knot they are 0.4 to 6.8 points lower (for example
   41.7% against 48.2% for VTracer on the knot). Two things lower them: the
   original's edge length they are divided by is about 4% longer, and result
   edges are taken from the shapes' outlines rather than detected in the
   drawing. Every verdict is the same: all over 5%.
-- **Phase 0's separated shapes** ("sketch") are within 0.4 of a point on the
-  lotus and the knot. On Kansei they read 0.9 to 1.4 points lower within
-  2 px (98.3% against 99.2% for the simplified one), which turns that one's
-  2 px verdict from a pass into a fail. The misses are in the lettering and
-  at the slit's tip. Phase 0 measured distances between whole pixels; these
-  tools measure them between exact positions.
+- **Phase 0's separated shapes** ("sketch") are within 0.4 of a point
+  everywhere. On Kansei the simplified one reads 98.9% within 2 px against
+  phase 0's 99.2%, so that one 2 px verdict turns from a pass into a fail.
+  Its misses are in the lettering and at the slit's tip. Phase 0 measured
+  distances between whole pixels; these tools measure them between exact
+  positions.
 
 The test also checks that the two hard-edge settings agree along each logo's
 shape boundaries.

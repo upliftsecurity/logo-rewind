@@ -173,6 +173,63 @@ export function centreLinePoints(thin: Uint8Array, w: number, h: number, scale =
   return { points, lengths };
 }
 
+/** Bilinear sample of an opaque image at a continuous position (pixel centres at i + 0.5). */
+function sampleRgb(img: RgbaImage, x: number, y: number): [number, number, number] {
+  const { width: w, height: h, data } = img;
+  const fx = Math.min(w - 1, Math.max(0, x - 0.5));
+  const fy = Math.min(h - 1, Math.max(0, y - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(w - 1, x0 + 1);
+  const y1 = Math.min(h - 1, y0 + 1);
+  const ax = fx - x0;
+  const ay = fy - y0;
+  const out: [number, number, number] = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    const top = data[(y0 * w + x0) * 4 + c]! * (1 - ax) + data[(y0 * w + x1) * 4 + c]! * ax;
+    const bottom = data[(y1 * w + x0) * 4 + c]! * (1 - ax) + data[(y1 * w + x1) * 4 + c]! * ax;
+    out[c] = top * (1 - ay) + bottom * ay;
+  }
+  return out;
+}
+
+/** How far to each side of an edge (detector px) its two colours are read. */
+const SIDE = 1.5;
+
+/**
+ * Where, along the line across an edge through (cx, cy), the colour is
+ * halfway between the colours on its two sides: an anti-aliased edge's
+ * exact position, since a pixel's colour mixes the two by how much of it
+ * each covers. Returns the signed distance from (cx, cy), or null when the
+ * two sides don't differ or the halfway point isn't within 1 px.
+ */
+function halfwayCrossing(img: RgbaImage, cx: number, cy: number, ax: number, ay: number): number | null {
+  const a = sampleRgb(img, cx - SIDE * ax, cy - SIDE * ay);
+  const b = sampleRgb(img, cx + SIDE * ax, cy + SIDE * ay);
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const dd = d[0]! * d[0]! + d[1]! * d[1]! + d[2]! * d[2]!;
+  if (dd < 25) return null;
+  const share = (t: number) => {
+    const c = sampleRgb(img, cx + t * ax, cy + t * ay);
+    return ((c[0] - a[0]) * d[0]! + (c[1] - a[1]) * d[1]! + (c[2] - a[2]) * d[2]!) / dd - 0.5;
+  };
+  // Search outward from the centre for the nearest crossing, in steps of 1/8 px.
+  const step = 0.125;
+  let prev = share(0);
+  if (prev === 0) return 0;
+  for (let k = 1; k * step <= 1; k++) {
+    for (const sign of [1, -1]) {
+      const t0 = sign * (k - 1) * step;
+      const t1 = sign * k * step;
+      const v0 = k === 1 ? prev : share(t0);
+      const v1 = share(t1);
+      if (v0 === 0) return t0;
+      if ((v0 < 0) !== (v1 < 0)) return t0 + ((t1 - t0) * v0) / (v0 - v1);
+    }
+  }
+  return null;
+}
+
 /** How far from a hard-edge pixel (detector px) a position still counts as on the edge. */
 const HARD_NEAR = 1.5;
 
@@ -220,13 +277,17 @@ export function originalHardEdges(f: Frame, original: ImageLayer, backgrounds: C
   const offsetX = new Float32Array(gw * gh);
   const offsetY = new Float32Array(gw * gh);
   for (const bg of backgrounds) {
-    const e = hardEdges(imageToLab(compositeOver(grid, bg)), gw, gh);
+    const seen = compositeOver(grid, bg);
+    const e = hardEdges(imageToLab(seen), gw, gh);
     for (let i = 0; i < gw * gh; i++) {
       band[i] = band[i]! | e.band[i]!;
       if (e.thin[i] && !thin[i]) {
         thin[i] = 1;
-        offsetX[i] = e.offsetX[i]!;
-        offsetY[i] = e.offsetY[i]!;
+        const cx = (i % gw) + 0.5;
+        const cy = Math.floor(i / gw) + 0.5;
+        const t = halfwayCrossing(seen, cx, cy, e.acrossX[i]!, e.acrossY[i]!);
+        offsetX[i] = t === null ? e.offsetX[i]! : t * e.acrossX[i]!;
+        offsetY[i] = t === null ? e.offsetY[i]! : t * e.acrossY[i]!;
       }
     }
   }
@@ -238,50 +299,42 @@ export function originalHardEdges(f: Frame, original: ImageLayer, backgrounds: C
     if (ix < 0 || iy < 0 || ix >= gw || iy >= gh) return false;
     return near[iy * gw + ix] === 1;
   };
-  // Centre lines, placed to a fraction of a pixel. On an enlarged original,
-  // hardness is decided at its own resolution above, but its pixels are too
-  // coarse to place a line, so the lines come from the enlarged image: its
-  // ridges (at the usual gradient floor, any sharpness) where the edge is hard.
-  let lines: { points: Point[]; lengths: number[] };
-  if (native) {
-    const { width: fw, height: fh } = f;
-    const onFrame = resampleImage(img, x, y, fw, fh);
-    const ridge = new Uint8Array(fw * fh);
-    const ox = new Float32Array(fw * fh);
-    const oy = new Float32Array(fw * fh);
-    for (const bg of backgrounds) {
-      const e = hardEdges(imageToLab(compositeOver(onFrame, bg)), fw, fh, { MIN_SHARPNESS: 0 });
-      for (let i = 0; i < fw * fh; i++) {
-        if (!e.thin[i] || ridge[i] || !isHardAt((i % fw) + 0.5, Math.floor(i / fw) + 0.5)) continue;
-        ridge[i] = 1;
-        ox[i] = e.offsetX[i]!;
-        oy[i] = e.offsetY[i]!;
-      }
-    }
-    const found = centreLinePoints(ridge, fw, fh);
-    lines = {
-      points: found.points.map((p) => {
-        const i = Math.floor(p.y) * fw + Math.floor(p.x);
-        return { x: p.x + ox[i]!, y: p.y + oy[i]! };
-      }),
-      lengths: found.lengths,
-    };
-  } else {
-    const found = centreLinePoints(thin, gw, gh);
-    lines = {
-      points: found.points.map((p) => {
-        const i = Math.floor(p.y) * gw + Math.floor(p.x);
-        return fromGrid(p.x + offsetX[i]!, p.y + offsetY[i]!);
-      }),
-      lengths: found.lengths,
-    };
-  }
+  // Centre lines, each placed where the colour across the edge is halfway
+  // between its two sides (or, failing that, at the peak of a parabola
+  // through the gradient). On an enlarged original they are found at its own
+  // resolution, where an edge's gradient has a clear peak; on the enlarged
+  // image it can be a flat plateau with no middle to find.
+  const found = centreLinePoints(thin, gw, gh, framePxPerGridPx);
+  const lines = {
+    points: found.points.map((p) => {
+      const i = Math.floor(p.y) * gw + Math.floor(p.x);
+      return fromGrid(p.x + offsetX[i]!, p.y + offsetY[i]!);
+    }),
+    lengths: found.lengths.map((l) => l * framePxPerGridPx),
+  };
   return {
     near,
     centreLines: lines.points,
     centreLineLengths: lines.lengths,
     isHardAt,
   };
+}
+
+/** How many frame pixels one of the original's pixels spans (the larger of its two axes). */
+export function originalEnlargement(f: Frame, original: ImageLayer): number {
+  const { x, y } = axisMaps(f, original.bounds, original.image.width, original.image.height);
+  return Math.max(x.scale, y.scale);
+}
+
+/**
+ * An image drawn over the original's area at the original's own pixel size,
+ * put on the frame the way the original is, composited over each background:
+ * so a result enlarged from few pixels is compared like with like.
+ */
+export function likeOriginalOnFrame(f: Frame, original: ImageLayer, drawn: RgbaImage, backgrounds: Color[]): RgbaImage[] {
+  const { x, y } = axisMaps(f, original.bounds, drawn.width, drawn.height);
+  const onFrame = resampleImage(drawn, x, y, f.width, f.height);
+  return backgrounds.map((bg) => compositeOver(onFrame, bg));
 }
 
 /** The original on the frame grid, composited over each measurement background. */
