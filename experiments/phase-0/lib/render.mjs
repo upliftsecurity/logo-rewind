@@ -15,19 +15,6 @@ export function renderSvg(svg, width, { background, crisp = false } = {}) {
 }
 
 /**
- * Wrap an SVG so that it renders as a square of side `size` px, showing the
- * square around the logo box (the logo's longer side fills the square).
- */
-export function squareView(svg, logoBox) {
-  const side = Math.max(logoBox.w, logoBox.h);
-  const x = logoBox.x + logoBox.w / 2 - side / 2, y = logoBox.y + logoBox.h / 2 - side / 2;
-  return svg.replace(/<svg\b[^>]*>/, (root) => root
-    .replace(/\swidth="[^"]*"/, ` width="${side}"`)
-    .replace(/\sheight="[^"]*"/, ` height="${side}"`)
-    .replace(/\sviewBox="[^"]*"/, ` viewBox="${x} ${y} ${side} ${side}"`));
-}
-
-/**
  * Lift a raster logo off its background for the light/dark comparisons.
  * Opacity ramps with the colour distance from the background (CIE76): clear
  * below `lo`, solid above `hi`, so background noise drops out and glows fade

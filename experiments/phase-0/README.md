@@ -111,16 +111,21 @@ original's background and compared with the prepared original:
 - *Colour*: CIEDE2000 inside each shape, leaving out a 2 px band along its
   edge: mean and 95th percentile.
 - *Small sizes*: the logo without its background, in a square around the logo
-  box, at 16, 32, 64 and 512 px. Vector results drop their background shapes
-  (a mask hides background-coloured shapes, including holes a stacked tracer
-  paints on top); the Claude redraw drops its `#background` rect; the original
-  fades out with its colour distance from the background (clear below CIE76
-  4, solid above 24).
+  box, at 16, 32, 64 and 512 px. Every row is made the same way: the logo
+  without its background at full size, then scaled down. The original fades
+  out with its colour distance from the background (clear below CIE76 4,
+  solid above 24). Vector results are drawn at four times full size first.
+  Traced SVGs drop their background shapes through a mask that hides
+  background-coloured shapes, including holes a stacked tracer paints on
+  top, and are drawn without anti-aliasing so the hidden shapes add no
+  colour to the logo's edges; scaling down smooths the edges. The Claude
+  redraw drops its `#background` rect.
 
 **Defects.** `scripts/defects.mjs` traces each shape's outline and finds
-straight runs (within 2 px of a line for at least 80 px) and circular arcs
-(within 1.5 px of a circle), then reports, per run, how the original bows and
-wobbles and how many anchor points each method spends on it; near-circles;
-lettering stem widths; the knot's band widths; mirror and quarter-turn
+straight runs (within 2 px of a line for at least 80 px, and bowing less than
+a circle of radius 1,500 px would, so a stretch of a large arc doesn't count)
+and circular arcs (within 1.5 px of a circle of radius under 1,500 px), then
+reports, per run, how the original bows and wobbles and how many anchor
+points each method spends on it; near-circles; lettering stem widths; the knot's band widths; mirror and quarter-turn
 symmetry; background noise; specks and seams in each trace; and the gaps and
 stroke widths that drop under a pixel at 16 and 32 px.

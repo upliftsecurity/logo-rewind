@@ -60,3 +60,16 @@ test('geometry fits find a circle and straight runs', () => {
   const runs = straightRuns(traceOutline(mask, W, H, firstPixel(mask)), { tol: 1, minLen: 40 });
   assert.equal(runs.length, 4);
 });
+
+test('a large arc is not a straight run', () => {
+  // A pixel outline of a circle of radius 409: any 80 px stretch of it stays
+  // within 2 px of a line, but it is an arc all the way round.
+  const pts = [];
+  for (let k = 0; k < 4000; k++) {
+    const q = [Math.round(500 + 409 * Math.cos((k * 2 * Math.PI) / 4000)), Math.round(500 + 409 * Math.sin((k * 2 * Math.PI) / 4000))];
+    const last = pts[pts.length - 1];
+    if (!last || last[0] !== q[0] || last[1] !== q[1]) pts.push(q);
+  }
+  assert.ok(straightRuns(pts, { tol: 2, minLen: 80, minRadius: 0 }).length > 20, 'a line test alone finds runs on it');
+  assert.equal(straightRuns(pts, { tol: 2, minLen: 80 }).length, 0);
+});

@@ -3,12 +3,14 @@
 // Writes results/metrics.json and, for the comparison page, report/assets/<id>/:
 //   <method>.deviation.png        edge-distance picture (see lib/metrics.mjs)
 //   <method>.s16.png .s32 .s64    the logo without its background, square, transparent
-//   <method>.cutout.svg           the same as an SVG, shown at 512 px (vector methods)
-//   <method>.s512.png             512 px for raster rows (original, quantized)
+//   <method>.s512.png             the same at 512 px
+// Every row's small sizes are made the same way as the original's: the logo
+// without its background at full size (vector rows at four times full size),
+// then scaled down.
 import fs from 'node:fs';
 import { INPUTS, RENDER, p } from '../config.mjs';
 import { readPng, writePng, flatten, parseHex, createImage } from '../lib/image.mjs';
-import { renderSvg, squareView, matteFromBackground, rasterSquare } from '../lib/render.mjs';
+import { renderSvg, matteFromBackground, rasterSquare } from '../lib/render.mjs';
 import { svgPointStats, cutoutTraced, cutoutById, idRenderSvg, isBackgroundColour, parsePaint } from '../lib/svg.mjs';
 import { components } from '../lib/raster.mjs';
 import { referenceFor, measure, TARGETS } from '../lib/metrics.mjs';
@@ -39,8 +41,25 @@ function loadSep(id) {
 }
 
 function writeSmall(dir, method, cutRgba) {
-  for (const size of RENDER.SIZES.filter((s) => s < 512)) writePng(`${dir}/${method}.s${size}.png`, cutRgba(size));
+  for (const size of RENDER.SIZES) writePng(`${dir}/${method}.s${size}.png`, cutRgba(size));
 }
+
+/** Vector rows are drawn at this multiple of full size before scaling down, so the 512 px version keeps smooth edges. */
+const SUPERSAMPLE = 4;
+
+/**
+ * The logo without its background at SUPERSAMPLE times full size, for
+ * scaling down. A traced SVG is drawn through a mask that hides its
+ * background-coloured shapes; it is drawn without anti-aliasing so that
+ * those shapes add no colour to the logo's edges (scaling down smooths the
+ * edges). A drawing that marks its background drops it and is drawn as is.
+ */
+export function vectorCutout(svg, kind, w, h, bgHex) {
+  const cut = kind === 'drawn' ? cutoutById(svg) : cutoutTraced(svg, w, h, bgHex);
+  return renderSvg(cut, w * SUPERSAMPLE, { crisp: kind !== 'drawn' });
+}
+
+const scaledBox = (b, k) => ({ x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k });
 
 export function measureInput(input, { only } = {}) {
   const id = input.id;
@@ -66,7 +85,6 @@ export function measureInput(input, { only } = {}) {
       const qBg = parseHex(JSON.parse(fs.readFileSync(p('fixtures/quantized', `${id}.json`), 'utf8')).palette[0].hex);
       const cut = m.id === 'original' ? matteFromBackground(img, bg) : hardCutout(img, qBg);
       writeSmall(dir, m.id, (size) => rasterSquare(cut, prep.logoBox, size));
-      writePng(`${dir}/${m.id}.s512.png`, rasterSquare(cut, prep.logoBox, 512));
     } else {
       const svg = fs.readFileSync(file, 'utf8');
       row.bytes = Buffer.byteLength(svg);
@@ -83,10 +101,8 @@ export function measureInput(input, { only } = {}) {
         if (el && !(el.id === 'background' || isBackgroundColour(parsePaint(el.paint), prep.background))) elementMap[i] = k;
       }
       row.opaqueElements = ids.elements.length;
-      const cut = m.kind === 'drawn' ? cutoutById(svg) : cutoutTraced(svg, w, h, prep.background);
-      const sq = squareView(cut, prep.logoBox);
-      fs.writeFileSync(`${dir}/${m.id}.cutout.svg`, sq);
-      writeSmall(dir, m.id, (size) => renderSvg(sq, size));
+      const cut = vectorCutout(svg, m.kind, w, h, prep.background);
+      writeSmall(dir, m.id, (size) => rasterSquare(cut, scaledBox(prep.logoBox, SUPERSAMPLE), size));
     }
     if (m.id !== 'original') {
       const res = measure(ref, render, elementMap);

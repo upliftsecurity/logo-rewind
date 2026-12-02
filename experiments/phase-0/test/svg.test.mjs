@@ -38,3 +38,31 @@ test('ID render gives opaque shapes unique colours and hides see-through ones', 
   assert.match(out, /<circle r="3" fill="none" stroke="none"\/>/);
   assert.match(out, /<clipPath id="c"><rect width="1" height="1"\/><\/clipPath>/);
 });
+
+test('a traced logo shrunk without its background keeps its own edge colour', async () => {
+  const { vectorCutout } = await import('../scripts/measure.mjs');
+  const { rasterSquare } = await import('../lib/render.mjs');
+  // A dark ring on a near-white background, stacked the way tracers draw it:
+  // background, dark disc, then a background-coloured hole on top.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">' +
+    '<path d="M0 0H200V200H0Z" fill="#fafafa"/><circle cx="100" cy="100" r="80" fill="#202040"/>' +
+    '<circle cx="100" cy="100" r="40" fill="#fafafa"/></svg>';
+  const full = vectorCutout(svg, 'traced', 200, 200, '#fafafa');
+  const k = full.width / 200;
+  for (const size of [16, 32, 64]) {
+    const img = rasterSquare(full, { x: 20 * k, y: 20 * k, w: 160 * k, h: 160 * k }, size);
+    let edge = 0, hole = 0;
+    for (let i = 0; i < img.data.length; i += 4) {
+      const a = img.data[i + 3];
+      if (a > 8 && a < 247) edge++;
+      // Every visible pixel is the ring's colour, with nothing of the background
+      // mixed in (allowing for 8-bit rounding, which grows as opacity falls).
+      const tol = 2 + 255 / Math.max(a, 1);
+      if (a > 8) assert.ok(Math.abs(img.data[i] - 0x20) <= tol && Math.abs(img.data[i + 2] - 0x40) <= tol, `${size} px: ${[...img.data.slice(i, i + 4)]}`);
+      const px = (i / 4) % size, py = Math.floor(i / 4 / size);
+      if (Math.hypot(px + 0.5 - size / 2, py + 0.5 - size / 2) < size * 0.15) hole = Math.max(hole, a);
+    }
+    assert.ok(edge > 0, 'edges are smoothed');
+    assert.equal(hole, 0, 'the hole is see-through');
+  }
+});

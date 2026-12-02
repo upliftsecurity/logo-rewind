@@ -66,7 +66,7 @@ function smallSizes(id, data) {
     return `<tr><td>${esc(m.label)}</td>${sizes.map((s) => img(s, 'light') + img(s, 'dark')).join('')}${sizes.map((s) => img(s, 'light', zoom[s]) + img(s, 'dark', zoom[s])).join('')}</tr>`;
   });
   const big = METHODS.filter((m) => data.methods[m.id]).map((m) => {
-    const src = m.kind === 'raster' ? `assets/${id}/${m.id}.s512.png` : `assets/${id}/${m.id}.cutout.svg`;
+    const src = `assets/${id}/${m.id}.s512.png`;
     return `<figure class="big"><figcaption>${esc(m.label)}</figcaption><div class="pair"><div class="light"><img loading="lazy" width="512" height="512" src="${src}" alt=""></div><div class="dark"><img loading="lazy" width="512" height="512" src="${src}" alt=""></div></div></figure>`;
   });
   return `<div class="scroll"><table class="small"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>

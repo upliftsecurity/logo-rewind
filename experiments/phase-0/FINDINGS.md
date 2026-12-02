@@ -95,11 +95,13 @@ These are what a rebuild has to correct, and how big they are.
   to 0.6 px over 208 to 384 px, Kansei's stems by 0.3 px over 380 px.
 - **Circles and arcs are close, and consistent.** Kansei's i-dot is round to
   0.63 px RMS (radius 27.9, axis ratio 1.01). The knot's four outer arcs have
-  radii 407.6 to 411.3, within 0.5% of each other, and the star's four
+  radii 407.6 to 411.3, within 0.9% of each other, and the star's four
   concave sides 108.1 to 110.6. Curved outline stretches fit a circle within
   1.5 px on all three logos.
 - **Near-symmetry, not exact.** The lotus mirrors about x = 537 with logo IoU
-  0.994; its wings mirror each other within 1.4 px. The knot's outline
+  0.994. Its wings mirror each other within 1.4 px, but its upright petals
+  only within 17.0 px, and the flame and the centre are 7.2 and 3.6 px off
+  their own mirror images. The knot's outline
   mirrors left to right and top to bottom: its four outer arcs' centres sit
   within about 2 px of mirror images. But it is not square. The centres form
   a 215 × 154 px rectangle, so a quarter turn overlaps only 0.74. Its shading
@@ -136,7 +138,7 @@ but 2 px or less on these inputs. The large problems come from the paint
 - **Bands erase real edges.** Where two shapes fall into the same band, their
   edge disappears. The lotus flame's lower edge (a 155 to 159 px stretch) and
   the knot's folds (98 px) are missing from every trace. Otherwise traced
-  edges are accurate: 95.5 to 99.7% of the original's hard edges are within
+  edges are accurate: 95.5 to 99.6% of the original's hard edges are within
   2 px of a traced edge.
 - **Points pile up on straight lines and circles.** A straight edge needs no
   anchor points between its ends. Along the longest straight edges, VTracer
@@ -169,14 +171,15 @@ but 2 px or less on these inputs. The large problems come from the paint
 - **Outlines are off by 2 to 4 px.** Edges within 2 px: lotus 86.9%, knot
   74.1%, Kansei 78.5%. Within 4 px: 99.4%, 90.0% and 90.8%. The drift is on
   curves: the letters' bowls, the leaf's upper edge, the knot's holes. On the
-  thin-stroke input that costs IoU: 0.884 to 0.977 per letter, none at 0.98.
+  thin-stroke input that costs IoU: 0.884 to 0.970 per letter, and no shape
+  reaches 0.98 (the closest, the K mark's main piece, is at 0.977).
   The knot's star, a plain white shape, scores 0.897.
 - **The comparison rounds matter.** From draft to final, the lotus's edges
   within 2 px rose from 58.2% to 86.9% and its extra edges fell from 23.0% to
   0.7%; the knot's rose from 55.0% to 74.1%. A redraw from looking alone is
   not usable; it needs to see its own render.
-- **Butted pieces show seams.** The knot is drawn as 26 visible pieces
-  (lobes, bands, crossing halves, star, overlays). Where they meet, faint
+- **Butted pieces show seams.** The knot is drawn as 21 visible pieces
+  (4 lobes, 4 bands, 6 crossings, the star and 6 overlays). Where they meet, faint
   hairlines appear: 16.7% extra edge length.
 - **Geometry is clean.** 0 to 4 anchor points on each straight edge, the
   i-dot as one `<circle>`, mirrored parts mirrored exactly, every shape named
@@ -184,8 +187,8 @@ but 2 px or less on these inputs. The large problems come from the paint
 - **Paint is the best measured on fades.** The lotus uses 11 gradients (8
   radial, 5 of them stretched into ellipses with a transform; 6 fade to
   transparent as overlays). Five of its six shapes reach mean ΔE 3.1 to 3.7;
-  the centre, 6.2. The knot uses 16 mostly linear gradients, with 5
-  overlays darkening or lightening the band ends, clipped to their lobes.
+  the centre, 6.2. The knot uses 16 mostly linear gradients, with 6
+  overlays (5 darkening, 1 lightening), clipped to their lobes.
 
 ### At small sizes
 
@@ -253,9 +256,12 @@ geometry fitting**, not on a Claude redraw.
   drawing 0 to 4.
 - *What phase 4 should fit.* Lines (bows up to 1.7 px over 536 px still
   count as straight), circular arcs (radius found by least squares; the
-  knot's arcs agree within 0.5%), full circles, and smooth curves for the
-  rest. Symmetry is phase 5's: the lotus is mirror-symmetric to 1.4 px; the
-  knot is not square.
+  knot's arcs agree within 0.9%), full circles, and smooth curves for the
+  rest. Symmetry is phase 5's, and one tolerance doesn't fit the lotus: its
+  wings mirror within 1.4 px, its upright petals within 17.0 px, and its
+  flame and centre are 7.2 and 3.6 px off their own mirror images. Mirror
+  each pair by its own measured difference, or ask the owner whether the
+  lotus is meant to be exactly symmetric. The knot is not square.
 
 ### Phase 2: splitting shapes from paint
 
@@ -339,9 +345,11 @@ These are proposals; the owner signs off on any change.
   tip of the K mark's slit is further off (the quantizer closes the slit's
   last few pixels). A lost edge is a real failure (the lotus flame's 155 px);
   a pixel-wide junction is not.
-  *Proposal:* at least 99% of edge length within 2 px **and 99.8% within
-  4 px**. The tracers pass on Kansei (99.8%) and fail on the lotus (97.6 to
-  97.7%), which is the right split.
+  *Proposal:* at least 99% of edge length within 2 px **and 99.5% within
+  4 px**. On Kansei's 9,917 px of hard edge, that leaves about 50 px for
+  junctions like the slit's tip. The tracers pass on Kansei (99.76 to
+  99.78%) and fail on the lotus (97.60 to 97.73%) and the knot (96.42 to
+  96.96%), where whole edges are lost, which is the right split.
 
 ### Colour targets on the Claude redraw's gradients
 
@@ -385,9 +393,14 @@ the same image already use 76 to 88% fewer (115, 149 and 141 points, against
 677, 1,275 and 587), keeping 94.8 to 99.2% of edges within 2 px, without any
 geometry recognised. The hand redraw uses 87 to 90% fewer.
 *Proposal:* keep the point target, and add what it was meant to show: every
-straight run of 80 px or more is one segment, with no anchor points between
-its ends, and every circle is one circle or four arcs. The phase 0 defect
-analysis measures both (`scripts/defects.mjs`).
+straight run is one segment, with no anchor points between its ends, and
+every circle is one circle or four arcs. A straight run is a stretch of
+outline at least 80 px long that stays within 2 px of a line and bows less
+than a circle of radius 1,500 px would over that length. The last condition
+keeps stretches of large arcs out: 80 to 140 px pieces of the knot's outer
+arcs (radius about 409) and the lotus's curves also stay within 2 px of a
+line, and phase 4 fits them as arcs. The phase 0 defect analysis measures
+both (`scripts/defects.mjs`).
 
 ## Differences from the first run
 
@@ -401,12 +414,12 @@ small sizes). Where the two differ, and why:
 
 | | First run | This run | Why they differ |
 |---|---|---|---|
-| Quantized palette | 8 colours for every input | 6, 6 and 4, picked by an error curve, with anti-aliased blends and slivers removed | This run's cleaner start gives far fewer traced points and paths: VTracer 1,434 / 2,194 / 753 points here against 2,764 / 3,601 / 4,305; ImageTracerJS 26 to 27 paths here against 585 to 806. ImageTracerJS was also given the quantized palette here, so it didn't quantize again. The tracer counts in the two runs measure different inputs, not different tracers |
+| Quantized palette | 8 colours for every input | 6, 6 and 4, picked by an error curve, with anti-aliased blends and slivers removed | This run's cleaner start gives far fewer traced points and paths: VTracer 1,434 / 2,194 / 753 points here against 2,764 / 3,601 / 4,305; ImageTracerJS 26 to 50 paths here against 585 to 806. ImageTracerJS was also given the quantized palette here, so it didn't quantize again. The tracer counts in the two runs measure different inputs, not different tracers |
 | What outlines are scored against | The quantized image's outline (the first run noted this favours the tracers) | The original's own hard edges and its separated shapes, through the same detector as each result | This run's reference doesn't favour the tracers. The tracers still place outlines better than the hand redraw (95.5 to 99.6% of edges within 2 px, against 74 to 87%), so the first run's conclusion holds on a fairer reference |
-| Claude redraw of Kansei | Claude Sonnet 5, inside the working session, with edge readouts and corner-finding on the quantized mask; outline IoU 0.894, colour mean 6.1, p95 42.9 | Claude Opus 5.5 at xhigh in its own session, coordinates read by eye; per-letter IoU 0.884 to 0.977, colour within target on all 11 shapes inside both outlines | The first run couldn't tell whether lettering or the model was to blame. With a stronger model and fewer aids, Kansei came out much closer, but its lettering is still the redraw's weakest geometry (no letter at IoU 0.98, 78.5% of edges within 2 px). Both explanations were partly right |
+| Claude redraw of Kansei | Claude Sonnet 5, inside the working session, with edge readouts and corner-finding on the quantized mask; outline IoU 0.894, colour mean 6.1, p95 42.9 | Claude Opus 5.5 at xhigh in its own session, coordinates read by eye; per-letter IoU 0.884 to 0.970, colour within target on all 11 shapes inside both outlines | The first run couldn't tell whether lettering or the model was to blame. The two runs score Kansei differently (one outline IoU there; per-shape IoU and the original's own edges here), so their numbers don't compare. In this run, the lettering is not where the redraw is weakest: Kansei's 78.5% of edges within 2 px is between the knot's 74.1% and the lotus's 86.9%, and outlines drift by 2 to 4 px on curves on all three logos. No letter reaches IoU 0.98 because that target is too strict for 40 px strokes (see *The targets, tested*) |
 | The knot's star in the redraw | 6 to 8 px too small, IoU 0.80 | IoU 0.897 | A small concave shape is a weak spot for hand drawing in both runs |
 | Points target | "No change: the redraw shows 97 to 98% fewer is possible", counted against VTracer on the quantized image | VTracer 1.0's own `cutout` + `simplify` already uses 76 to 88% fewer than the umbrella's baseline (VTracer at defaults on the shape-label image) | The first run counted against a different baseline, a trace of the quantized image, with several times more points. Against the umbrella's own baseline, the target doesn't show that geometry was recognised (see *The point target*) |
-| Edge rule | Proposed and approved on 2026-12-01: 99% within 2 px, none beyond 4 px, because the old rule failed on one stray pixel | The approved rule still fails on one ambiguous junction (11 to 12 px at the K mark's slit tip); proposes 99.8% within 4 px instead | Kansei wasn't scored against its own edges in the first run, so the junction never showed |
+| Edge rule | Proposed and approved on 2026-12-01: 99% within 2 px, none beyond 4 px, because the old rule failed on one stray pixel | The approved rule still fails on one ambiguous junction (11 to 12 px at the K mark's slit tip); proposes 99.5% within 4 px instead | Kansei wasn't scored against its own edges in the first run, so the junction never showed |
 | Thin shapes | "Use the edge rule alone for smaller or thinner shapes", with thinness undefined | Proposes judging IoU only on shapes at least 100 px thick | The same direction, made measurable |
 | Colour target | "No change"; noted that outline drift shows up as colour error | Proposes scoring inside both outlines, defining a simple fade, and a target against banding | The first run named the outline-drift problem and left it. The knot's banded trace passing the colour target is new in this run |
 | Symmetry | The knot mirrors left to right and top to bottom within a few pixels | The same for its outline; it is not square (quarter turn 0.74) | The quarter-turn check is new |

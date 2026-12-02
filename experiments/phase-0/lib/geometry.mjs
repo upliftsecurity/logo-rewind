@@ -86,9 +86,15 @@ export function rms(v) {
 
 /**
  * Split a closed outline into maximal straight runs: stretches whose points
- * stay within `tol` px of their best-fit line, at least `minLen` px long.
+ * stay within `tol` px of their best-fit line, at least `minLen` px long,
+ * and flatter than a circle of radius `minRadius`. The last test tells a
+ * straight edge from a stretch of a large arc, which also stays within `tol`
+ * of a line for a while: a run's bow (its fitted curve's largest departure
+ * from the chord) must be under length² / (8 × minRadius), the sagitta of
+ * that circle over the run's length. 1500 px is arcRuns' largest radius, so
+ * nothing counts as both.
  */
-export function straightRuns(pts, { tol = 2, minLen = 80, step = 4 } = {}) {
+export function straightRuns(pts, { tol = 2, minLen = 80, step = 4, minRadius = 1500 } = {}) {
   const n = pts.length;
   const runs = [];
   const fits = (i, j) => {
@@ -106,13 +112,19 @@ export function straightRuns(pts, { tol = 2, minLen = 80, step = 4 } = {}) {
     const seg = [];
     for (let k = i; k <= j; k++) seg.push(pts[k % n]);
     const a = seg[0], b = seg[seg.length - 1];
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= minLen && !visited[i % n]) {
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= minLen && !visited[i % n] && flatterThan(seg, minRadius)) {
       runs.push({ from: i, to: j, pts: seg });
       for (let k = i; k <= j; k++) visited[k % n] = 1;
     }
     i = j + 1;
   }
   return runs;
+}
+
+/** True when a run bows less than a circle of radius `r` would over its length. */
+export function flatterThan(pts, r) {
+  const { bow, length } = bowAndWobble(pts, fitLine(pts));
+  return Math.abs(bow) <= (length * length) / (8 * r);
 }
 
 /** Algebraic (Kåsa) circle fit: { cx, cy, r, rms }. */
