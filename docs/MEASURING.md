@@ -1,0 +1,235 @@
+# Measuring results
+
+The engine scores a result (a document's shapes) against the original image
+and phase 2's shape-label map, to the targets in the umbrella issue's "How we
+know v1 works" (upliftsecurity/logo-rewind#1). The targets and phase 0's
+measured baselines are in `experiments/phase-0/FINDINGS.md`, "The targets,
+tested". The code is in `packages/engine/src/measure`, and the target values
+are its `TARGETS`, `REAL_GEOMETRY`, `STRAIGHT_RUN` and `CIRCLE` constants.
+Each can be changed for one call, so a change to the targets is a small
+one: `measureOverlay` takes `targets`, and `checkRealGeometry` takes
+`limits`, `straightRun` and `circle`. `measureResult` takes `targets` and
+`realGeometry`, which holds the other three.
+
+```ts
+const report = await measureResult({ result, original, labels, background, rasterizer });
+report.overlay;      // shapes, edges, false edges, colour
+report.realGeometry; // straight runs and circles
+report.points;       // anchor points
+```
+
+`original` is an image layer and `labels` a label layer, both placed in the
+result's logo coordinates. `background` is the original's background colour,
+or `null` when the original is transparent. Each part can also be run on its
+own: `measureOverlay`, `checkRealGeometry`, `countPoints` and `contrastRatio`.
+
+## The frame
+
+Every measurement is made on one pixel grid, the frame. The logo's extent is
+the box of the label map's labelled pixels. The frame scales that box so its
+longer side is 1024 px and adds a 32 px margin of background.
+
+- **The label contract.** A label map must have at least 1024 pixels across
+  the logo's longer side. It is shrunk onto the frame, each frame pixel taking
+  the label covering most of it, and never enlarged. A coarser map is
+  rejected with a `LabelContractError` that says so. Phase 2 hands its maps
+  over at this resolution or finer.
+- **The original** is placed by its layer's bounds. It is enlarged with the
+  Mitchell–Netravali cubic (B = C = 1/3) or shrunk by area averaging, both in
+  premultiplied alpha.
+- **The result** is drawn by the `Rasterizer` with its viewBox set to the
+  frame's area of the logo.
+- **Backgrounds.** Both are drawn over the original's background colour. A
+  transparent original is measured over white and over black. A colour
+  difference counts the worse of the two, and an edge is hard if it is hard
+  over either.
+
+## Hard edges
+
+A hard edge is where colour steps from one value to another within a few
+pixels. A fade changes slowly and is not a hard edge. Phase 0's detector
+(`hardEdges`) blurs the CIELAB image at two scales (Gaussian sigma 1 and 3)
+and compares the colour gradients. A pixel is on a hard edge when its fine
+gradient is over 2.5 ΔE (CIE76) per pixel and at least 2.0 times its coarse
+one.
+
+- Phase 0 used a ratio of 1.5, which let ramps up to about 6 px wide count as
+  hard. At 2.0, a clean step measures about 2.5, a 3 px ramp 2.1, and a 4 px
+  ramp 1.85, so ramps of 4 px or more are fades. Along the shape boundaries of
+  phase 0's three logos, the two settings agree on 99.4 to 99.9% of the edge
+  length. The few places where they differ are the lotus keel's upper
+  corners, which fade into the background, and band ends on the knot that
+  darken into the gap beside the star's hard edge.
+- The detector runs at the coarser of the original's own resolution and the
+  frame's. An image enlarged onto the frame spreads a sharp step over several
+  frame pixels, where it would look like a fade.
+- A frame position is on a hard edge when a detected pixel is within 1.5
+  detector pixels of it.
+- The band's centre line is where the edge is. Each point is placed where
+  the colour across the edge is halfway between its two sides: a pixel's
+  colour mixes the two by how much of it each covers, so that is the edge's
+  exact position. Where the two sides barely differ, the peak of a parabola
+  through the gradient is used instead. On an enlarged original this is done
+  at its own resolution, where an edge's gradient has a clear peak. On the
+  enlarged image it can be a flat plateau. Only chains that span at least 20
+  frame px across or down count, which keeps compact clumps of compression
+  noise out.
+
+The umbrella leaves out edges where a shape fades into the background, and
+edges where shading darkens to the background colour right beside a hard
+edge. These are exactly the boundaries the detector finds soft.
+
+## Edge sites and the element raster
+
+An **edge site** is the boundary between two neighbouring pixels (left and
+right, or above and below) with different IDs. It sits midway between their
+centres. Each site stands for the edge length its local direction gives it,
+`1 / (|nx| + |ny|)` px for the boundary's normal `n`. A diagonal staircase
+then counts its true length rather than its number of steps, to within 1%.
+
+The result's **element raster** gives each frame pixel to the topmost shape
+covering at least half of it. Each shape is drawn alone through the
+`Rasterizer` for this. A shape stands for the label in its `labelId`.
+Without one, it stands for the label it covers most. A shape painted opaquely
+in the background colour (under 2 ΔE2000 from it) counts as background.
+Tracers often draw such a backdrop rectangle.
+
+## Overlay match (`measureOverlay`)
+
+- **Shapes.** Each label's IoU against the frame pixels of the result shapes
+  standing for it. IoU is judged (at least 0.98) for shapes larger than 2% of
+  the logo's labelled area and at least 100 px thick (twice the largest
+  distance from a pixel inside to one outside), whether or not their outline
+  is hard. Every shape's IoU is reported, with the share of its outline on a
+  hard edge for information. A result that merges two shapes into one scores
+  low on the shape it absorbed.
+- **Edges.** The reference is every hard edge of the original, where the
+  original puts it: the detector's centre lines, as phase 0 measured. Edges
+  that fade aren't hard, which leaves out the umbrella's two exclusions. Hard
+  edges inside shapes count too: centre lines more than 3 edge px (below)
+  from every shape boundary, such as the folds of the knot's metallic
+  shading, where phase 2 didn't split. Their length and share within 2 px
+  are also reported on their own (`insideShapes`).
+
+  The result's edges are its edge sites (any change of shape) plus the hard
+  edges its drawing shows away from them, such as a gradient's sharp step,
+  from chains spanning at least 20 px. For each reference point, the distance
+  to the nearest result edge is taken. Reported: the share of edge length
+  within 2 px and within 4 px (targets 99% and 99.5%), the distance 99% is
+  within, the largest, and the longest connected stretch beyond 4 px. That
+  stretch tells a lost edge from a stray junction.
+
+  Edge distances are in edge px. When the original is enlarged at most 4
+  times onto the frame, so its logo is at least 256 px across, an edge px is
+  a frame px. When it is enlarged more, an edge px is a px of the frame
+  scaled down until the original is enlarged exactly 4 times. The 2 px and
+  4 px lines are then half and one of the original's pixels: at 8 times, 4
+  and 8 frame px. An original's own pixels can't place an edge more finely.
+  Anti-aliasing that measures coverage in quarter pixels, as the tests'
+  drawing does across horizontal edges, puts an edge up to an eighth of a
+  pixel off. Where two stacked shapes share an outline, the lower one shows
+  through the edge pixels. Together they put an edge up to about 0.45 of a
+  pixel off, which at 5 times is 2.3 frame px. The distances are measured on
+  the frame and scaled down, which is the same as measuring on the smaller
+  frame with the result drawn more finely. The report gives the enlargement
+  and `edgePx`, the frame px in an edge px. The distance 99% is within and
+  the largest are in edge px; lengths are in frame px. An exact redraw of
+  two stacked shapes sharing an outline passes both lines at 96 sizes from
+  3.9 to 21 times, reading at worst 99.6% within 2 edge px. Measured in
+  frame px instead, its worst pixel alignment at 4.93 times reads 82% within
+  2 px. Phase 0's originals are enlarged at most 2.6 times.
+- **False edges.** These are result edge sites a person can see (hard in the
+  drawing) that lie more than 4 edge px from every hard edge of the
+  original: its hard shape boundaries and every centre line, so a result may
+  draw a fold the original has. Their length, as a share of the reference
+  edge length, must be at most 5%. This catches fades chopped into bands.
+
+  Centre lines found on an enlarged original are followed between their
+  points, which are as far apart as its pixels. A line also stops a pixel or
+  two short of where it meets another edge, so each end is carried on along
+  the original's hard-edge band for up to 3 of its pixels. An exact redraw
+  of a square with a hard diagonal inside it reads at most 0.34% false edges
+  from 3.4 to 13.7 times.
+- **Silhouette IoU**: the logo against the background, for information.
+
+## Colour
+
+For each label: CIEDE2000 between the drawing and the original. It is
+measured where the original's shape and the result's matching shape overlap,
+each shrunk by 2 px (pixels more than 2 px from the outside, as phase 0
+measured). An outline error then counts once, in the edge rule, and not again
+as colour. Reported per shape: the mean and the 95th percentile (nearest
+rank), targets 5 and 10.
+
+An enlarged original blurs every edge over several frame pixels, wider than
+the 2 px left out. So for colour the result is drawn at the original's own
+pixel size and enlarged onto the frame the same way, and the two are
+compared like with like. An exact redraw of a thin ring drawn at 240 px then
+reads a 95th percentile under 2.
+
+The colour target judges shapes painted in a solid colour or a simple fade:
+the umbrella's rule is that the best 2–3 stop linear, radial or elliptical
+fit reaches p95 10 or less. Which labels those are is passed in as
+`colorJudgedLabels`, taken from the fixture's manifest. Every shape is judged
+when it is left out. Phase 4b's paint fitting will apply the rule itself.
+
+## Real geometry (`checkRealGeometry`)
+
+The outlines of the label map's shapes, outer and hole, are traced on the
+frame.
+
+- **Straight runs** are stretches at least 80 px long that stay within 2 px of
+  their best-fit line and bow less than a circle of radius 1,500 px would
+  over that length (phase 0's `straightRuns`). A run passes when the result
+  draws it with straight segments only (lines, or a rectangle's sides),
+  covering at least 90% of it, with no anchor point within 2 px of the line
+  between its ends. Anchors within 6 px of an end belong to the corner.
+- **Circles** are whole outlines within 2 px of a circle of radius 10 px or
+  more. A circle passes when the result draws it with arcs only (a circle or
+  round ellipse shape, or a path's arcs), at most four per shape, covering at
+  least 90% of it.
+
+A boundary shared by two shapes is listed once.
+
+## Points (`countPoints`)
+
+These are anchor points, as phase 0 counted them. A path counts each
+subpath's start and each segment's end. A closed subpath whose last segment
+returns to its start counts that point once. A circle or ellipse counts 4, a
+rectangle 4, and a rounded rectangle 8. The umbrella's comparison with
+VTracer's default trace of the label map waits for phase 3, which brings the
+tracer.
+
+## Contrast ratio (`contrastRatio`)
+
+This is WCAG 2.x's contrast ratio, from 1 to 21. A colour with an opacity
+below 1 is composited over the background first, since that is the colour a
+person sees.
+
+## Against phase 0
+
+`packages/engine/test/measure-phase0.test.ts` measures phase 0's tracer
+results with these tools and checks them against phase 0's numbers in
+`experiments/phase-0/results/metrics.json`. It runs when `experiments/phase-0`
+is present. Measured on the three tracers and three logos:
+
+- **Edges.** The shares within 2 px and within 4 px are within 0.4 of a
+  percentage point of phase 0's, with the same verdicts: Kansei passes both
+  lines for all three tracers, and the lotus (its flame's lost top) and the
+  knot (its folds) fail. On Kansei, the longest stretch beyond 4 px is 16 to
+  18 px, at the tip of the K mark's slit, where FINDINGS found 11 to 12.
+- **False edges.** On Kansei the shares are within 1.2 points of phase 0's.
+  On the lotus and the knot they are 0.4 to 6.8 points lower (for example
+  41.7% against 48.2% for VTracer on the knot). Two things lower them: the
+  original's edge length they are divided by is about 4% longer, and result
+  edges are taken from the shapes' outlines rather than detected in the
+  drawing. Every verdict is the same: all over 5%.
+- **Phase 0's separated shapes** ("sketch") are within 0.4 of a point
+  everywhere. On Kansei the simplified one reads 98.9% within 2 px against
+  phase 0's 99.2%, so that one 2 px verdict turns from a pass into a fail.
+  Its misses are in the lettering and at the slit's tip. Phase 0 measured
+  distances between whole pixels; these tools measure them between exact
+  positions.
+
+The test also checks that the two hard-edge settings agree along each logo's
+shape boundaries.

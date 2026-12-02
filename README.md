@@ -24,3 +24,5 @@ npm run check   # licenses, engine boundary, types, tests and build, as CI does
   tools it uses, and the checks that keep it in shape.
 - [docs/DOCUMENT-MODEL.md](docs/DOCUMENT-MODEL.md): the document model every
   phase reads and writes, and its SVG form.
+- [docs/MEASURING.md](docs/MEASURING.md): how a result is scored against the
+  original, to v1's targets.
