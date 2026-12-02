@@ -1,0 +1,6 @@
+# Owner-supplied working files kept outside the repo
+/ISSUES-DRAFT.md
+/experiments/phase-0/quicklook/
+
+node_modules/
+.DS_Store
