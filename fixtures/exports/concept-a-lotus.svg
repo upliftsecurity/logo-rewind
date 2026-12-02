@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1018" height="1021" viewBox="0 0 1018 1021">
+  <defs>
+    <linearGradient id="grad-glow-base" gradientUnits="userSpaceOnUse" x1="509" y1="710" x2="509" y2="1017">
+      <stop offset="0" stop-color="#4e3650"/>
+      <stop offset="0.6" stop-color="#7c56b8"/>
+      <stop offset="1" stop-color="#6e4ee4"/>
+    </linearGradient>
+    <radialGradient id="grad-petal-lower-left" gradientUnits="userSpaceOnUse" cx="412" cy="767" r="330">
+      <stop offset="0" stop-color="#dc90a0"/>
+      <stop offset="0.4" stop-color="#bb9de6"/>
+      <stop offset="1" stop-color="#a2adff"/>
+    </radialGradient>
+    <radialGradient id="grad-shade-lower-left" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(237 567) rotate(52) scale(210 160)">
+      <stop offset="0" stop-color="#363e90" stop-opacity="0.9"/>
+      <stop offset="0.5" stop-color="#363e90" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#363e90" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="grad-petal-lower-right" gradientUnits="userSpaceOnUse" cx="606" cy="767" r="330">
+      <stop offset="0" stop-color="#dc90a0"/>
+      <stop offset="0.4" stop-color="#bb9de6"/>
+      <stop offset="1" stop-color="#a2adff"/>
+    </radialGradient>
+    <radialGradient id="grad-shade-lower-right" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(781 567) rotate(-52) scale(210 160)">
+      <stop offset="0" stop-color="#363e90" stop-opacity="0.9"/>
+      <stop offset="0.5" stop-color="#363e90" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#363e90" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="grad-flame-left" gradientUnits="userSpaceOnUse" x1="442" y1="67" x2="352" y2="527">
+      <stop offset="0" stop-color="#a7b0ff"/>
+      <stop offset="0.45" stop-color="#9ba0ff"/>
+      <stop offset="1" stop-color="#7a4cfc"/>
+    </linearGradient>
+    <radialGradient id="grad-shade-flame-left" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(297 457) rotate(66) scale(160 60)">
+      <stop offset="0" stop-color="#28237f" stop-opacity="0.85"/>
+      <stop offset="0.5" stop-color="#2c2a96" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#2c2a96" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="grad-flame-right" gradientUnits="userSpaceOnUse" x1="576" y1="67" x2="666" y2="527">
+      <stop offset="0" stop-color="#a7b0ff"/>
+      <stop offset="0.45" stop-color="#9ba0ff"/>
+      <stop offset="1" stop-color="#7a4cfc"/>
+    </linearGradient>
+    <radialGradient id="grad-shade-flame-right" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(721 457) rotate(-66) scale(160 60)">
+      <stop offset="0" stop-color="#28237f" stop-opacity="0.85"/>
+      <stop offset="0.5" stop-color="#2c2a96" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#2c2a96" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="grad-bud" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(509 607) scale(210 280)">
+      <stop offset="0" stop-color="#ffd0c4"/>
+      <stop offset="0.55" stop-color="#7a2ea6"/>
+      <stop offset="1" stop-color="#140c2c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-highlight-paint" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(509 787) scale(75 160)">
+      <stop offset="0" stop-color="#d08488"/>
+      <stop offset="0.6" stop-color="#a46ca8" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#9060c0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path id="glow-base" d="M438 647 L438 669 C438 696.33 424.33 710 397 710 L352 710 L509 1017 L666 710 L621 710 C593.67 710 580 696.33 580 669 L580 647 Z" fill="url(#grad-glow-base)"/>
+  <ellipse id="glow-highlight" cx="509" cy="787" rx="75" ry="160" fill="url(#glow-highlight-paint)"/>
+  <path id="petal-lower-left" d="M195 497 C187 485.67 179 485.5 171 496.5 L4 782.5 C-2.67 794.17 0.67 801.5 14 804.5 L332 884 C442 911.5 468.5 940.9 509 1021 C492 907 434 797 392 742 Z" fill="url(#grad-petal-lower-left)"/>
+  <path id="petal-lower-left-shade" d="M195 497 C187 485.67 179 485.5 171 496.5 L4 782.5 C-2.67 794.17 0.67 801.5 14 804.5 L332 884 C442 911.5 468.5 940.9 509 1021 C492 907 434 797 392 742 Z" fill="url(#grad-shade-lower-left)"/>
+  <path id="petal-lower-right" d="M823 497 C831 485.67 839 485.5 847 496.5 L1014 782.5 C1020.67 794.17 1017.33 801.5 1004 804.5 L686 884 C576 911.5 549.5 940.9 509 1021 C526 907 584 797 626 742 Z" fill="url(#grad-petal-lower-right)"/>
+  <path id="petal-lower-right-shade" d="M823 497 C831 485.67 839 485.5 847 496.5 L1014 782.5 C1020.67 794.17 1017.33 801.5 1004 804.5 L686 884 C576 911.5 549.5 940.9 509 1021 C526 907 584 797 626 742 Z" fill="url(#grad-shade-lower-right)"/>
+  <path id="flame-left" d="M457 0 L317 247 C297 282 274 322 274 372 C274 439 324 515 380 574 C367 557 358 517 358 487 C358 437 386 397 410 355 C438 307 457 267 457 217 Z" fill="url(#grad-flame-left)"/>
+  <path id="flame-left-shade" d="M457 0 L317 247 C297 282 274 322 274 372 C274 439 324 515 380 574 C367 557 358 517 358 487 C358 437 386 397 410 355 C438 307 457 267 457 217 Z" fill="url(#grad-shade-flame-left)"/>
+  <path id="flame-right" d="M561 0 L701 247 C721 282 744 322 744 372 C744 439 694 515 638 574 C651 557 660 517 660 487 C660 437 632 397 608 355 C580 307 561 267 561 217 Z" fill="url(#grad-flame-right)"/>
+  <path id="flame-right-shade" d="M561 0 L701 247 C721 282 744 322 744 372 C744 439 694 515 638 574 C651 557 660 517 660 487 C660 437 632 397 608 355 C580 307 561 267 561 217 Z" fill="url(#grad-shade-flame-right)"/>
+  <path id="bud" d="M457 217 C457 267 438 307 410 355 C386 397 358 437 358 487 C358 517 367 557 380 574 L495 727 C504.33 740.33 513.67 740.33 523 727 L638 574 C651 557 660 517 660 487 C660 437 632 397 608 355 C580 307 561 267 561 217 C526.33 183.67 491.67 183.67 457 217 Z" fill="url(#grad-bud)"/>
+</svg>

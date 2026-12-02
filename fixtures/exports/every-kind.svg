@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="696" height="459" viewBox="0 0 696 459">
+  <defs>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="3" y1="9" x2="563" y2="379">
+      <stop offset="0" stop-color="#3658fe"/>
+      <stop offset="0.5" stop-color="#6c6efc"/>
+      <stop offset="1" stop-color="#9f82fb" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="263" cy="229" r="180">
+      <stop offset="0" stop-color="#ffb4c8"/>
+      <stop offset="0.45" stop-color="#c878ff" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#7850ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(413 139) rotate(52) scale(90 50)">
+      <stop offset="0" stop-color="#363e90" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#363e90" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="back-card-paint" gradientUnits="userSpaceOnUse" x1="0.4" y1="0.6" x2="133.27" y2="249.73">
+      <stop offset="0" stop-color="#1d1e24"/>
+      <stop offset="1" stop-color="#3658fe"/>
+    </linearGradient>
+    <radialGradient id="oval-paint" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(483 99) scale(90 45)">
+      <stop offset="0" stop-color="#dc90a0"/>
+      <stop offset="0.4" stop-color="#bb9de6" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#a2adff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="turned-oval-paint" gradientUnits="userSpaceOnUse" x1="23" y1="269" x2="78.17" y2="406.93">
+      <stop offset="0" stop-color="#02a4a0"/>
+      <stop offset="1" stop-color="#011e50"/>
+    </linearGradient>
+    <linearGradient id="turned-card-paint" gradientUnits="userSpaceOnUse" x1="-86.09" y1="237.15" x2="577.81" y2="335.82">
+      <stop offset="0" stop-color="#3658fe"/>
+      <stop offset="0.5" stop-color="#6c6efc"/>
+      <stop offset="1" stop-color="#9f82fb" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="turned-pill-paint" gradientUnits="userSpaceOnUse" cx="217.09" cy="240.31" r="180">
+      <stop offset="0" stop-color="#ffb4c8"/>
+      <stop offset="0.45" stop-color="#c878ff" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#7850ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tilted-badge-paint" gradientUnits="userSpaceOnUse" cx="608" cy="394" r="60">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#684293"/>
+    </radialGradient>
+    <radialGradient id="turned-shadow-paint" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(615.08 347.6) rotate(-18) scale(90 50)">
+      <stop offset="0" stop-color="#363e90" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#363e90" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="skewed-paint" gradientUnits="userSpaceOnUse" x1="28" y1="219" x2="99.91" y2="174.06">
+      <stop offset="0" stop-color="#ef476f"/>
+      <stop offset="1" stop-color="#ffd166" stop-opacity="0.3"/>
+    </linearGradient>
+  </defs>
+  <rect id="back-card" x="0.4" y="0.6" width="300" height="160" fill="url(#back-card-paint)"/>
+  <circle id="glow-disc" cx="263" cy="229" r="120" fill="url(#glow)"/>
+  <ellipse id="oval" cx="483" cy="99" rx="90" ry="45" fill="url(#oval-paint)"/>
+  <ellipse id="turned-oval" cx="123" cy="309" rx="100" ry="40" transform="rotate(30 123 309)" fill="url(#turned-oval-paint)"/>
+  <rect id="turned-card" x="383.01" y="279" width="180" height="90" transform="rotate(25 473.01 324)" fill="url(#turned-card-paint)"/>
+  <rect id="turned-pill" x="183" y="379" width="200" height="60" rx="30" ry="30" transform="rotate(15 283 409)" fill="url(#turned-pill-paint)"/>
+  <rect id="tilted-badge" x="563" y="359" width="90" height="70" transform="rotate(-20 608 394)" fill="url(#tilted-badge-paint)"/>
+  <path id="wave" d="M23 419 C83.46 359.12 163 479 223 419 A40 30 10 0 1 263 449.01 L263 459 L23 459 Z" fill="url(#sheen)"/>
+  <path id="ring" d="M653 229 A70 70 0 1 1 513 229 A70 70 0 1 1 653 229 Z M613 229 A30 30 0 1 0 553 229 A30 30 0 1 0 613 229 Z" fill-rule="evenodd" fill="#f2a541"/>
+  <path id="spark" d="M363 19 L403 59 L363 99 L323 59 Z" fill="#ffd166" fill-opacity="0.6"/>
+  <path id="shadow" d="M343 179 L483 179 L483 309 L343 309 Z" fill="url(#shade)"/>
+  <ellipse id="turned-shadow" cx="663" cy="99" rx="50" ry="30" transform="rotate(70 663 99)" fill="url(#turned-shadow-paint)"/>
+  <path id="skewed" d="M3 179 L103 179 L103 259 L3 259 Z" fill="url(#skewed-paint)"/>
+</svg>

@@ -14,6 +14,7 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 | `packages/fixtures` | `@logo-rewind/fixtures`: the test logos' manifest format and its checks, and a Node reader for them. |
 | `apps/web` | `@logo-rewind/web`: the browser app, with its browser tests in `e2e/`. |
 | `fixtures/logos/` | The test logos: each logo's image and manifest ([README](../fixtures/logos/README.md)). |
+| `fixtures/exports/` | The clean SVGs exported from the model fixtures, for the owner's check in Figma and Inkscape ([README](../fixtures/exports/README.md)). |
 | `scripts/` | Repository checks: the engine's import boundary and the license allowlist, with their own tests. |
 | `docs/` | This page, the document model, and how results are measured. |
 | `experiments/` | Experiments (phase 0). Each has its own `package.json` and CI workflow and is not part of the product's build. |
@@ -70,7 +71,8 @@ connector) gets the same results.
   steps follow phase 0's separation (`experiments/phase-0`); the engine's
   tests check that it still gives phase 0's results on phase 0's fixtures.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
-  SVGs and the favicon set. [EXPORT.md](EXPORT.md) gives the rules.
+  SVGs and the favicon set, and writes the clean SVGs: the gradient version
+  and the flat version, for editors. [EXPORT.md](EXPORT.md) gives the rules.
 - **The timeline.** `Timeline` (code in `packages/engine/src/timeline/`)
   keeps every version of a logo as a tree of steps, each version stored
   whole, with the pixel arrays versions share stored once. Where it stores

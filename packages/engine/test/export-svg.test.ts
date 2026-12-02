@@ -1,0 +1,462 @@
+import { NodeRasterizer } from '@logo-rewind/raster-node';
+import { describe, expect, it } from 'vitest';
+import {
+  ExportError,
+  IDENTITY,
+  exportSvg,
+  geometryTransform,
+  isIdentity,
+  logoBounds,
+  multiply,
+  ownGradientFromLogoSpace,
+  ownGradientToLogoSpace,
+  parsePathData,
+  parseXml,
+  svgToDocument,
+  transformGeometry,
+  translation,
+  typedToPath,
+  validateDocument,
+  type Contour,
+  type Geometry,
+  type LogoDocument,
+  type Point,
+  type RgbaImage,
+  type Segment,
+  type Shape,
+  type SvgVersion,
+  type XmlElement,
+} from '../src/index.ts';
+import { viewSvg } from '../src/measure/render.ts';
+import { everyKind, exportFixtures } from './export-documents.ts';
+
+const rasterizer = new NodeRasterizer();
+const fixtures = exportFixtures();
+const versions: SvgVersion[] = ['gradient', 'flat'];
+const cases = fixtures.flatMap(([name, doc]) => versions.map((version) => [name, version, doc] as const));
+
+const ALLOWED = new Set(['svg', 'defs', 'linearGradient', 'radialGradient', 'stop', 'path', 'circle', 'ellipse', 'rect']);
+
+function elements(root: XmlElement): XmlElement[] {
+  const out: XmlElement[] = [root];
+  for (const c of root.children) if (c.type === 'element') out.push(...elements(c));
+  return out;
+}
+
+const attr = (el: XmlElement, name: string) => el.attributes.get(name);
+const num = (el: XmlElement, name: string) => Number(attr(el, name));
+const decimals = (text: string) => (text.split('.')[1] ?? '').length;
+const numbersIn = (text: string) => text.match(/-?\d*\.?\d+(?:e-?\d+)?/g) ?? [];
+
+function exported(doc: LogoDocument, version: SvgVersion) {
+  const svg = exportSvg(doc, { version });
+  const root = parseXml(svg);
+  const all = elements(root);
+  const drawn = root.children.filter((c): c is XmlElement => c.type === 'element' && c.name !== 'defs');
+  const gradients = all.filter((e) => e.name === 'linearGradient' || e.name === 'radialGradient');
+  return { svg, root, all, drawn, gradients };
+}
+
+/** The exported shapes' outlines, read back: moved to the box and rounded, as the file draws them. */
+function exportedOutlines(svg: string): Map<string, Geometry> {
+  const { document, warnings } = svgToDocument(svg, { version: 'read-back' });
+  expect(warnings).toEqual([]);
+  return new Map(document.shapes.map((s) => [s.id, s.geometry]));
+}
+
+/**
+ * The document as the model means it, in its own SVG form, on the exported
+ * outlines: each shape's paint (or flat colour) from the model, shared
+ * gradients moved with the box, and every turned ellipse and rect written as
+ * a path with its own gradient carried along, so nothing depends on how a
+ * viewer places gradients inside rotate().
+ *
+ * The outlines are the exported ones because Skia, which draws both, turns
+ * curves into straight pieces up to a quarter of a pixel off, and how it
+ * splits a curve jumps with tiny changes to its numbers: moving the Kansei
+ * redraw by whole pixels changed one edge pixel of its "a" by 30%, and the
+ * 0.01 rounding changed 7 edge pixels of the lotus by up to 3%. Drawing the
+ * same outlines takes those jumps out, so 1% checks the paint; the outlines
+ * themselves are checked against the model's in numbers (below).
+ */
+function reference(doc: LogoDocument, version: SvgVersion, outlines: Map<string, Geometry>): LogoDocument {
+  const box = logoBounds(doc)!;
+  const toBox = translation(-box.x, -box.y);
+  const shapes = doc.shapes.flatMap((s): Shape[] => {
+    const geometry = outlines.get(s.id);
+    if (!geometry) return [];
+    const paint = version === 'flat' ? s.flat : s.paint;
+    const turn = geometryTransform(geometry);
+    if (isIdentity(turn)) return [{ ...s, geometry, paint }];
+    const outline = transformGeometry(typedToPath({ ...geometry, rotation: 0 } as typeof geometry), turn);
+    if (paint.kind !== 'gradient') return [{ ...s, geometry: outline, paint }];
+    const own = ownGradientFromLogoSpace(outline, ownGradientToLogoSpace(geometry, paint.gradient));
+    return [{ ...s, geometry: outline, paint: { kind: 'gradient', gradient: own } }];
+  });
+  const gradients =
+    version === 'flat'
+      ? []
+      : doc.gradients.map((g) => ({ ...g, gradient: { ...g.gradient, transform: multiply(toBox, g.gradient.transform ?? IDENTITY) } }));
+  return { ...doc, width: box.width, height: box.height, layers: [], regions: [], gradients, shapes };
+}
+
+// Rounding to 0.01 moves a coordinate at most 0.005; a little more for float noise.
+const HALF_STEP = 0.005 + 1e-9;
+
+function expectNear(actual: Point, expected: Point, where: string): void {
+  expect(Math.abs(actual.x - expected.x), `${where} x`).toBeLessThanOrEqual(HALF_STEP);
+  expect(Math.abs(actual.y - expected.y), `${where} y`).toBeLessThanOrEqual(HALF_STEP);
+}
+
+/**
+ * The exported contours against the model's, moved by (dx, dy): the same
+ * segments in the same order, each point within 0.005, except segments whose
+ * points all lie within 0.01 of where the export already is (rounding shrinks
+ * those to nothing, so they are dropped), and contours made only of those.
+ */
+function expectSameContours(model: Contour[], written: Contour[], dx: number, dy: number, where: string): void {
+  const at = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
+  const within = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) <= 2 * HALF_STEP * Math.SQRT2;
+  let w = 0;
+  model.forEach((mc, ci) => {
+    const here = `${where} contour ${ci}`;
+    const wc = written[w];
+    const start = at(mc.start);
+    if (!wc || !within(wc.start, start)) {
+      // Dropped whole: every point stays by its start.
+      for (const s of mc.segments) expect(within(at(s.to), start), `${here} was dropped`).toBe(true);
+      return;
+    }
+    w++;
+    expectNear(wc.start, start, here);
+    expect(wc.closed, here).toBe(mc.closed);
+    let k = 0;
+    let pen = wc.start;
+    mc.segments.forEach((ms, si) => {
+      const ws = wc.segments[k];
+      const points = (s: Segment) => (s.kind === 'cubic' ? [s.c1, s.c2, s.to] : [s.to]);
+      if (ws && ws.kind === ms.kind && within(ws.to, at(ms.to))) {
+        points(ms).forEach((p, i) => expectNear(points(ws)[i]!, at(p), `${here} segment ${si}`));
+        if (ws.kind === 'arc' && ms.kind === 'arc') {
+          expect(Math.abs(ws.rx - Math.max(ms.rx, 0.01)), `${here} segment ${si} rx`).toBeLessThanOrEqual(HALF_STEP);
+          expect(Math.abs(ws.ry - Math.max(ms.ry, 0.01)), `${here} segment ${si} ry`).toBeLessThanOrEqual(HALF_STEP);
+          expect(Math.abs(ws.rotation - ms.rotation), `${here} segment ${si} rotation`).toBeLessThanOrEqual(0.0005 + 1e-9);
+          expect([ws.largeArc, ws.sweep], `${here} segment ${si} flags`).toEqual([ms.largeArc, ms.sweep]);
+        }
+        pen = ws.to;
+        k++;
+      } else {
+        for (const p of points(ms)) expect(within(at(p), pen), `${here} segment ${si} was dropped`).toBe(true);
+      }
+    });
+    expect(k, `${here}: every written segment matches one of the model's`).toBe(wc.segments.length);
+  });
+  expect(w, `${where}: every written contour matches one of the model's`).toBe(written.length);
+}
+
+/** An exported outline against the model's, moved by (dx, dy): each number within the rounding. */
+function expectSameOutline(model: Geometry, written: Geometry, dx: number, dy: number, where: string): void {
+  const near = (a: number, b: number, what: string, tolerance = HALF_STEP) => expect(Math.abs(a - b), `${where} ${what}`).toBeLessThanOrEqual(tolerance);
+  const angle = (a: number, b: number) => near(((a - b + 540) % 360) - 180, 0, 'rotation', 0.0005 + 1e-9);
+  expect(written.kind).toBe(model.kind);
+  if (model.kind === 'path' && written.kind === 'path') {
+    expect(written.fillRule, where).toBe(model.fillRule);
+    expectSameContours(model.contours, written.contours, dx, dy, where);
+  } else if (model.kind === 'circle' && written.kind === 'circle') {
+    near(written.cx, model.cx + dx, 'cx');
+    near(written.cy, model.cy + dy, 'cy');
+    near(written.r, model.r, 'r');
+  } else if (model.kind === 'ellipse' && written.kind === 'ellipse') {
+    near(written.cx, model.cx + dx, 'cx');
+    near(written.cy, model.cy + dy, 'cy');
+    near(written.rx, model.rx, 'rx');
+    near(written.ry, model.ry, 'ry');
+    angle(written.rotation, model.rotation);
+  } else if ((model.kind === 'rect' || model.kind === 'roundedRect') && (written.kind === 'rect' || written.kind === 'roundedRect')) {
+    // Each edge rounds on its own, so shapes that share an edge still do.
+    near(written.x, model.x + dx, 'left');
+    near(written.y, model.y + dy, 'top');
+    near(written.x + written.width, model.x + model.width + dx, 'right', HALF_STEP + 1e-9);
+    near(written.y + written.height, model.y + model.height + dy, 'bottom', HALF_STEP + 1e-9);
+    angle(written.rotation, model.rotation);
+    if (model.kind === 'roundedRect' && written.kind === 'roundedRect') {
+      near(written.rx, model.rx, 'rx');
+      near(written.ry, model.ry, 'ry');
+    }
+  }
+}
+
+/** The largest difference in any channel at any pixel, colour premultiplied by alpha, as a share of 255. */
+function largestDifference(a: RgbaImage, b: RgbaImage): { share: number; at: { x: number; y: number } } {
+  let worst = 0;
+  let at = { x: -1, y: -1 };
+  for (let p = 0; p < a.width * a.height; p++) {
+    const i = p * 4;
+    const aa = a.data[i + 3]! / 255;
+    const ba = b.data[i + 3]! / 255;
+    const diffs = [0, 1, 2].map((c) => Math.abs(a.data[i + c]! * aa - b.data[i + c]! * ba));
+    diffs.push(Math.abs(a.data[i + 3]! - b.data[i + 3]!));
+    const d = Math.max(...diffs);
+    if (d > worst) {
+      worst = d;
+      at = { x: p % a.width, y: Math.floor(p / a.width) };
+    }
+  }
+  return { share: worst / 255, at };
+}
+
+describe('exportSvg: fixtures', () => {
+  it('the hand-made fixture is a valid document', () => {
+    expect(validateDocument(everyKind())).toEqual([]);
+  });
+
+  it.each(cases)('%s, %s: valid XML using only the allowed elements, with none of the model data', (_name, version, doc) => {
+    const { root, all, svg } = exported(doc, version);
+    expect(root.name).toBe('svg');
+    expect([...new Set(all.map((e) => e.name))].filter((n) => !ALLOWED.has(n))).toEqual([]);
+    expect(svg).not.toMatch(/lr:|metadata|data:|xmlns:/);
+    for (const e of all) for (const k of e.attributes.keys()) expect(k).not.toContain(':');
+  });
+
+  it.each(cases)('%s, %s: viewBox is the logo box moved to 0 0, with width and height to match', (_name, version, doc) => {
+    const { root } = exported(doc, version);
+    const box = logoBounds(doc)!;
+    expect(attr(root, 'viewBox')).toBe(`0 0 ${box.width} ${box.height}`);
+    expect([attr(root, 'width'), attr(root, 'height')]).toEqual([String(box.width), String(box.height)]);
+  });
+
+  it.each(cases)('%s, %s: every shape in painting order with its id; no background', (_name, version, doc) => {
+    const { drawn } = exported(doc, version);
+    const ids = [...doc.shapes].sort((a, b) => a.order - b.order).map((s) => s.id);
+    expect(drawn.map((e) => attr(e, 'id'))).toEqual(ids);
+  });
+
+  it.each(cases)('%s, %s: no transforms, except a turned ellipse or rect turned about its own centre', (_name, version, doc) => {
+    const { all } = exported(doc, version);
+    for (const e of all) {
+      const t = attr(e, 'transform');
+      if (t === undefined) continue;
+      expect(['ellipse', 'rect']).toContain(e.name);
+      const m = /^rotate\((-?[\d.]+) (-?[\d.]+) (-?[\d.]+)\)$/.exec(t);
+      expect(m, t).not.toBeNull();
+      const centre = e.name === 'ellipse' ? [num(e, 'cx'), num(e, 'cy')] : [num(e, 'x') + num(e, 'width') / 2, num(e, 'y') + num(e, 'height') / 2];
+      expect(Number(m![2])).toBeCloseTo(centre[0]!, 9);
+      expect(Number(m![3])).toBeCloseTo(centre[1]!, 9);
+      expect(Number(m![1])).not.toBe(0);
+    }
+  });
+
+  it.each(cases)('%s, %s: gradients in userSpaceOnUse; a gradientTransform only on an oval radial fade', (_name, version, doc) => {
+    const { gradients } = exported(doc, version);
+    if (version === 'flat') expect(gradients).toEqual([]);
+    for (const g of gradients) {
+      expect(attr(g, 'gradientUnits')).toBe('userSpaceOnUse');
+      const stops = g.children.filter((c): c is XmlElement => c.type === 'element');
+      expect(stops.length).toBeGreaterThanOrEqual(2);
+      expect(stops.length).toBeLessThanOrEqual(3);
+      const t = attr(g, 'gradientTransform');
+      if (t === undefined) continue;
+      expect(g.name).toBe('radialGradient');
+      expect([attr(g, 'cx'), attr(g, 'cy'), attr(g, 'r')]).toEqual(['0', '0', '1']);
+      const m = /^translate\((-?[\d.]+) (-?[\d.]+)\)(?: rotate\((-?[\d.]+)\))? scale\(([\d.]+) ([\d.]+)\)$/.exec(t);
+      expect(m, t).not.toBeNull();
+      expect(m![4]).not.toBe(m![5]);
+    }
+  });
+
+  it.each(cases)('%s, %s: coordinates to 0.01, offsets, opacities and angles to 0.001', (_name, version, doc) => {
+    const { all } = exported(doc, version);
+    const COORDS = ['x', 'y', 'width', 'height', 'cx', 'cy', 'r', 'rx', 'ry', 'x1', 'y1', 'x2', 'y2'];
+    const FINE = ['offset', 'stop-opacity', 'fill-opacity'];
+    for (const e of all) {
+      if (e.name === 'svg') continue;
+      for (const k of COORDS) if (attr(e, k) !== undefined) expect(decimals(attr(e, k)!), `${e.name} ${k}`).toBeLessThanOrEqual(2);
+      for (const k of FINE) if (attr(e, k) !== undefined) expect(decimals(attr(e, k)!), `${e.name} ${k}`).toBeLessThanOrEqual(3);
+      for (const k of ['transform', 'gradientTransform']) for (const n of numbersIn(attr(e, k) ?? '')) expect(decimals(n)).toBeLessThanOrEqual(3);
+      const d = attr(e, 'd');
+      if (d === undefined) continue;
+      for (const c of parsePathData(d)) {
+        for (const s of c.segments) {
+          const pts = s.kind === 'cubic' ? [c.start, s.c1, s.c2, s.to] : [c.start, s.to];
+          for (const p of pts) for (const v of [p.x, p.y]) expect(decimals(String(v))).toBeLessThanOrEqual(2);
+        }
+      }
+      expect(d).toMatch(/^M[^a-zHVSQT]*$/);
+    }
+  });
+
+  it.each(cases)('%s, %s: adds no points: each shape keeps its kind, and a path no more segments', (_name, version, doc) => {
+    const { drawn } = exported(doc, version);
+    const byId = new Map(doc.shapes.map((s) => [s.id, s]));
+    for (const e of drawn) {
+      const g = byId.get(attr(e, 'id')!)!.geometry;
+      const kind = g.kind === 'roundedRect' ? 'rect' : g.kind;
+      expect(e.name).toBe(kind);
+      if (g.kind !== 'path') continue;
+      const written = parsePathData(attr(e, 'd')!);
+      expect(written.length).toBeLessThanOrEqual(g.contours.length);
+      const count = (cs: typeof written) => cs.reduce((n, c) => n + c.segments.length, 0);
+      expect(count(written)).toBeLessThanOrEqual(count(g.contours));
+    }
+  });
+
+  it.each(cases)("%s, %s: every outline is the model's, moved to the box, each number within the rounding", (_name, version, doc) => {
+    const box = logoBounds(doc)!;
+    const outlines = exportedOutlines(exportSvg(doc, { version }));
+    for (const s of doc.shapes) {
+      const written = outlines.get(s.id);
+      expect(written, s.id).toBeDefined();
+      expectSameOutline(s.geometry, written!, -box.x, -box.y, s.id);
+    }
+  });
+
+  it.each(cases)(
+    '%s, %s: drawn at the logo size, matches the document as the model means it within 1% per channel',
+    async (_name, version, doc) => {
+      const box = logoBounds(doc)!;
+      const svg = exportSvg(doc, { version });
+      const whole = { x: 0, y: 0, width: box.width, height: box.height };
+      const [ours, model] = await Promise.all([
+        rasterizer.rasterize(svg, box.width, box.height),
+        rasterizer.rasterize(viewSvg(reference(doc, version, exportedOutlines(svg)), whole), box.width, box.height),
+      ]);
+      const diff = largestDifference(ours, model);
+      expect(diff.share, `worst at ${diff.at.x},${diff.at.y}`).toBeLessThanOrEqual(0.01);
+    },
+    30_000,
+  );
+
+  it.each(fixtures)('%s: the flat version paints every shape in its flat colour', (_name, doc) => {
+    const { drawn, all } = exported(doc, 'flat');
+    expect(all.some((e) => e.name === 'defs')).toBe(false);
+    const byId = new Map(doc.shapes.map((s) => [s.id, s]));
+    for (const e of drawn) {
+      const flat = byId.get(attr(e, 'id')!)!.flat;
+      const hex = '#' + [flat.color.r, flat.color.g, flat.color.b].map((v) => v.toString(16).padStart(2, '0')).join('');
+      expect(attr(e, 'fill')).toBe(hex);
+      expect(attr(e, 'fill-opacity')).toBe(flat.opacity === 1 ? undefined : String(flat.opacity));
+    }
+  });
+
+  it.each(fixtures)('%s: leaves the document as it was', (_name, doc) => {
+    const before = structuredClone(doc);
+    exportSvg(doc);
+    exportSvg(doc, { version: 'flat' });
+    expect(doc).toEqual(before);
+  });
+});
+
+describe('exportSvg: paint', () => {
+  const { drawn, gradients } = exported(everyKind(), 'gradient');
+  const fill = (id: string) => attr(drawn.find((e) => attr(e, 'id') === id)!, 'fill');
+  const gradient = (id: string) => gradients.find((g) => attr(g, 'id') === id);
+
+  it('a shared gradient stays one gradient for the shapes that are not turned', () => {
+    expect(fill('wave')).toBe('url(#sheen)');
+    expect(fill('glow-disc')).toBe('url(#glow)');
+    expect(fill('shadow')).toBe('url(#shade)');
+    expect(gradients.filter((g) => attr(g, 'id') === 'sheen')).toHaveLength(1);
+  });
+
+  it('a turned shape on a shared gradient gets its own copy, named after the shape', () => {
+    expect(fill('turned-card')).toBe('url(#turned-card-paint)');
+    expect(fill('turned-pill')).toBe('url(#turned-pill-paint)');
+    expect(fill('turned-shadow')).toBe('url(#turned-shadow-paint)');
+    expect(gradient('turned-card-paint')?.name).toBe('linearGradient');
+    expect(gradient('turned-pill-paint')?.name).toBe('radialGradient');
+  });
+
+  it('straight and circular fades need no gradientTransform, turned or not; oval ones do', () => {
+    for (const id of ['back-card-paint', 'sheen', 'glow', 'turned-card-paint', 'turned-pill-paint', 'tilted-badge-paint', 'skewed-paint']) {
+      expect(attr(gradient(id)!, 'gradientTransform'), id).toBeUndefined();
+    }
+    expect(attr(gradient('oval-paint')!, 'gradientTransform')).toBe('translate(483 99) scale(90 45)');
+    expect(attr(gradient('shade')!, 'gradientTransform')).toBe('translate(413 139) rotate(52) scale(90 50)');
+    // Turned back by the shape's 70°: the oval keeps its place in the logo.
+    expect(attr(gradient('turned-shadow-paint')!, 'gradientTransform')).toMatch(/^translate\([\d.-]+ [\d.-]+\) rotate\(-18\) scale\(90 50\)$/);
+  });
+
+  it('the box moves everything by the same amount: here 37 and 21', () => {
+    const disc = drawn.find((e) => attr(e, 'id') === 'glow-disc')!;
+    expect([attr(disc, 'cx'), attr(disc, 'cy'), attr(disc, 'r')]).toEqual(['263', '229', '120']);
+    expect([attr(gradient('glow')!, 'cx'), attr(gradient('glow')!, 'cy'), attr(gradient('glow')!, 'r')]).toEqual(['263', '229', '180']);
+  });
+
+  it('a segment that rounding shrinks to nothing is dropped', () => {
+    const spark = drawn.find((e) => attr(e, 'id') === 'spark')!;
+    expect(attr(spark, 'd')).toBe('M363 19 L403 59 L363 99 L323 59 Z');
+    expect(attr(spark, 'fill-opacity')).toBe('0.6');
+  });
+
+  it('an evenodd path keeps its fill rule; a nonzero one leaves it to the default', () => {
+    expect(attr(drawn.find((e) => attr(e, 'id') === 'ring')!, 'fill-rule')).toBe('evenodd');
+    expect(attr(drawn.find((e) => attr(e, 'id') === 'wave')!, 'fill-rule')).toBeUndefined();
+  });
+
+  it('a fade to transparent keeps each stop’s opacity', () => {
+    const stops = gradient('glow')!.children.filter((c): c is XmlElement => c.type === 'element');
+    expect(stops.map((s) => [attr(s, 'offset'), attr(s, 'stop-color'), attr(s, 'stop-opacity')])).toEqual([
+      ['0', '#ffb4c8', undefined],
+      ['0.45', '#c878ff', '0.7'],
+      ['1', '#7850ff', '0'],
+    ]);
+  });
+});
+
+describe('exportSvg: edge cases', () => {
+  const card = (geometry: Shape['geometry'], paint: Shape['paint']): LogoDocument => ({
+    version: 'v',
+    width: 400,
+    height: 300,
+    background: null,
+    layers: [],
+    gradients: [],
+    shapes: [{ id: 'card', order: 0, geometry, paint, flat: { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 } }],
+    regions: [],
+  });
+  const stops = [
+    { offset: 0, color: { r: 0, g: 0, b: 0 }, opacity: 1 },
+    { offset: 1, color: { r: 255, g: 255, b: 255 }, opacity: 1 },
+  ];
+
+  it("keeps a diagonal own fade's lines of equal colour: (0,0) to (1,1) on a 200 × 100 rect runs from (0,0) to (80,160)", () => {
+    const doc = card({ kind: 'rect', x: 0, y: 0, width: 200, height: 100, rotation: 0 }, { kind: 'gradient', gradient: { kind: 'linear', x1: 0, y1: 0, x2: 1, y2: 1, stops } });
+    const g = exported(doc, 'gradient').gradients[0]!;
+    expect(['x1', 'y1', 'x2', 'y2'].map((k) => attr(g, k))).toEqual(['0', '0', '80', '160']);
+  });
+
+  it('writes a shared gradient only turned shapes use as their copies alone', () => {
+    const doc: LogoDocument = {
+      ...card({ kind: 'rect', x: 10, y: 10, width: 200, height: 100, rotation: 30 }, { kind: 'shared', gradientId: 'g' }),
+      gradients: [{ id: 'g', gradient: { kind: 'linear', x1: 0, y1: 0, x2: 100, y2: 0, stops } }],
+    };
+    expect(exported(doc, 'gradient').gradients.map((g) => attr(g, 'id'))).toEqual(['card-paint']);
+  });
+
+  it('a rounded rectangle is a rect with rx and ry', () => {
+    const doc = card({ kind: 'roundedRect', x: 0, y: 0, width: 100, height: 50, rx: 10, ry: 5, rotation: 0 }, { kind: 'solid', color: { r: 1, g: 2, b: 3 }, opacity: 1 });
+    const rect = exported(doc, 'gradient').drawn[0]!;
+    expect([rect.name, attr(rect, 'rx'), attr(rect, 'ry'), attr(rect, 'fill')]).toEqual(['rect', '10', '5', '#010203']);
+  });
+
+  it('throws ExportError for a document with no shapes, or none big enough to draw', () => {
+    expect(() => exportSvg({ ...everyKind(), shapes: [], gradients: [] })).toThrow(ExportError);
+    const speck = card({ kind: 'circle', cx: 10.2, cy: 10.2, r: 0.004 }, { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 });
+    expect(() => exportSvg(speck)).toThrow(ExportError);
+  });
+
+  it('drops a shape rounding leaves with nothing to draw, and keeps the rest', () => {
+    const doc = card({ kind: 'rect', x: 0, y: 0, width: 100, height: 50, rotation: 0 }, { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 });
+    doc.shapes.push({ ...doc.shapes[0]!, id: 'speck', order: 1, geometry: { kind: 'circle', cx: 20, cy: 20, r: 0.004 } });
+    expect(exported(doc, 'gradient').drawn.map((e) => attr(e, 'id'))).toEqual(['card']);
+  });
+});
+
+describe('exportSvg: samples', () => {
+  // The files the owner opens in Figma and Inkscape (fixtures/exports/README.md).
+  // `npx vitest run -u` rewrites them after a change to export.
+  it.each(fixtures)('%s: the committed samples are what export makes now', async (name, doc) => {
+    await expect(exportSvg(doc)).toMatchFileSnapshot(`../../../fixtures/exports/${name}.svg`);
+    await expect(exportSvg(doc, { version: 'flat' })).toMatchFileSnapshot(`../../../fixtures/exports/${name}-flat.svg`);
+  });
+});
