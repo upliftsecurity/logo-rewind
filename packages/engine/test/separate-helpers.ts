@@ -141,9 +141,9 @@ export function fadingGlow(sigma: number, colour: RGB): { image: RgbaImage; opac
 
 // ---------------------------------------------------------------------------
 // Effects v1 doesn't rebuild. An ellipse (420 × 320, light background) filled
-// with fine noise of ±20 per channel (texture), or with detail at several
-// scales (photo-like); and a disc on a dark background (600 × 600) with
-// small four-point stars around and over it (sparkles).
+// with a fine pattern, a 2 px checker of ±20 per channel (texture), or with
+// detail at several scales (photo-like); and a disc on a dark background
+// (600 × 600) with small four-point stars around and over it (sparkles).
 
 function filledEllipse(fill: (x: number, y: number, rnd: () => number) => RGB): RgbaImage {
   const W = 420;
@@ -161,7 +161,7 @@ function filledEllipse(fill: (x: number, y: number, rnd: () => number) => RGB): 
 }
 
 export function texturedImage(): RgbaImage {
-  return filledEllipse((x, y, rnd) => [120, 60, 160].map((v) => v + (rnd() * 2 - 1) * 20) as RGB);
+  return filledEllipse((x, y) => [120, 60, 160].map((v) => v + (((x >> 1) + (y >> 1)) & 1 ? 20 : -20)) as RGB);
 }
 
 export function photoLikeImage(): RgbaImage {

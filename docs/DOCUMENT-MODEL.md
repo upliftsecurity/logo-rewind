@@ -31,7 +31,7 @@ Angles are in degrees. A positive rotation turns clockwise on screen, as SVG's
 | `version` | The id of this version on the timeline (any non-empty string; see Steps). |
 | `width`, `height` | The size of the logo coordinate space. |
 | `background` | The original's background colour, or `null` when the original is transparent or the background isn't known yet. |
-| `layers` | Raster layers: the working image, shape-label maps, and what separation keeps: paint samples, outlines and glows. |
+| `layers` | Raster layers: the working image, shape-label maps, and what separation keeps beside them, such as paint samples and outlines. |
 | `gradients` | Shared gradients, which several shapes can use. |
 | `shapes` | The logo's shapes. |
 | `regions` | Groups of shapes that carry flags, such as lettering. |

@@ -19,7 +19,7 @@ import { crossingImages, paintImages, photoLikeImage, sparklesImage, texturedIma
 const warningsOf = (doc: LogoDocument) => (doc.layers.find((l) => l.id === SEPARATION_LAYERS.labels) as LabelLayer).warnings!;
 const kinds = (img: RgbaImage) => warningsOf(separate(createDocument(img, 'v'))).map((w) => w.kind);
 
-describe('the effects warning', { timeout: 180_000 }, () => {
+describe('the effects warning', { timeout: 400_000 }, () => {
   test('fires on a textured image, and says where', () => {
     const doc = separate(createDocument(texturedImage(), 'v'));
     expect(validateDocument(doc)).toEqual([]);

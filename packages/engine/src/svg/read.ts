@@ -268,7 +268,7 @@ class Reader {
       const kind = a.get('kind');
       const labels = (a.get('labels') ?? '').split(/\s+/).filter(Boolean).map(Number);
       if (numbers.length % 4 !== 0) {
-        this.warn(`Layer "${layerId}" has a warning with incomplete places, left out`);
+        this.warn(`A warning on layer "${layerId}" has incomplete places and was left out`);
       } else if (kind === 'shading-order' && labels.length === 2) {
         warnings.push({ kind, labelIds: [labels[0]!, labels[1]!], places });
       } else if (kind === 'texture' && a.has('share')) {
@@ -276,7 +276,7 @@ class Reader {
       } else if (kind === 'sparkles' && a.has('count')) {
         warnings.push({ kind, count: Number(a.get('count')), places });
       } else {
-        this.warn(`Layer "${layerId}" has a warning of an unknown kind or incomplete, left out`);
+        this.warn(`A warning on layer "${layerId}" is incomplete or of an unknown kind and was left out`);
       }
     }
     return warnings;
