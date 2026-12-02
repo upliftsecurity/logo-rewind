@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RgbaImage } from '@logo-rewind/engine';
 import { CanvasRasterizer } from './canvas-rasterizer.ts';
 import { EngineClient } from './engine-client.ts';
@@ -47,7 +47,9 @@ export function App() {
   }
   const openFile = (file: File) => openBytes(file.name || 'Pasted image', () => file.arrayBuffer());
 
-  useEffect(() => {
+  // Layout effects run as the page is updated, not a frame later, so the
+  // listener is there as soon as the page loads.
+  useLayoutEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const file = e.clipboardData?.files[0];
       if (!file) return;
@@ -148,8 +150,10 @@ function ImageView({ image }: { image: OpenedImage }) {
   const [opacity, setOpacity] = useState(50);
   const [difference, setDifference] = useState(false);
 
-  useEffect(() => draw(base.current, { width: image.width, height: image.height, data: new Uint8ClampedArray(image.pixels) }), [image]);
-  useEffect(() => {
+  // Draw in the same step that puts the canvases on the page, so a canvas is
+  // never on show blank, even for a frame.
+  useLayoutEffect(() => draw(base.current, { width: image.width, height: image.height, data: new Uint8ClampedArray(image.pixels) }), [image]);
+  useLayoutEffect(() => {
     if (overlay) draw(top.current, overlay.pixels);
   }, [overlay]);
 

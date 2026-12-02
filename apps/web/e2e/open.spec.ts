@@ -9,6 +9,12 @@ test.beforeAll(async ({}, info) => {
 });
 
 test.beforeEach(async ({ page }) => {
+  // Hold back animation frames, as a slow or busy machine can. Anything the
+  // page did a frame late (drawing an image, listening for pastes) would then
+  // be missing whenever these tests look, not only on a slow CI runner.
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = () => 0;
+  });
   await page.goto('/');
 });
 
