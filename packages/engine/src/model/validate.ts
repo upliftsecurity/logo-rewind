@@ -9,7 +9,7 @@ import type {
   Segment,
   SolidPaint,
 } from './types.ts';
-import { isValidColor } from './color.ts';
+import { colorsEqual, isValidColor } from './color.ts';
 import { localBounds } from './geometry.ts';
 import { isInvertible } from './matrix.ts';
 
@@ -129,6 +129,9 @@ function checkLabelPaints(paints: LabelPaint[], layer: string, errors: string[])
     if (p.fit.kind === 'solid') checkSolid(p.fit, `${where} fit`, errors);
     else if (p.fit.kind === 'linear' || p.fit.kind === 'radial') checkGradient(p.fit, `${where} fit`, errors);
     else errors.push(`${where}: fit must be a solid paint or a gradient`);
+    if (p.kind === 'solid' && !(p.fit.kind === 'solid' && colorsEqual(p.fit.color, p.flat.color) && p.fit.opacity === p.flat.opacity)) {
+      errors.push(`${where}: a solid shape's fit must be its flat colour`);
+    }
     if (!(Number.isFinite(p.fitMean) && p.fitMean >= 0 && Number.isFinite(p.fitP95) && p.fitP95 >= 0)) {
       errors.push(`${where}: fit differences must be finite and not negative`);
     }

@@ -1,6 +1,6 @@
-// Fitting each shape's paint: a flat colour, or a straight (linear), circular
-// or oval (radial with a transform) gradient with 2 or 3 stops, the gradients
-// SVG draws. Fits are least squares in gamma-encoded sRGB, the space SVG
+// Fitting each shape's paint: its flat colour, or a straight (linear),
+// circular or oval (radial with a transform) gradient with 2 or 3 stops, the
+// gradients SVG draws. Fits are least squares in gamma-encoded sRGB, the space SVG
 // gradients interpolate in, and are judged by CIEDE2000 against the original
 // inside the shape, 2 px in from its edge. Phase 0's fit
 // (experiments/phase-0/lib/paint.mjs) plus ovals, and 3-colour fits that
@@ -28,7 +28,7 @@ export const PAINT = {
   FADE_MEAN_GAIN: 1,
 };
 
-/** The paint kept for a shape: the flat colour when it is solid, otherwise the best gradient, in logo coordinates. */
+/** The paint kept for a shape: its flat colour when it is solid, otherwise the best gradient, in logo coordinates. */
 export type PaintFit = SolidPaint | Gradient;
 
 export interface FitResult {
@@ -274,12 +274,18 @@ const clampLogK = (lk: number) => Math.max(-Math.log(PAINT.OVAL_ASPECT), Math.mi
 const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, oval2: 1, linear3: 2, radial3: 2, oval3: 2 };
 
 /**
- * Fits the paint of the shape marked `label` and applies #4's rule: the best
- * gradient is the one with the lowest 95th percentile; the shape is complex
- * when even that is over COMPLEX_P95, otherwise solid when no gradient lowers
- * the mean from the flat colour's by FADE_MEAN_GAIN or more, else a fade.
+ * Fits the paint of the shape marked `label`, whose flat colour is `flat`, and
+ * applies #4's rule: the best gradient is the one with the lowest 95th
+ * percentile; the shape is complex when even that is over COMPLEX_P95,
+ * otherwise solid when no gradient lowers the mean from the flat colour's by
+ * FADE_MEAN_GAIN or more, else a fade. A solid shape keeps its flat colour.
  */
-export function fitPaint(img: { width: number; height: number; data: Uint8ClampedArray }, labels: Int32Array, label: number): FitResult {
+export function fitPaint(
+  img: { width: number; height: number; data: Uint8ClampedArray },
+  labels: Int32Array,
+  label: number,
+  flat: Color,
+): FitResult {
   const { width: w, height: h } = img;
   const mask = new Uint8Array(w * h);
   let x0 = w;
@@ -309,13 +315,7 @@ export function fitPaint(img: { width: number; height: number; data: Uint8Clampe
   const candidates: FitResult['candidates'] = [];
   const add = (name: string, fit: PaintFit) => candidates.push({ name, fit, ...score(fit, scoreSet) });
 
-  // Flat: the mean colour.
-  const mean = [0, 1, 2].map((c) => {
-    let s = 0;
-    for (let i = 0; i < scoreSet.n; i++) s += scoreSet.cs[i * 3 + c]!;
-    return Math.round(s / scoreSet.n);
-  });
-  add('flat', { kind: 'solid', color: { r: mean[0]!, g: mean[1]!, b: mean[2]! }, opacity: 1 });
+  add('flat', { kind: 'solid', color: { r: flat.r, g: flat.g, b: flat.b }, opacity: 1 });
 
   // Straight: the direction searched for each colour count.
   const setLinear = (ts: Float64Array, X: Samples, deg: number) => {
@@ -465,11 +465,11 @@ export function fitPaint(img: { width: number; height: number; data: Uint8Clampe
   }
 
   // #4's rule.
-  const flat = candidates[0]!;
+  const solid = candidates[0]!;
   const gradients = candidates.slice(1);
   const best = gradients.slice().sort((a, b) => a.p95 - b.p95 || COMPLEXITY[a.name]! - COMPLEXITY[b.name]!)[0]!;
-  const gain = flat.mean - Math.min(...gradients.map((c) => c.mean));
+  const gain = solid.mean - Math.min(...gradients.map((c) => c.mean));
   const kind: PaintKind = best.p95 > PAINT.COMPLEX_P95 ? 'complex' : gain < PAINT.FADE_MEAN_GAIN ? 'solid' : 'fade';
-  const kept = kind === 'solid' ? flat : best;
+  const kept = kind === 'solid' ? solid : best;
   return { kind, fit: kept.fit, mean: kept.mean, p95: kept.p95, candidates };
 }

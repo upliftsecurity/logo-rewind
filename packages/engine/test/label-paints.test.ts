@@ -14,7 +14,7 @@ const paints: LabelPaint[] = [
     labelId: 1,
     flat: { kind: 'solid', color: { r: 12, g: 42, b: 90 }, opacity: 1 },
     kind: 'solid',
-    fit: { kind: 'solid', color: { r: 13, g: 43, b: 91 }, opacity: 1 },
+    fit: { kind: 'solid', color: { r: 12, g: 42, b: 90 }, opacity: 1 },
     fitMean: 0.3417,
     fitP95: 0.72,
   },
@@ -71,7 +71,9 @@ describe('label paints', () => {
       { ...paints[0]!, labelId: 3, kind: 'glossy' as LabelPaint['kind'] },
       { ...paints[0]!, labelId: 3, fitMean: -1 },
       { ...paints[1]!, labelId: 4, fit: { ...paints[1]!.fit, stops: stops.slice(0, 1) } as LabelPaint['fit'] },
-      { ...paints[0]!, labelId: 5, flat: { kind: 'solid', color: { r: 300, g: 0, b: 0 }, opacity: 1 } },
+      { ...paints[1]!, labelId: 5, flat: { kind: 'solid', color: { r: 300, g: 0, b: 0 }, opacity: 1 } },
+      { ...paints[0]!, labelId: 6, fit: { kind: 'solid', color: { r: 13, g: 43, b: 91 }, opacity: 1 } },
+      { ...paints[0]!, labelId: 7, fit: paints[1]!.fit },
     ];
     const errors = validateDocument(documentWith(bad));
     expect(errors).toEqual([
@@ -81,6 +83,8 @@ describe('label paints', () => {
       'layer shapes paint of label 3: fit differences must be finite and not negative',
       'layer shapes paint of label 4 fit: needs 2 or 3 stops, has 1',
       'layer shapes paint of label 5 flat colour: colour channels must be integers 0-255',
+      "layer shapes paint of label 6: a solid shape's fit must be its flat colour",
+      "layer shapes paint of label 7: a solid shape's fit must be its flat colour",
     ]);
   });
 });

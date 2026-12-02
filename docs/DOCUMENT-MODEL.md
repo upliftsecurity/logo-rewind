@@ -199,8 +199,8 @@ document that has any:
 - Label IDs from 1 to 65535; regions name existing shapes; raster data has
   the length its size says.
 - Label paints: one per label at most, a `flat` and a solid or gradient `fit`
-  that are valid paints, a known `kind`, and fit differences that are finite
-  and not negative.
+  that are valid paints, a known `kind`, a solid shape's `fit` the same as its
+  `flat`, and fit differences that are finite and not negative.
 
 ## SVG form
 

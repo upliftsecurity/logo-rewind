@@ -53,11 +53,12 @@ export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number)
   const ids = Array.from({ length: count }, (_, k) => k + 1);
   const flats = flatColours(imageToLab(frame), labels, frame.width, frame.height, ids);
   return ids.map((l) => {
-    const f = fitPaint(frame, labels, l);
     const c = flats.get(l)!;
+    const flat = labToRgb(c[0], c[1], c[2]);
+    const f = fitPaint(frame, labels, l, flat);
     return {
       labelId: l,
-      flat: { kind: 'solid', color: labToRgb(c[0], c[1], c[2]), opacity: 1 },
+      flat: { kind: 'solid', color: flat, opacity: 1 },
       kind: f.kind,
       fit: f.fit,
       fitMean: f.mean,
