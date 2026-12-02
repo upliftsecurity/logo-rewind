@@ -36,14 +36,19 @@ export const TRAITS: readonly Trait[] = [
 /** A pixel of source.png: x from the left, y from the top, both whole numbers. */
 export type Point = [x: number, y: number];
 
+/**
+ * One object of one colour, as the designer drew it. Pieces that another
+ * object cuts apart stay one shape, and so does a part the image paints in a
+ * colour the designer didn't intend (see fixtures/logos/README.md).
+ */
 export interface FixtureShape {
   id: string;
   paint: PaintKind;
   description: string;
   /**
    * Pixels inside the shape, at least 3 px from its outline, where it is most
-   * opaque. Every visible piece of the shape has at least one; a shape that
-   * another shape cuts into pieces has one per piece.
+   * opaque. Every visible piece of the shape has at least one, and so does
+   * each part of it painted in another colour.
    */
   points: Point[];
 }

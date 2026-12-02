@@ -9,32 +9,18 @@
   },
   "shapes": [
     {
-      "id": "k-stem-outline",
+      "id": "k-outline",
       "paint": "solid",
-      "description": "Navy outline of the K's stem: a tall rectangle, outer edges x 406-514, y 296-785. Its right side is hidden inside the eye between the two lids (about y 485 to 620), so the outline is open there.",
+      "description": "Navy outline of the K, in three pieces because the eye lies over it. The stem's outline is a tall rectangle, outer edges x 406-514, y 296-785, open on its right side inside the eye (about y 485 to 620). The upper arm's outline is a flat top edge (about x 744-898 at y 296-312) and two parallel sides running down-left at about 45 degrees to the eye's upper lid. The leg's outline is a flat bottom edge (about x 699-874 at y 769-785) and two parallel sides running up-left at about 45 degrees to the eye's lower lid.",
       "points": [
         [
           414,
           540
-        ]
-      ]
-    },
-    {
-      "id": "k-arm-outline",
-      "paint": "solid",
-      "description": "Navy outline of the K's upper arm: a flat top edge (about x 744-898 at y 296-312) and two parallel sides running down-left at about 45 degrees. Both sides end at the eye's upper lid, so the outline is open at the bottom.",
-      "points": [
+        ],
         [
           820,
           304
-        ]
-      ]
-    },
-    {
-      "id": "k-leg-outline",
-      "paint": "solid",
-      "description": "Navy outline of the K's leg: a flat bottom edge (about x 699-874 at y 769-785) and two parallel sides running up-left at about 45 degrees. Both sides end at the eye's lower lid, so the outline is open at the top.",
-      "points": [
+        ],
         [
           790,
           777

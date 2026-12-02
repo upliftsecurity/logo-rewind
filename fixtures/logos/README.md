@@ -52,16 +52,29 @@ expected to flag rather than rebuild). Until phase 4b can tell paint kinds
 apart itself, the measuring tools judge the colour of solid shapes and
 simple fades only: `colorJudgedShapes(manifest)` lists them.
 
+### Shapes
+
+A shape is one object of one colour, as the designer drew it. Pieces of one
+object that another object cuts apart stay one shape: the outlined K in
+`concept-d-kansei-eye`, cut in three by the eye, is one shape. Parts of one
+colour that touch stay one shape. Where the image paints part of an object
+in a colour the designer didn't intend, that part stays in the object's
+shape: the dark blue-teal patch where the orbit in `concept-e-kansei-orbit`
+crosses the K's stem is part of the orbit. Letters follow the same rule, one
+shape per letter, except that a part of a letter in a colour of its own,
+such as the i's dot in `concept-c-kansei`, is a shape of its own.
+
 ### Points
 
 `points` are pixels of `source.png`, `[x, y]` with x from the left and y
 from the top, counted from 0. Each lies at least 3 px inside its shape (or,
 for a glow, where the glow is strongest), where the shape is most opaque.
-Every visible piece of a shape has at least one point. A shape that another
-shape cuts into pieces has one per piece: the orbit in
-`concept-e-kansei-orbit` is cut in two where it crosses the K. A shape may
-have more points than pieces, such as the wordmark K in `concept-c-kansei`,
-whose arms meet its stem through a bridge only 1 to 2 px wide.
+Every visible piece of a shape has at least one point, and so does each
+part of it painted in another colour: in `concept-e-kansei-orbit`, the K
+has three, because the orbit cuts it in three, and the orbit has three, its
+two teal pieces and the dark patch between them. A shape may have more
+points than pieces, such as the wordmark K in `concept-c-kansei`, whose
+arms meet its stem through a bridge only 1 to 2 px wide.
 
 Points are for matching a separated region to a manifest shape: the region
 that contains a shape's points is that shape. A test checks that every point
