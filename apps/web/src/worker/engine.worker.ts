@@ -6,24 +6,33 @@
 // open, so no tab removes a logo another has open.
 import {
   CappedStore,
+  ExportError,
   HistoryCapError,
   MemoryStore,
   Timeline,
   createDocument,
   decodePng,
   documentToSvg,
+  exportSvg,
+  faviconSet,
   hasTransparency,
   prepareImage,
   versionPicture,
+  type FaviconOptions,
   type JsonValue,
   type LogoDocument,
+  type Rasterizer,
   type RgbaImage,
   type TimelineOptions,
   type TimelineStore,
+  type VersionId,
   type VersionPicture,
 } from '@logo-rewind/engine';
 import {
   HISTORY_CAP,
+  type ExportFile,
+  type FaviconChoices,
+  type FaviconExport,
   type History,
   type ImageFormat,
   type ImageInfo,
@@ -73,7 +82,7 @@ const live = new Map<string, Timeline>();
 /** Each lock this tab holds, by timeline id: how to let go of it, and when it is gone. */
 const held = new Map<string, { letGo: () => void; gone: Promise<unknown> }>();
 
-/** The current version's document, or null when no logo is open. Export and later steps read the logo through this. */
+/** The current version's document, or null when no logo is open. Later steps read the logo through this; export names the version it reads. */
 export async function currentDocument(): Promise<LogoDocument | null> {
   return timeline ? timeline.document() : null;
 }
@@ -340,8 +349,67 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
     case 'forward':
       await (await timelineFor(req.timeline)).forward();
       break;
+    case 'export-svg': {
+      const doc = await exportDocument(req);
+      return { id: req.id, type: 'svg', text: await exporting(async () => exportSvg(doc, { version: req.svg })) };
+    }
+    case 'favicon': {
+      const doc = await exportDocument(req);
+      return { id: req.id, type: 'favicon', favicon: await exporting(() => favicon(req.id, doc, req.version, req.choices)) };
+    }
   }
   return { id: req.id, type: 'history', history: await historyOf(timeline!) };
+}
+
+type ExportRequest = Extract<WorkerRequest, { type: 'export-svg' | 'favicon' }>;
+
+/**
+ * Export requests' documents, by request id. Each is read in turn with the
+ * timeline's requests; the export itself runs beside them (see the message
+ * listener).
+ */
+const exportDocuments = new Map<number, Promise<LogoDocument>>();
+
+function exportDocument(req: ExportRequest): Promise<LogoDocument> {
+  const doc = exportDocuments.get(req.id)!;
+  exportDocuments.delete(req.id);
+  return doc;
+}
+
+/** The latest favicon request. A set asked for before it stops at its next drawing. */
+let latestFavicon = 0;
+
+/** Runs export work; its errors about the document are written for the visitor. */
+async function exporting<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    if (e instanceof ExportError) throw new UserError(`${e.message}.`);
+    throw e;
+  }
+}
+
+/**
+ * A version's favicon set, with the choices made, for request `id`. Its bytes
+ * are fresh, so they can move to the page. A newer favicon request stops it.
+ */
+async function favicon(id: number, doc: LogoDocument, version: VersionId, choices: FaviconChoices): Promise<FaviconExport> {
+  const tile = choices.tile === 'background' ? doc.background : choices.tile;
+  const options: FaviconOptions = { appVersions: choices.appVersions, tile, light: choices.light, dark: choices.dark };
+  const drawing: Rasterizer = {
+    rasterize: (svg, width, height) =>
+      latestFavicon === id ? rasterizer.rasterize(svg, width, height) : Promise.reject(new UserError('A newer favicon set was asked for.')),
+  };
+  const set = await faviconSet(doc, drawing, options);
+  return {
+    version,
+    files: set.files.map((f) => ({ name: f.name, type: f.type, bytes: f.bytes as ExportFile['bytes'] })),
+    zip: set.zip as FaviconExport['zip'],
+    colors: set.colors,
+    tabPaints: set.tabPaints,
+    tabIcons: set.tabIcons,
+    tile,
+  };
 }
 
 async function historyOf(t: Timeline): Promise<History> {
@@ -422,7 +490,11 @@ async function answer(req: WorkerRequest): Promise<void> {
         ? e.message
         : req.type === 'open'
           ? 'Something went wrong while opening this image.'
-          : 'Something went wrong with this logo’s history.';
+          : req.type === 'export-svg'
+            ? 'Something went wrong while making this SVG.'
+            : req.type === 'favicon'
+              ? 'Something went wrong while making the favicon set.'
+              : 'Something went wrong with this logo’s history.';
     res = { id: req.id, type: 'error', message };
   }
   const transfer: Transferable[] = [];
@@ -436,6 +508,10 @@ async function answer(req: WorkerRequest): Promise<void> {
   const picture = res.type === 'history' ? res.history.picture : res.type === 'picture' ? res.picture : null;
   if (picture?.content.kind === 'image' || picture?.content.kind === 'shape-map') transfer.push(picture.content.image.data.buffer);
   if (picture?.content.kind === 'shape-map') transfer.push(picture.content.labels.data.buffer);
+  if (res.type === 'favicon') {
+    // Each buffer once: a list naming one twice can't be sent.
+    transfer.push(...new Set([res.favicon.zip.buffer, ...res.favicon.files.map((f) => f.bytes.buffer)]));
+  }
   post(res, transfer);
 }
 
@@ -451,8 +527,10 @@ async function answerSmallSize(req: SmallSizeRequest): Promise<void> {
   post(res, res.type === 'small-view' ? [res.preview.data.buffer] : []);
 }
 
-/** Requests are answered one at a time, in the order they came; small-size requests run beside them. */
+/** Requests are answered one at a time, in the order they came; small-size requests and the export itself (below) run beside them. */
 let queue: Promise<void> = Promise.resolve();
+/** Export work, one request at a time, beside the queue: making a favicon set takes seconds, and moves through history shouldn't wait for it. */
+let exports: Promise<void> = Promise.resolve();
 
 self.addEventListener('message', (event: MessageEvent<WorkerSettings | WorkerRequest | SmallSizeRequest | RasterAnswer>) => {
   const msg = event.data;
@@ -467,6 +545,18 @@ self.addEventListener('message', (event: MessageEvent<WorkerSettings | WorkerReq
   }
   if (msg.type === 'small-open' || msg.type === 'small-view' || msg.type === 'small-close') {
     void answerSmallSize(msg);
+    return;
+  }
+  if (msg.type === 'export-svg' || msg.type === 'favicon') {
+    if (msg.type === 'favicon') latestFavicon = msg.id;
+    // The document is read in turn, so the version is the one the page had when it asked.
+    const doc = new Promise<LogoDocument>((resolve, reject) => {
+      queue = queue.then(() => timelineFor(msg.timeline).then((t) => t.document(msg.version)).then(resolve, reject));
+    });
+    // Its failure is answered by answer(); this keeps it from counting as unhandled meanwhile.
+    doc.catch(() => undefined);
+    exportDocuments.set(msg.id, doc);
+    exports = exports.then(() => answer(msg));
     return;
   }
   queue = queue.then(() => answer(msg));

@@ -101,6 +101,8 @@ export interface FaviconSet {
   colors: TabColor[];
   /** The colours the tab icons draw, each flat colour once, in the order of `colors`. */
   tabPaints: TabPaint[];
+  /** The tab icon as each mode shows it: the SVG favicon in that mode's colours, with no <style>. For previews. */
+  tabIcons: Record<TabMode, string>;
 }
 
 /** The tree showing `viewBox`, a square of the document, as wide and high as the square is in document units. */
@@ -235,8 +237,9 @@ export async function faviconSet(doc: LogoDocument, rasterizer: Rasterizer, opti
   const files: FaviconFile[] = [];
 
   // A shape whose flat colour is fully transparent has no colour to check; it keeps its own.
-  const lightDoc: LogoDocument = { ...doc, shapes: doc.shapes.map((s) => ({ ...s, flat: light.get(paintKey(s.flat)) ?? s.flat })) };
-  const tabTree = framed(cleanSvg(lightDoc, 'flat'), frameOf(doc, 'tab'));
+  const tabTreeIn = (paints: Map<string, SolidPaint>) =>
+    framed(cleanSvg({ ...doc, shapes: doc.shapes.map((s) => ({ ...s, flat: paints.get(paintKey(s.flat)) ?? s.flat })) }, 'flat'), frameOf(doc, 'tab'));
+  const tabTree = tabTreeIn(light);
   const tabSvg = svgFileText(tabTree);
   const ico = [];
   for (const size of FAVICON.ICO_SIZES) ico.push({ size, png: encodePng(await drawIcon(tabSvg, size, rasterizer)) });
@@ -263,5 +266,6 @@ export async function faviconSet(doc: LogoDocument, rasterizer: Rasterizer, opti
     snippet,
     colors,
     tabPaints: colors.map((c) => ({ key: c.key, light: light.get(c.key)!, dark: dark.get(c.key)! })),
+    tabIcons: { light: tabSvg, dark: svgFileText(tabTreeIn(dark)) },
   };
 }
