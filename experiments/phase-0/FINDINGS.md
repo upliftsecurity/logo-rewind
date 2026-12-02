@@ -36,10 +36,10 @@ Sizes are in pixels at the measurement scale: the logo's longer side is 1024 px.
   layer for glows that cross shapes, and a warning where shading decides
   which shape is on top (the knot).
 - **Several umbrella targets need adjusting** (see *The targets, tested*): IoU
-  ≥ 0.98 can't be met on Kansei's 40 px strokes even by a tracer; "no edge
-  more than 4 px off" fails on one ambiguous junction; the colour target
-  passes the knot's posterised bands; and VTracer's own settings already
-  beat the 60%-fewer-points target.
+  ≥ 0.98 isn't reliably met on Kansei's 40 px strokes even by a tracer (6
+  to 9 of 10 shapes); "no edge more than 4 px off" fails on one ambiguous
+  junction; the colour target passes the knot's 6-colour bands; and VTracer's
+  own settings already beat the 60%-fewer-points target.
 
 ## What was run
 
@@ -66,7 +66,7 @@ original. The methods:
 | VTracer | VTracer 1.0.0 (official WebAssembly build), defaults |
 | ImageTracerJS | ImageTracerJS 1.2.6, defaults, given the quantized palette |
 | Sketch | The separated shapes (see *Separating shapes from paint*), traced by VTracer at its defaults and filled with each shape's fitted gradient. VTracer on the shape-label image is the umbrella's point-count baseline |
-| Sketch simplified | The same, with VTracer 1.0's seam-free `cutout` mode and `simplify 1.5` |
+| Sketch simplified | The same, with VTracer 1.0's `cutout` mode (shared boundaries) and `simplify 1.5` |
 | Claude draft / final | Claude Opus 5.5 (xhigh) drawing each logo by hand: a draft, then two revision rounds, each comparing its render with the original |
 
 How the Claude redraw worked, from its own notes
@@ -99,11 +99,13 @@ These are what a rebuild has to correct, and how big they are.
   concave sides 108.1 to 110.6. Curved outline stretches fit a circle within
   1.5 px on all three logos.
 - **Near-symmetry, not exact.** The lotus mirrors about x = 537 with logo IoU
-  0.994; its wings mirror each other within 1.4 px. The knot is not square:
-  its four loop centres form a 215 × 154 px rectangle, so a quarter turn
-  overlaps only 0.74, and its over/under weave breaks the mirror (0.87).
-  Whether that's intended is the owner's call; a rebuild that "fixes"
-  symmetry would change the design.
+  0.994; its wings mirror each other within 1.4 px. The knot's outline
+  mirrors left to right and top to bottom: its four outer arcs' centres sit
+  within about 2 px of mirror images. But it is not square. The centres form
+  a 215 × 154 px rectangle, so a quarter turn overlaps only 0.74. Its shading
+  also differs side to side with the weave, so its visible shapes mirror at
+  only 0.87. Whether the knot's proportions are intended is the owner's call;
+  a rebuild that "squares" it would change the design.
 - **Widths are even.** At mid x-height Kansei's vertical stems measure 38 to
   40 px (K, a, n, n, i); the knot's bands 96 to 102 px wherever they're
   measured cleanly.
@@ -150,7 +152,9 @@ but 2 px or less on these inputs. The large problems come from the paint
 - **Seams.** Potrace, traced one colour at a time, leaves hairline gaps where
   colour layers meet: 829 to 4,006 px of background showing through inside
   the logo. VTracer's stacked layers leave 25 to 183 px, ImageTracerJS's 1 px
-  outline strokes 185 to 600.
+  outline strokes 185 to 600. Shapes that only touch along a shared boundary
+  show hairlines even when the geometry has no gap (see *Watch the seams*
+  under *Recommendations*).
 - **Specks.** 0 to 5 paths under 30 px² per logo.
 - **Dark fade ends turn solid.** Where a glow or shading darkens towards the
   background, the quantized colour is dark but opaque. Lifted off the
@@ -234,9 +238,14 @@ geometry fitting**, not on a Claude redraw.
   IoU target.
 - *Why VTracer.* It is MIT/Apache licensed (Potrace is GPL), ships an
   official WebAssembly build on npm (`@visioncortex/vtracer`) that runs in
-  the browser and in Node, and its 1.0 `cutout` mode gives shapes shared,
-  seam-free boundaries. Stacked mode leaves 25 to 183 px of seams; Potrace's
-  per-layer traces leave up to 4,006.
+  the browser and in Node, and its 1.0 `cutout` mode gives neighbouring
+  shapes one shared boundary, which phase 4 can fit once for both.
+- *Watch the seams.* Shapes that only touch along a shared boundary still
+  show faint hairlines when rendered, because each edge is anti-aliased on
+  its own: 24 to 1,262 px for the separated shapes in `cutout` mode, against
+  0 to 1 px in stacked mode, where each shape runs under its neighbour.
+  Export (phase 8) should stack shapes or overlap them slightly. Potrace's
+  per-layer traces leave up to 4,006 px.
 - *Why fitting is worth it.* The AI geometry is within 2 px of true lines
   and 1.5 px of true arcs, so replacing traced curves with lines, arcs and
   circles stays inside the 2 px edge rule. It removes the points tracers
@@ -343,9 +352,10 @@ These are proposals; the owner signs off on any change.
 | Kansei | 10 / 11 | 11 / 11 | The leaf fails (p95 22.8) only because part of its outline is more than 4 px off, so background pixels fall inside the measured area. Inside both outlines: 0.9 / 1.9 |
 
 - **Mean ΔE 5 is reachable** with hand-placed 2 to 5 stop gradients and
-  overlays: 23 of 25 shape means meet it (the lotus's centre at 6.2, a knot facet at 5.03). **The p95 of 10 is the binding
-  limit**, and it mixes two errors: paint, and outline error that puts the
-  wrong colour inside the shape.
+  overlays: 23 of 25 shape means meet it (the lotus's centre at 6.2, a knot
+  facet at 5.03). **The p95 of 10 is the binding limit**, and it mixes two
+  errors: paint, and outline error that puts the wrong colour inside the
+  shape.
   *Proposal:* measure colour inside both the original's and the result's
   outline (each eroded by 2 px), so outline errors are judged once, by the
   edge rule.
@@ -353,8 +363,8 @@ These are proposals; the owner signs off on any change.
   are shaded in more than one direction, and no 2 to 3 stop gradient fits
   them within p95 10 even in principle (best fits: 12.3 to 19.9).
   *Proposal:* a shape is solid or a simple fade when its best 2 to 3 stop
-  linear, radial or elliptical fit to the original reaches p95 ≤ 10 (phase
-  2's separation reports this). Other shapes are complex shading, covered by
+  linear or radial fit to the original reaches p95 ≤ 10 (phase 0's
+  separation reports this for each shape, in `fixtures/separation/`). Other shapes are complex shading, covered by
   v1's warning. On that definition, the redraw meets the target on both of the
   lotus's simple shapes, 4 of the knot's 5, and, inside both outlines, all 11
   of Kansei's.
@@ -379,4 +389,52 @@ straight run of 80 px or more is one segment, with no anchor points between
 its ends, and every circle is one circle or four arcs. The phase 0 defect
 analysis measures both (`scripts/defects.mjs`).
 
-<!-- FIRST-RUN -->
+## Differences from the first run
+
+The first run's findings (338 lines, Claude Sonnet for the experiment; not in
+this repository) reach the same main conclusions: tracer plus fitting for
+phases 3 and 4, no Claude redraw in v1 and so no new phase issue, background
+first for phase 2's split, one fade per shape plus an overlay layer for 4b,
+and the same list of problems (points on lines, bands, fades into the
+background, shading that decides the order, creases, near-symmetry, seams,
+small sizes). Where the two differ, and why:
+
+| | First run | This run | Why they differ |
+|---|---|---|---|
+| Quantized palette | 8 colours for every input | 6, 6 and 4, picked by an error curve, with anti-aliased blends and slivers removed | This run's cleaner start gives far fewer traced points and paths: VTracer 1,434 / 2,194 / 753 points here against 2,764 / 3,601 / 4,305; ImageTracerJS 26 to 27 paths here against 585 to 806. ImageTracerJS was also given the quantized palette here, so it didn't quantize again. The tracer counts in the two runs measure different inputs, not different tracers |
+| What outlines are scored against | The quantized image's outline (the first run noted this favours the tracers) | The original's own hard edges and its separated shapes, through the same detector as each result | This run's reference doesn't favour the tracers. The tracers still place outlines better than the hand redraw (95.5 to 99.6% of edges within 2 px, against 74 to 87%), so the first run's conclusion holds on a fairer reference |
+| Claude redraw of Kansei | Claude Sonnet 5, inside the working session, with edge readouts and corner-finding on the quantized mask; outline IoU 0.894, colour mean 6.1, p95 42.9 | Claude Opus 5.5 at xhigh in its own session, coordinates read by eye; per-letter IoU 0.884 to 0.977, colour within target on all 11 shapes inside both outlines | The first run couldn't tell whether lettering or the model was to blame. With a stronger model and fewer aids, Kansei came out much closer, but its lettering is still the redraw's weakest geometry (no letter at IoU 0.98, 78.5% of edges within 2 px). Both explanations were partly right |
+| The knot's star in the redraw | 6 to 8 px too small, IoU 0.80 | IoU 0.897 | A small concave shape is a weak spot for hand drawing in both runs |
+| Points target | "No change: the redraw shows 97 to 98% fewer is possible", counted against VTracer on the quantized image | VTracer 1.0's own `cutout` + `simplify` already uses 76 to 88% fewer than the umbrella's baseline (VTracer at defaults on the shape-label image) | The first run counted against a different baseline, a trace of the quantized image, with several times more points. Against the umbrella's own baseline, the target doesn't show that geometry was recognised (see *The point target*) |
+| Edge rule | Proposed and approved on 2026-12-01: 99% within 2 px, none beyond 4 px, because the old rule failed on one stray pixel | The approved rule still fails on one ambiguous junction (11 to 12 px at the K mark's slit tip); proposes 99.8% within 4 px instead | Kansei wasn't scored against its own edges in the first run, so the junction never showed |
+| Thin shapes | "Use the edge rule alone for smaller or thinner shapes", with thinness undefined | Proposes judging IoU only on shapes at least 100 px thick | The same direction, made measurable |
+| Colour target | "No change"; noted that outline drift shows up as colour error | Proposes scoring inside both outlines, defining a simple fade, and a target against banding | The first run named the outline-drift problem and left it. The knot's banded trace passing the colour target is new in this run |
+| Symmetry | The knot mirrors left to right and top to bottom within a few pixels | The same for its outline; it is not square (quarter turn 0.74) | The quarter-turn check is new |
+| Raw image | VTracer on the uncropped image traces the backdrop as a shape | Not repeated | Cropping and separating first were already settled |
+
+Two decisions from the first run carry over: fades into the background fade
+to transparent (the owner's choice on 2026-12-01, followed here in the redraw
+prompt and in the small-size renders), and the umbrella's current targets are
+the ones the owner approved then. The proposals above build on them.
+
+**The knot's colour sampling.** This run's redraw sampled the knot's colours
+with an eyedropper before writing its draft; for the lotus and Kansei it
+sampled only during revisions. That changes what the knot's *draft* row
+means, not the comparison between tracers and the redraw:
+
+- Every final drawing used sampled colours, so the finals compare like with
+  like. The tracers' colours are also averages of real pixels (the quantized
+  palette is cluster means), so sampling puts the redraw on the same footing
+  as the tracers rather than ahead of them.
+- The sampling read colour only. The knot's geometry was read by eye, so its
+  outline scores (55.0% → 74.1% of edges within 2 px) are unaffected.
+- The knot's draft is not a "looking alone" draft for colour. Its colours
+  were already 7 of 8 shapes within target (worst 4.7 / 10.6), and revision
+  didn't improve them (final: 7 of 8, worst 5.0 / 12.5). So the knot can't
+  show whether revision improves colour. The lotus can: its draft, from
+  looking alone, had 2 of 6 shapes within target (worst 10.8 / 17.1), and
+  revision with sampling brought five of its shape means from 3.4 to 6.4
+  down to 3.1 to 3.7.
+- On colour the knot is a near tie either way: tracers 7 or 8 of 8 within
+  target (worst 5.0 / 8.6), the redraw 7 of 8. The lotus, where the
+  sampling followed the rules, is where the redraw's paint clearly wins.

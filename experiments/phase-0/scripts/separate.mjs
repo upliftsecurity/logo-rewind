@@ -96,7 +96,8 @@ export function separate(input) {
     for (let c = 0; c < 3; c++) { labelImg.data[i * 4 + c] = lc[c]; repaint.data[i * 4 + c] = Math.round(pc[c]); }
   }
   // VTracer on the shape-label image (defaults: the umbrella's baseline; and
-  // VTracer 1.0's seam-free cutout with curve simplification), then repainted.
+  // VTracer 1.0's cutout, with shared boundaries, and curve simplification),
+  // then repainted.
   const traced = normaliseRoot(vtracer.convertPixels(labelImg.data, w, h, TRACERS.vtracer.options), w, h);
   const tracedSimplified = normaliseRoot(vtracer.convertPixels(labelImg.data, w, h, TRACERS.vtracerShapes.options), w, h);
   const sketchSvg = repaintTrace(traced, shapes, prep.background);
