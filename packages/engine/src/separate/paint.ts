@@ -1,0 +1,475 @@
+// Fitting each shape's paint: a flat colour, or a straight (linear), circular
+// or oval (radial with a transform) gradient with 2 or 3 stops, the gradients
+// SVG draws. Fits are least squares in gamma-encoded sRGB, the space SVG
+// gradients interpolate in, and are judged by CIEDE2000 against the original
+// inside the shape, 2 px in from its edge. Phase 0's fit
+// (experiments/phase-0/lib/paint.mjs) plus ovals, and 3-colour fits that
+// search their own geometry.
+import type { Color, Gradient, GradientStop, Matrix, PaintKind, SolidPaint } from '../model/types.ts';
+import { applyToPoint, invert } from '../model/matrix.ts';
+import { deltaE2000, rgbToLab } from '../measure/color-math.ts';
+import { erode } from '../measure/raster-ops.ts';
+
+export const PAINT = {
+  /** Px left out along each shape's edge. */
+  INTERIOR_ERODE: 2,
+  /** Geometry is searched on every 4th pixel each way, and fits are scored on every 2nd. */
+  SEARCH_STRIDE: 4,
+  SCORE_STRIDE: 2,
+  /** Straight gradients: the direction is searched in steps of this many degrees, then refined. */
+  ANGLE_STEP: 3,
+  /** Circular gradients: centre candidates per axis, coarse then fine. */
+  RADIAL_GRID: 11,
+  /** An oval is at most this many times longer than wide. */
+  OVAL_ASPECT: 5,
+  /** Complex shading: even the best gradient's 95th percentile is over this. */
+  COMPLEX_P95: 10,
+  /** A fade: some gradient lowers the mean from the flat colour's by at least this. */
+  FADE_MEAN_GAIN: 1,
+};
+
+/** The paint kept for a shape: the flat colour when it is solid, otherwise the best gradient, in logo coordinates. */
+export type PaintFit = SolidPaint | Gradient;
+
+export interface FitResult {
+  kind: PaintKind;
+  fit: PaintFit;
+  /** CIEDE2000 between the kept fit and the original: mean and 95th percentile. */
+  mean: number;
+  p95: number;
+  /** Every candidate with its two numbers, for reports. */
+  candidates: { name: string; fit: PaintFit; mean: number; p95: number }[];
+}
+
+interface Samples {
+  /** x, y per pixel. */
+  px: Float64Array;
+  /** r, g, b per pixel. */
+  cs: Float64Array;
+  /** L, a, b per pixel. */
+  labs: Float64Array;
+  n: number;
+}
+
+function samples(img: { width: number; data: Uint8ClampedArray }, inner: Uint8Array, w: number, h: number, stride: number): Samples {
+  const px: number[] = [];
+  const cs: number[] = [];
+  const labs: number[] = [];
+  for (let y = 0; y < h; y += stride) {
+    for (let x = 0; x < w; x += stride) {
+      const i = y * w + x;
+      if (!inner[i]) continue;
+      const r = img.data[i * 4]!;
+      const g = img.data[i * 4 + 1]!;
+      const b = img.data[i * 4 + 2]!;
+      px.push(x, y);
+      cs.push(r, g, b);
+      labs.push(...rgbToLab(r, g, b));
+    }
+  }
+  return { px: Float64Array.from(px), cs: Float64Array.from(cs), labs: Float64Array.from(labs), n: px.length / 2 };
+}
+
+function solve(Ain: ArrayLike<number>, bin: ArrayLike<number>, k: number): number[] {
+  const A = Float64Array.from(Ain);
+  const b = Float64Array.from(bin);
+  for (let i = 0; i < k; i++) A[i * k + i]! += 1e-9;
+  for (let col = 0; col < k; col++) {
+    let piv = col;
+    for (let r = col + 1; r < k; r++) if (Math.abs(A[r * k + col]!) > Math.abs(A[piv * k + col]!)) piv = r;
+    if (piv !== col) {
+      for (let c = 0; c < k; c++) [A[col * k + c], A[piv * k + c]] = [A[piv * k + c]!, A[col * k + c]!];
+      [b[col], b[piv]] = [b[piv]!, b[col]!];
+    }
+    const d = A[col * k + col] || 1e-12;
+    for (let r = col + 1; r < k; r++) {
+      const m = A[r * k + col]! / d;
+      for (let c = col; c < k; c++) A[r * k + c]! -= m * A[col * k + c]!;
+      b[r]! -= m * b[col]!;
+    }
+  }
+  const x = new Array<number>(k).fill(0);
+  for (let r = k - 1; r >= 0; r--) {
+    let s = b[r]!;
+    for (let c = r + 1; c < k; c++) s -= A[r * k + c]! * x[c]!;
+    x[r] = s / (A[r * k + r] || 1e-12);
+  }
+  return x;
+}
+
+/**
+ * Least squares of each colour channel against [1, t] (no `tm`) or the hinge
+ * [1, t, max(0, t − tm)]: the coefficients per channel and the summed squared error.
+ */
+function fitLine(ts: Float64Array, cs: Float64Array, tm?: number): { coef: number[][]; sse: number } {
+  const k = tm === undefined ? 2 : 3;
+  const A = new Float64Array(9);
+  const B = new Float64Array(9);
+  let cc = 0;
+  const n = ts.length;
+  for (let i = 0; i < n; i++) {
+    const t = ts[i]!;
+    const f2 = k === 3 ? Math.max(0, t - tm!) : 0;
+    A[0]! += 1;
+    A[1]! += t;
+    A[2]! += f2;
+    A[4]! += t * t;
+    A[5]! += t * f2;
+    A[8]! += f2 * f2;
+    for (let c = 0; c < 3; c++) {
+      const v = cs[i * 3 + c]!;
+      B[c]! += v;
+      B[3 + c]! += t * v;
+      B[6 + c]! += f2 * v;
+      cc += v * v;
+    }
+  }
+  A[3] = A[1]!;
+  A[6] = A[2]!;
+  A[7] = A[5]!;
+  const M = k === 2 ? [A[0]!, A[1]!, A[3]!, A[4]!] : Array.from(A);
+  const coef: number[][] = [];
+  let fit = 0;
+  for (let c = 0; c < 3; c++) {
+    const b = k === 2 ? [B[c]!, B[3 + c]!] : [B[c]!, B[3 + c]!, B[6 + c]!];
+    const x = solve(M, b, k);
+    coef.push(x);
+    for (let j = 0; j < k; j++) fit += x[j]! * b[j]!;
+  }
+  return { coef, sse: cc - fit };
+}
+
+/** Hinge positions tried for a 3-colour fit: the 15th to 85th percentiles of t, in steps of 5. */
+const HINGES = Array.from({ length: 15 }, (_, k) => 0.15 + 0.05 * k);
+
+function quantileOf(sorted: Float64Array, q: number): number {
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
+}
+
+/** The best 3-colour fit along `ts`: its hinge and error. */
+function bestHinge(ts: Float64Array, cs: Float64Array): { tm: number; sse: number; coef: number[][] } {
+  const sorted = Float64Array.from(ts).sort();
+  let best: { tm: number; sse: number; coef: number[][] } | null = null;
+  for (const q of HINGES) {
+    const tm = quantileOf(sorted, q);
+    const r = fitLine(ts, cs, tm);
+    if (!best || r.sse < best.sse) best = { tm, ...r };
+  }
+  return best!;
+}
+
+const sse2 = (ts: Float64Array, cs: Float64Array) => fitLine(ts, cs).sse;
+const sse3 = (ts: Float64Array, cs: Float64Array) => bestHinge(ts, cs).sse;
+
+/** A small Nelder–Mead minimiser. */
+function nelderMead(f: (x: number[]) => number, x0: number[], steps: number[], iterations = 160): number[] {
+  const n = x0.length;
+  let pts = [x0.slice()];
+  for (let i = 0; i < n; i++) {
+    const p = x0.slice();
+    p[i]! += steps[i]!;
+    pts.push(p);
+  }
+  let vals = pts.map(f);
+  for (let it = 0; it < iterations; it++) {
+    const order = vals.map((_, i) => i).sort((a, b) => vals[a]! - vals[b]!);
+    pts = order.map((i) => pts[i]!);
+    vals = order.map((i) => vals[i]!);
+    const c = new Array<number>(n).fill(0);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) c[j]! += pts[i]![j]! / n;
+    const at = (s: number) => c.map((v, j) => v + s * (pts[n]![j]! - v));
+    const r = at(-1);
+    const fr = f(r);
+    if (fr < vals[0]!) {
+      const e = at(-2);
+      const fe = f(e);
+      if (fe < fr) {
+        pts[n] = e;
+        vals[n] = fe;
+      } else {
+        pts[n] = r;
+        vals[n] = fr;
+      }
+    } else if (fr < vals[n - 1]!) {
+      pts[n] = r;
+      vals[n] = fr;
+    } else {
+      const k = at(0.5);
+      const fk = f(k);
+      if (fk < vals[n]!) {
+        pts[n] = k;
+        vals[n] = fk;
+      } else {
+        for (let i = 1; i <= n; i++) {
+          pts[i] = pts[i]!.map((v, j) => pts[0]![j]! + 0.5 * (v - pts[0]![j]!));
+          vals[i] = f(pts[i]!);
+        }
+      }
+    }
+  }
+  return pts[vals.indexOf(Math.min(...vals))]!;
+}
+
+const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+
+/** Stops at t0, the hinge (if any) and t1, offsets mapped by `offset(t)`. */
+function stopsFrom(coef: number[][], t0: number, t1: number, tm: number | undefined, offset: (t: number) => number): GradientStop[] {
+  const at = (t: number): Color => {
+    const v = coef.map((c) => c[0]! + c[1]! * t + (c.length > 2 ? c[2]! * Math.max(0, t - tm!) : 0));
+    return { r: clamp8(v[0]!), g: clamp8(v[1]!), b: clamp8(v[2]!) };
+  };
+  const ts = tm === undefined ? [t0, t1] : [t0, tm, t1];
+  return ts.map((t) => ({ offset: Math.max(0, Math.min(1, offset(t))), color: at(t), opacity: 1 }));
+}
+
+/** A gradient's colour at a point in logo coordinates (SVG's pad spread). */
+export function gradientAt(g: Gradient, x: number, y: number, inverse?: Matrix): [number, number, number] {
+  let p = { x, y };
+  if (g.transform) p = applyToPoint(inverse ?? invert(g.transform), p);
+  let t: number;
+  if (g.kind === 'linear') {
+    const dx = g.x2 - g.x1;
+    const dy = g.y2 - g.y1;
+    t = ((p.x - g.x1) * dx + (p.y - g.y1) * dy) / (dx * dx + dy * dy || 1);
+  } else {
+    t = Math.hypot(p.x - g.cx, p.y - g.cy) / g.r;
+  }
+  const s = g.stops;
+  const rgb = (c: Color): [number, number, number] => [c.r, c.g, c.b];
+  if (t <= s[0]!.offset) return rgb(s[0]!.color);
+  for (let k = 1; k < s.length; k++) {
+    if (t <= s[k]!.offset) {
+      const a = s[k - 1]!;
+      const b = s[k]!;
+      const u = (t - a.offset) / (b.offset - a.offset || 1);
+      return [a.color.r + u * (b.color.r - a.color.r), a.color.g + u * (b.color.g - a.color.g), a.color.b + u * (b.color.b - a.color.b)];
+    }
+  }
+  return rgb(s[s.length - 1]!.color);
+}
+
+/** Mean and 95th percentile of CIEDE2000 between a paint and the samples. */
+function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
+  const d = new Float64Array(S.n);
+  const inverse = fit.kind !== 'solid' && fit.transform ? invert(fit.transform) : undefined;
+  let sum = 0;
+  for (let i = 0; i < S.n; i++) {
+    const c = fit.kind === 'solid' ? [fit.color.r, fit.color.g, fit.color.b] : gradientAt(fit, S.px[i * 2]!, S.px[i * 2 + 1]!, inverse).map(Math.round);
+    const lab = rgbToLab(c[0]!, c[1]!, c[2]!);
+    d[i] = deltaE2000(lab[0], lab[1], lab[2], S.labs[i * 3]!, S.labs[i * 3 + 1]!, S.labs[i * 3 + 2]!);
+    sum += d[i]!;
+  }
+  d.sort();
+  return { mean: sum / S.n, p95: quantileOf(d, 0.95) };
+}
+
+/** Oval distance: u along the angle, v across it divided by k. */
+function ovalDistance(dx: number, dy: number, ct: number, st: number, k: number): number {
+  return Math.hypot(dx * ct + dy * st, (-dx * st + dy * ct) / k);
+}
+
+const clampLogK = (lk: number) => Math.max(-Math.log(PAINT.OVAL_ASPECT), Math.min(Math.log(PAINT.OVAL_ASPECT), lk));
+
+/** Candidate names, simplest first within each colour count (ties in p95 go to the simpler). */
+const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, oval2: 1, linear3: 2, radial3: 2, oval3: 2 };
+
+/**
+ * Fits the paint of the shape marked `label` and applies #4's rule: the best
+ * gradient is the one with the lowest 95th percentile; the shape is complex
+ * when even that is over COMPLEX_P95, otherwise solid when no gradient lowers
+ * the mean from the flat colour's by FADE_MEAN_GAIN or more, else a fade.
+ */
+export function fitPaint(img: { width: number; height: number; data: Uint8ClampedArray }, labels: Int32Array, label: number): FitResult {
+  const { width: w, height: h } = img;
+  const mask = new Uint8Array(w * h);
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let i = 0; i < w * h; i++) {
+    if (labels[i] !== label) continue;
+    mask[i] = 1;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x1 < 0) throw new Error(`No pixels carry label ${label}`);
+  let inner = erode(mask, w, h, PAINT.INTERIOR_ERODE);
+  let m = 0;
+  for (const v of inner) m += v;
+  if (m < 50) inner = mask;
+  const search = samples(img, inner, w, h, PAINT.SEARCH_STRIDE);
+  const scoreSet = samples(img, inner, w, h, PAINT.SCORE_STRIDE);
+  const S = search.n >= 20 ? search : scoreSet;
+  const T = new Float64Array(S.n);
+  const TS = new Float64Array(scoreSet.n);
+  const candidates: FitResult['candidates'] = [];
+  const add = (name: string, fit: PaintFit) => candidates.push({ name, fit, ...score(fit, scoreSet) });
+
+  // Flat: the mean colour.
+  const mean = [0, 1, 2].map((c) => {
+    let s = 0;
+    for (let i = 0; i < scoreSet.n; i++) s += scoreSet.cs[i * 3 + c]!;
+    return Math.round(s / scoreSet.n);
+  });
+  add('flat', { kind: 'solid', color: { r: mean[0]!, g: mean[1]!, b: mean[2]! }, opacity: 1 });
+
+  // Straight: the direction searched for each colour count.
+  const setLinear = (ts: Float64Array, X: Samples, deg: number) => {
+    const th = (deg * Math.PI) / 180;
+    const ct = Math.cos(th);
+    const st = Math.sin(th);
+    for (let i = 0; i < X.n; i++) ts[i] = X.px[i * 2]! * ct + X.px[i * 2 + 1]! * st;
+  };
+  const searchAngle = (sse: (ts: Float64Array, cs: Float64Array) => number) => {
+    let best = { deg: 0, v: Infinity };
+    for (let deg = 0; deg < 180; deg += PAINT.ANGLE_STEP) {
+      setLinear(T, S, deg);
+      const v = sse(T, S.cs);
+      if (v < best.v) best = { deg, v };
+    }
+    const c = best.deg;
+    for (let deg = c - PAINT.ANGLE_STEP; deg <= c + PAINT.ANGLE_STEP; deg += 0.5) {
+      setLinear(T, S, deg);
+      const v = sse(T, S.cs);
+      if (v < best.v) best = { deg, v };
+    }
+    return best.deg;
+  };
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const linearAt = (name: string, deg: number, three: boolean) => {
+    setLinear(TS, scoreSet, deg);
+    let t0 = Infinity;
+    let t1 = -Infinity;
+    for (const t of TS) {
+      if (t < t0) t0 = t;
+      if (t > t1) t1 = t;
+    }
+    const th = (deg * Math.PI) / 180;
+    const ct = Math.cos(th);
+    const st = Math.sin(th);
+    const proj = cx * ct + cy * st;
+    const fit = three ? bestHinge(TS, scoreSet.cs) : { ...fitLine(TS, scoreSet.cs), tm: undefined };
+    const span = t1 - t0 || 1;
+    add(name, {
+      kind: 'linear',
+      x1: cx + (t0 - proj) * ct,
+      y1: cy + (t0 - proj) * st,
+      x2: cx + (t1 - proj) * ct,
+      y2: cy + (t1 - proj) * st,
+      stops: stopsFrom(fit.coef, t0, t1, fit.tm, (t) => (t - t0) / span),
+    });
+  };
+  // Each 3-colour fit is tried on its own search's geometry and on the
+  // 2-colour fit's: least squares can find a geometry with a lower error
+  // overall but a worse 95th percentile.
+  const deg2 = searchAngle(sse2);
+  const deg3 = searchAngle(sse3);
+  linearAt('linear2', deg2, false);
+  linearAt('linear3', deg3, true);
+  if (deg3 !== deg2) linearAt('linear3', deg2, true);
+
+  // Circular: the centre on a coarse grid, then a finer one; the 3-colour
+  // fit also searches its own centre.
+  const bw = x1 - x0;
+  const bh = y1 - y0;
+  const setRadial = (ts: Float64Array, X: Samples, ccx: number, ccy: number) => {
+    for (let i = 0; i < X.n; i++) ts[i] = Math.hypot(X.px[i * 2]! - ccx, X.px[i * 2 + 1]! - ccy);
+  };
+  const G = PAINT.RADIAL_GRID;
+  let centre = { x: cx, y: cy, v: Infinity };
+  const tryCentre = (x: number, y: number) => {
+    setRadial(T, S, x, y);
+    const v = sse2(T, S.cs);
+    if (v < centre.v) centre = { x, y, v };
+  };
+  for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(x0 - bw / 2 + (2 * bw * a) / (G - 1), y0 - bh / 2 + (2 * bh * b) / (G - 1));
+  const sx = (2 * bw) / (G - 1);
+  const sy = (2 * bh) / (G - 1);
+  const coarse = { ...centre };
+  for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(coarse.x - sx + (2 * sx * a) / (G - 1), coarse.y - sy + (2 * sy * b) / (G - 1));
+  const centre3 = nelderMead(
+    ([x, y]) => {
+      setRadial(T, S, x!, y!);
+      return sse3(T, S.cs);
+    },
+    [centre.x, centre.y],
+    [bw / 8 + 1, bh / 8 + 1],
+  );
+  const radial = (name: string, ccx: number, ccy: number, transform: Matrix | undefined, setTs: (ts: Float64Array) => void, three: boolean) => {
+    setTs(TS);
+    let d0 = Infinity;
+    let d1 = -Infinity;
+    for (const t of TS) {
+      if (t < d0) d0 = t;
+      if (t > d1) d1 = t;
+    }
+    if (!(d1 > 0)) return;
+    const fit = three ? bestHinge(TS, scoreSet.cs) : { ...fitLine(TS, scoreSet.cs), tm: undefined };
+    const g: Gradient = { kind: 'radial', cx: ccx, cy: ccy, r: d1, stops: stopsFrom(fit.coef, d0, d1, fit.tm, (t) => t / d1) };
+    if (transform) g.transform = transform;
+    add(name, g);
+  };
+  radial('radial2', centre.x, centre.y, undefined, (ts) => setRadial(ts, scoreSet, centre.x, centre.y), false);
+  radial('radial3', centre3[0]!, centre3[1]!, undefined, (ts) => setRadial(ts, scoreSet, centre3[0]!, centre3[1]!), true);
+  radial('radial3', centre.x, centre.y, undefined, (ts) => setRadial(ts, scoreSet, centre.x, centre.y), true);
+
+  // Oval: a circular gradient squashed along one axis and turned (SVG's
+  // radialGradient with a gradientTransform), searched from the circular
+  // fit's centre over centre, angle and squash.
+  const setOval = (ts: Float64Array, X: Samples, [ox, oy, th, lk]: number[]) => {
+    const ct = Math.cos(th!);
+    const st = Math.sin(th!);
+    const k = Math.exp(clampLogK(lk!));
+    for (let i = 0; i < X.n; i++) ts[i] = ovalDistance(X.px[i * 2]! - ox!, X.px[i * 2 + 1]! - oy!, ct, st, k);
+  };
+  const steps = [bw / 8 + 1, bh / 8 + 1, 0.4, 0.4];
+  const f2 = (g: number[]) => {
+    setOval(T, S, g);
+    return sse2(T, S.cs);
+  };
+  let g2: number[] | null = null;
+  let g2v = Infinity;
+  for (const th of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
+    const g = nelderMead(f2, [centre.x, centre.y, th, Math.log(0.6)], steps);
+    const v = f2(g);
+    if (v < g2v) {
+      g2 = g;
+      g2v = v;
+    }
+  }
+  const g3 = nelderMead(
+    (g) => {
+      setOval(T, S, g);
+      return sse3(T, S.cs);
+    },
+    g2!.slice(),
+    steps.map((s) => s / 2),
+  );
+  for (const [name, g, three] of [
+    ['oval2', g2!, false],
+    ['oval3', g3, true],
+    ['oval3', g2!, true],
+  ] as [string, number[], boolean][]) {
+    const [ox, oy, th, lk] = g as [number, number, number, number];
+    const k = Math.exp(clampLogK(lk));
+    const ct = Math.cos(th);
+    const st = Math.sin(th);
+    // Gradient space (u, v / k) to logo space: translate · rotate · scale(1, k).
+    const transform: Matrix = [ct, st, -st * k, ct * k, ox, oy];
+    radial(name, 0, 0, transform, (ts) => setOval(ts, scoreSet, g), three);
+  }
+
+  // #4's rule.
+  const flat = candidates[0]!;
+  const gradients = candidates.slice(1);
+  const best = gradients.slice().sort((a, b) => a.p95 - b.p95 || COMPLEXITY[a.name]! - COMPLEXITY[b.name]!)[0]!;
+  const gain = flat.mean - Math.min(...gradients.map((c) => c.mean));
+  const kind: PaintKind = best.p95 > PAINT.COMPLEX_P95 ? 'complex' : gain < PAINT.FADE_MEAN_GAIN ? 'solid' : 'fade';
+  const kept = kind === 'solid' ? flat : best;
+  return { kind, fit: kept.fit, mean: kept.mean, p95: kept.p95, candidates };
+}

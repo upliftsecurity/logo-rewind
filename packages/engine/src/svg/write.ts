@@ -1,4 +1,4 @@
-import type { Geometry, Gradient, LogoDocument, Paint, RasterLayer, Shape, SolidPaint } from '../model/types.ts';
+import type { Geometry, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, Shape, SolidPaint } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
 import { rotationCenter } from '../model/geometry.ts';
 import { assertValidDocument, ownGradientElementId } from '../model/validate.ts';
@@ -9,7 +9,7 @@ import { formatMatrix } from './transform.ts';
 import { element, writeXml, type XmlElement } from './xml.ts';
 import { FORMAT_VERSION, LR_NAMESPACE, SVG_NAMESPACE } from './namespace.ts';
 
-function gradientElement(id: string, g: Gradient, units: 'objectBoundingBox' | 'userSpaceOnUse', owner?: string): XmlElement {
+function gradientElement(id: string | undefined, g: Gradient, units: 'objectBoundingBox' | 'userSpaceOnUse', owner?: string): XmlElement {
   const stops = g.stops.map((s) =>
     element('stop', { offset: n(s.offset), 'stop-color': colorToHex(s.color), 'stop-opacity': n(s.opacity) }),
   );
@@ -90,12 +90,39 @@ function layerElement(layer: RasterLayer): XmlElement {
     });
   }
   const png = encodeLabelPng(layer.width, layer.height, layer.data);
-  return element('lr:layer', {
-    ...base,
-    'pixel-width': String(layer.width),
-    'pixel-height': String(layer.height),
-    href: `data:image/png;base64,${encodeBase64(png)}`,
-  });
+  return element(
+    'lr:layer',
+    {
+      ...base,
+      'pixel-width': String(layer.width),
+      'pixel-height': String(layer.height),
+      href: `data:image/png;base64,${encodeBase64(png)}`,
+    },
+    layer.paints ? [element('lr:paints', {}, layer.paints.map(labelPaintElement))] : [],
+  );
+}
+
+/**
+ * One label's paint. A gradient fit is a gradient element in logo
+ * coordinates, inside the lr:paint element and without an id, so viewers and
+ * readers never take it for one of the document's gradients.
+ */
+function labelPaintElement(p: LabelPaint): XmlElement {
+  const solid = p.fit.kind === 'solid' ? p.fit : null;
+  return element(
+    'lr:paint',
+    {
+      label: String(p.labelId),
+      kind: p.kind,
+      flat: colorToHex(p.flat.color),
+      'flat-opacity': p.flat.opacity === 1 ? undefined : n(p.flat.opacity),
+      fit: solid ? colorToHex(solid.color) : undefined,
+      'fit-opacity': solid && solid.opacity !== 1 ? n(solid.opacity) : undefined,
+      'fit-mean': n(p.fitMean),
+      'fit-p95': n(p.fitP95),
+    },
+    p.fit.kind === 'solid' ? [] : [gradientElement(undefined, p.fit, 'userSpaceOnUse')],
+  );
 }
 
 // Layer and region ids are written as lr:id, not id: a plain id attribute is

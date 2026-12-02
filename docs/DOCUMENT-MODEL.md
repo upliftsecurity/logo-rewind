@@ -15,6 +15,12 @@ right, y down, and the origin at the top left. The document's `width` and
 `height` are the size of that space, and its SVG's viewBox is
 `0 0 width height`.
 
+Separation crops the document to its logo: from the `separate` step on, logo
+coordinates are pixels of the separation frame, the logo with a 32 px margin
+around it, scaled so the logo's longer side is 1024 px. The opened image
+stays in the document as the `source` layer, placed by its bounds where it
+falls in the frame, which records the crop.
+
 Angles are in degrees. A positive rotation turns clockwise on screen, as SVG's
 `rotate()` does.
 
@@ -25,7 +31,7 @@ Angles are in degrees. A positive rotation turns clockwise on screen, as SVG's
 | `version` | The id of this version on the timeline (any non-empty string; see Steps). |
 | `width`, `height` | The size of the logo coordinate space. |
 | `background` | The original's background colour, or `null` when the original is transparent or the background isn't known yet. |
-| `layers` | Raster layers: the working image and shape-label maps. |
+| `layers` | Raster layers: the working image, shape-label maps, and separation's paint samples. |
 | `gradients` | Shared gradients, which several shapes can use. |
 | `shapes` | The logo's shapes. |
 | `regions` | Groups of shapes that carry flags, such as lettering. |
@@ -124,7 +130,7 @@ A `Region` groups shapes and carries `flags`:
 | Kind | Fields |
 |------|--------|
 | `image` | `image`: straight-alpha RGBA pixels. The working image is the layer with id `source`. |
-| `labels` | A shape-label map: `width` × `height` IDs (`Uint16Array`). `0` is background; every other ID is one shape, so IDs run from 1 to 65535. |
+| `labels` | A shape-label map: `width` × `height` IDs (`Uint16Array`). `0` is background; every other ID is one shape, so IDs run from 1 to 65535. Optionally `paints`: what separation found about each label's shape (below). |
 
 Every layer has an `id` and `bounds`: the rectangle it covers, in logo
 coordinates. A layer's pixels need not match the working image's. A label map
@@ -134,6 +140,23 @@ A label map that results are measured against must have at least 1000
 pixels across the logo's longer side (the label contract in
 [MEASURING.md](MEASURING.md)). The measuring tools shrink a map with 1024 or
 more and enlarge a smaller one by at most 2.4%.
+
+A separated document holds three layers: `source`, the opened image;
+`paint-samples`, the logo's own pixels on the frame with the background
+left out (transparent); and `shapes`, the shape-label map on the frame.
+
+### Label paints
+
+A label map from separation carries one `LabelPaint` per label, describing
+the shape the label marks before the shape has an outline:
+
+| Field | What |
+|-------|------|
+| `labelId` | The label it describes. |
+| `flat` | The one flat colour used at small sizes: the median colour of the shape's inside. |
+| `kind` | `solid` (one colour), `fade` (a 2- or 3-colour straight, circular or oval gradient matches it) or `complex` (none does). |
+| `fit` | The kept fit, in logo coordinates: the flat colour for a solid shape, otherwise the gradient that matches best. An oval fade is a radial gradient with a `transform`. |
+| `fitMean`, `fitP95` | The CIEDE2000 colour difference between the fit and the original inside the shape, 2 px in from its edge: its mean and 95th percentile. |
 
 ## Steps and versions
 
@@ -175,6 +198,9 @@ document that has any:
   height; a shared paint names an existing shared gradient.
 - Label IDs from 1 to 65535; regions name existing shapes; raster data has
   the length its size says.
+- Label paints: one per label at most, a `flat` and a solid or gradient `fit`
+  that are valid paints, a known `kind`, and fit differences that are finite
+  and not negative.
 
 ## SVG form
 
@@ -208,6 +234,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | Each shape | `lr:order`, `lr:flat` (+ `lr:flat-opacity` when not 1), `lr:label` |
 | Own gradients | `lr:owner`: the shape it belongs to |
 | `<metadata>` → `<lr:layers>` | One `<lr:layer>` per raster layer: `lr:id`, `kind`, bounds (`x`, `y`, `width`, `height`), `pixel-width`, `pixel-height`, and the pixels as a PNG data URL in `href`. Images are 8-bit RGBA PNGs, label maps 16-bit greyscale PNGs. |
+| `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |
 | `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels` |
 
 Layers and regions carry `lr:id` rather than `id`: browsers treat any `id`

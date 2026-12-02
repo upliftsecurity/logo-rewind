@@ -244,6 +244,31 @@ export interface ImageLayer {
   image: RgbaImage;
 }
 
+/** How a shape is painted: one colour, a fade a 2- or 3-colour gradient matches, or shading none matches. */
+export type PaintKind = 'solid' | 'fade' | 'complex';
+
+/**
+ * What separation found about the shape one label marks, before the shape
+ * has an outline (tracing makes the Shape).
+ */
+export interface LabelPaint {
+  labelId: number;
+  /** The one flat colour used at small sizes. */
+  flat: SolidPaint;
+  kind: PaintKind;
+  /**
+   * The kept fit, in logo coordinates: the flat colour when the shape is
+   * solid, otherwise the gradient that matches it best.
+   */
+  fit: SolidPaint | Gradient;
+  /**
+   * CIEDE2000 between the fit and the original inside the shape, 2 px in from
+   * its edge: the mean and the 95th percentile.
+   */
+  fitMean: number;
+  fitP95: number;
+}
+
 /**
  * A shape-label map: one ID per pixel, 0 for background, every other ID one
  * shape. It may be finer than the working image: `bounds` says where it sits.
@@ -255,6 +280,8 @@ export interface LabelLayer {
   width: number;
   height: number;
   data: Uint16Array;
+  /** Separation's findings per label, when the map came from separation. */
+  paints?: LabelPaint[];
 }
 
 export type RasterLayer = ImageLayer | LabelLayer;

@@ -4,6 +4,7 @@ import type {
   Gradient,
   GradientStop,
   LabelLayer,
+  LabelPaint,
   LogoDocument,
   Matrix,
   Paint,
@@ -228,6 +229,8 @@ class Reader {
           const labels = decodeLabelPng(bytes);
           if (labels.width !== pw || labels.height !== ph) throw new SvgReadError(`Layer "${id}" has the wrong pixel size`);
           const layer: LabelLayer = { kind: 'labels', id, bounds, width: labels.width, height: labels.height, data: labels.data };
+          const paints = this.readLabelPaints(el, id);
+          if (paints) layer.paints = paints;
           layers.push(layer);
         } else if (a.get('kind') === 'image') {
           const image = decodePng(bytes);
@@ -239,6 +242,45 @@ class Reader {
       }
     }
     return layers;
+  }
+
+  /** A label layer's lr:paints, or undefined when it has none. */
+  private readLabelPaints(layer: XmlElement, layerId: string): LabelPaint[] | undefined {
+    const group = layer.children.find((c): c is XmlElement => c.type === 'element' && this.isLr(c, 'paints'));
+    if (!group) return undefined;
+    const paints: LabelPaint[] = [];
+    for (const el of group.children) {
+      if (el.type !== 'element' || !this.isLr(el, 'paint')) continue;
+      const a = el.attributes;
+      const where = `Layer "${layerId}" paint of label ${a.get('label') ?? '?'}`;
+      const solid = (hex: string | undefined, opacity: string | undefined): SolidPaint | null => {
+        const c = hex === undefined ? null : parseCssColor(hex);
+        return c ? { kind: 'solid', color: c.color, opacity: opacity === undefined ? 1 : Number(opacity) } : null;
+      };
+      const flat = solid(a.get('flat'), a.get('flat-opacity'));
+      let fit: SolidPaint | Gradient | null = solid(a.get('fit'), a.get('fit-opacity'));
+      if (!fit) {
+        const g = el.children.find(
+          (c): c is XmlElement => c.type === 'element' && (localName(c.name) === 'linearGradient' || localName(c.name) === 'radialGradient'),
+        );
+        const resolved = g ? this.resolveGradient(g) : null;
+        if (resolved?.kind === 'gradient') fit = resolved.gradient;
+      }
+      const kind = a.get('kind');
+      if (!flat || !fit || (kind !== 'solid' && kind !== 'fade' && kind !== 'complex')) {
+        this.warn(`${where} is incomplete and was left out`);
+        continue;
+      }
+      paints.push({
+        labelId: Number(a.get('label')),
+        flat,
+        kind,
+        fit,
+        fitMean: Number(a.get('fit-mean')),
+        fitP95: Number(a.get('fit-p95')),
+      });
+    }
+    return paints;
   }
 
   private readRegions(metadata: XmlElement): Region[] {

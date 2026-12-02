@@ -2,6 +2,7 @@ import type {
   Bounds,
   Geometry,
   Gradient,
+  LabelPaint,
   LogoDocument,
   Matrix,
   Paint,
@@ -114,6 +115,26 @@ function checkBounds(b: Bounds, where: string, errors: string[]): void {
 
 const isLabelId = (v: number) => Number.isInteger(v) && v >= 1 && v <= 65535;
 
+const PAINT_KINDS = new Set(['solid', 'fade', 'complex']);
+
+function checkLabelPaints(paints: LabelPaint[], layer: string, errors: string[]): void {
+  const seen = new Set<number>();
+  for (const p of paints) {
+    const where = `${layer} paint of label ${p.labelId}`;
+    if (!isLabelId(p.labelId)) errors.push(`${where}: label must be an integer 1-65535`);
+    if (seen.has(p.labelId)) errors.push(`${where}: label has two paints`);
+    seen.add(p.labelId);
+    checkSolid(p.flat, `${where} flat colour`, errors);
+    if (!PAINT_KINDS.has(p.kind)) errors.push(`${where}: kind must be solid, fade or complex`);
+    if (p.fit.kind === 'solid') checkSolid(p.fit, `${where} fit`, errors);
+    else if (p.fit.kind === 'linear' || p.fit.kind === 'radial') checkGradient(p.fit, `${where} fit`, errors);
+    else errors.push(`${where}: fit must be a solid paint or a gradient`);
+    if (!(Number.isFinite(p.fitMean) && p.fitMean >= 0 && Number.isFinite(p.fitP95) && p.fitP95 >= 0)) {
+      errors.push(`${where}: fit differences must be finite and not negative`);
+    }
+  }
+}
+
 /** Every way the document breaks the model's rules; empty when it is valid. */
 export function validateDocument(doc: LogoDocument): string[] {
   const errors: string[] = [];
@@ -180,6 +201,7 @@ export function validateDocument(doc: LogoDocument): string[] {
       if (!(Number.isInteger(l.width) && Number.isInteger(l.height) && l.width > 0 && l.height > 0)) {
         errors.push(`${where}: label map size must be positive integers`);
       } else if (l.data.length !== l.width * l.height) errors.push(`${where}: label data has the wrong length`);
+      if (l.paints) checkLabelPaints(l.paints, where, errors);
     } else {
       errors.push(`${where}: unknown layer kind`);
     }

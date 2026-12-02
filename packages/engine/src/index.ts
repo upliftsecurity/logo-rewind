@@ -1,6 +1,7 @@
 // @logo-rewind/engine: the document model, SVG reading and writing, image
-// input and (from phase 1's measuring tools on) measurements. No UI, no DOM,
-// no Canvas: it takes RGBA pixel buffers and returns the model or SVG.
+// input, measurements, and separating an image into shapes and their paint.
+// No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the model
+// or SVG.
 
 export type * from './model/types.ts';
 export { colorToHex, colorsEqual, isValidColor, parseCssColor, type ParsedColor } from './model/color.ts';
@@ -67,3 +68,10 @@ export {
 export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/outline.ts';
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
 export { measureResult, type MeasureInput, type MeasureReport } from './measure/measure.ts';
+
+export { SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, splitShapes } from './separate/separate.ts';
+export { NoLogoError, SEPARATE_FRAME, cropToLogo, type Crop } from './separate/crop.ts';
+export { SEGMENT } from './separate/segment.ts';
+export { CLEANUP, cleanUp } from './separate/cleanup.ts';
+export { JOIN } from './separate/join.ts';
+export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit } from './separate/paint.ts';
