@@ -88,5 +88,6 @@ export {
   type VersionEntry,
   type VersionRecord,
 } from './timeline/store.ts';
+export { CappedStore, HistoryCapError, saveSizeBound, type CapOptions } from './timeline/capped-store.ts';
 export { PixelIds, type PixelArray, type PixelRef, type StoredDocument, type StoredPixels, type StoredValue } from './timeline/snapshot.ts';
 export { labelColor, shapeMap, sourcePlacement, versionPicture, type PictureContent, type VersionPicture } from './timeline/picture.ts';

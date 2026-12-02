@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { canvasPixel, makeTestImages, openedImage } from './helpers.ts';
+import { at, manyShapes, openLogo as openPngLogo, rows, run, shown } from './history-helpers.ts';
 
 let images: Awaited<ReturnType<typeof makeTestImages>>;
 test.beforeAll(async ({}, info) => {
@@ -18,52 +19,8 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** An SVG the size of the 300 × 200 test logo: a green square in the middle. */
-const SQUARE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200" width="300" height="200"><rect x="100" y="50" width="100" height="100" fill="#22aa44"/></svg>`;
-
 async function openLogo(page: Page) {
-  await page.getByTestId('file-input').setInputFiles(images.png.path);
-  await openedImage(page, images.png.name);
-  await expect(page.getByTestId('version')).toHaveCount(1);
-}
-
-/** Runs a test step and waits for its version to be shown. */
-async function run(page: Page, kind: 'test-labels' | 'test-crop' | 'test-shapes', svg = SQUARE, timeout?: number) {
-  const count = await page.getByTestId('version').count();
-  if (kind === 'test-shapes') {
-    await page.getByTestId('test-shapes-input').setInputFiles({ name: 'square.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
-  } else {
-    await page.getByTestId('test-step').selectOption(kind);
-  }
-  await expect(page.getByTestId('version')).toHaveCount(count + 1, timeout ? { timeout } : {});
-  return shown(page);
-}
-
-/** The panel's rows: label, depth and whether current, in order. */
-async function rows(page: Page) {
-  return page.getByTestId('version').evaluateAll((items) =>
-    items.map((li) => ({
-      version: li.getAttribute('data-version')!,
-      label: li.textContent!,
-      depth: Number(li.getAttribute('data-depth')),
-      current: li.getAttribute('data-current') === 'true',
-    })),
-  );
-}
-
-/** The current version, once the main view shows it. */
-async function shown(page: Page): Promise<string> {
-  const current = page.locator('[data-testid=version][data-current=true]');
-  await expect(current).toHaveCount(1);
-  const version = (await current.getAttribute('data-version'))!;
-  await expect(page.getByTestId('image')).toHaveAttribute('data-version', version);
-  return version;
-}
-
-/** Waits until a given version is current and shown. */
-async function at(page: Page, version: string) {
-  await expect(page.locator(`[data-testid=version][data-version="${version}"]`)).toHaveAttribute('data-current', 'true');
-  await expect(page.getByTestId('image')).toHaveAttribute('data-version', version);
+  await openPngLogo(page, images.png);
 }
 
 const canvasSize = (page: Page) => page.getByTestId('image').evaluate((c: HTMLCanvasElement) => [c.width, c.height]);
@@ -213,15 +170,6 @@ test('when storage won’t open, says history won’t survive a reload, and hist
   await expect(page.getByTestId('status')).toHaveText('');
   await expect(page.getByTestId('image')).toHaveCount(0);
 });
-
-/** An SVG the size of the test logo with many small shapes: a version far bigger to store than the opened logo. */
-function manyShapes(count: number): string {
-  const rects = Array.from({ length: count }, (_, i) => {
-    const hex = ((i * 2654435761) >>> 8).toString(16).padStart(6, '0').slice(0, 6);
-    return `<rect x="${(i * 37) % 290}" y="${(i * 91) % 190}" width="${1 + (i % 9)}" height="${1 + ((i * 7) % 9)}" fill="#${hex}"/>`;
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200" width="300" height="200">${rects.join('')}</svg>`;
-}
 
 test('when the browser runs out of room, says so, and steps go on and can be revisited', async ({ page, baseURL }) => {
   // Cut the site's quota through the DevTools protocol, so a save gets a real

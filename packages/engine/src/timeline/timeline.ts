@@ -252,6 +252,15 @@ export class Timeline {
     return this.exclusive(() => this.step(this.forwardTarget));
   }
 
+  /**
+   * Saves the timeline's record with the time now, as when it is reopened, so
+   * a store's list (and a size cap's choice of what to remove) sees it as
+   * just used.
+   */
+  touch(): Promise<void> {
+    return this.exclusive(async () => this.saveRecord());
+  }
+
   private async step(to: VersionId | null): Promise<VersionId | null> {
     if (to === null) return null;
     this.moveTo(to);

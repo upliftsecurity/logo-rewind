@@ -1,6 +1,6 @@
 // The page's side of the engine worker: one promise per request.
-import type { JsonValue, VersionId } from '@logo-rewind/engine';
-import type { History, Saving, SavingNotice, WorkerRequest, WorkerResponse, WorkerSettings } from './protocol.ts';
+import type { JsonValue, VersionId, VersionPicture } from '@logo-rewind/engine';
+import { HISTORY_CAP, type History, type Logos, type Saving, type WorkerNotice, type WorkerRequest, type WorkerResponse, type WorkerSettings } from './protocol.ts';
 // Built into the page and started from a blob: URL, so the page's Content
 // Security Policy covers the worker too. A worker loaded from its own URL
 // would only follow a policy sent in that file's HTTP headers, which a
@@ -19,8 +19,10 @@ export class EngineClient {
   private readonly settings: Omit<WorkerSettings, 'type'>;
   /** Told when a save made behind a step is refused. */
   onSaving: ((timeline: string, saving: Saving) => void) | null = null;
+  /** Told the names of logos whose history was removed to keep under the size cap. */
+  onRemoved: ((names: string[]) => void) | null = null;
 
-  constructor(settings: Omit<WorkerSettings, 'type'> = { failStorage: false }) {
+  constructor(settings: Omit<WorkerSettings, 'type'> = { failStorage: false, cap: HISTORY_CAP }) {
     this.settings = settings;
     this.worker = this.start();
   }
@@ -28,10 +30,14 @@ export class EngineClient {
   private start(): Worker {
     const worker: Worker = new EngineWorker();
     worker.postMessage({ type: 'settings', ...this.settings } satisfies WorkerSettings);
-    worker.addEventListener('message', (e: MessageEvent<WorkerResponse | SavingNotice>) => {
+    worker.addEventListener('message', (e: MessageEvent<WorkerResponse | WorkerNotice>) => {
       const msg = e.data;
       if (msg.type === 'saving') {
         this.onSaving?.(msg.timeline, msg.saving);
+        return;
+      }
+      if (msg.type === 'removed') {
+        this.onRemoved?.(msg.names);
         return;
       }
       const p = this.pending.get(msg.id);
@@ -50,15 +56,20 @@ export class EngineClient {
     return worker;
   }
 
-  private request(req: Without<WorkerRequest, 'id'>, transfer: Transferable[], failure: string): Promise<History | null> {
+  /** Sends a request; its answer, or an Error with the worker's message. */
+  private async ask(req: Without<WorkerRequest, 'id'>, transfer: Transferable[], failure: string): Promise<WorkerResponse> {
     const id = this.nextId++;
-    return new Promise<WorkerResponse>((resolve, reject) => {
+    const res = await new Promise<WorkerResponse>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, failure });
       this.worker.postMessage({ ...req, id } as WorkerRequest, transfer);
-    }).then((res) => {
-      if (res.type === 'error') throw new Error(res.message);
-      return res.type === 'history' ? res.history : null;
     });
+    if (res.type === 'error') throw new Error(res.message);
+    return res;
+  }
+
+  private async request(req: Without<WorkerRequest, 'id'>, transfer: Transferable[], failure: string): Promise<History | null> {
+    const res = await this.ask(req, transfer, failure);
+    return res.type === 'history' ? res.history : null;
   }
 
   /** The logo used last, as it was left; null if there is none. */
@@ -87,4 +98,31 @@ export class EngineClient {
   async forward(timeline: string): Promise<History> {
     return (await this.request({ type: 'forward', timeline }, [], 'Something went wrong while going forward.'))!;
   }
+
+  /** A version's picture, to compare it with another. */
+  async picture(timeline: string, version: VersionId): Promise<VersionPicture> {
+    const res = await this.ask({ type: 'picture', timeline, version }, [], 'Something went wrong while drawing this version.');
+    if (res.type !== 'picture') throw new Error('Something went wrong while drawing this version.');
+    return res.picture;
+  }
+
+  /** The logos whose history is kept, and the open one. */
+  async logos(): Promise<Logos> {
+    return expectLogos(await this.ask({ type: 'logos' }, [], 'Something went wrong while listing your logos.'));
+  }
+
+  /** Opens a kept logo at the version that was current. */
+  async reopen(timeline: string): Promise<History> {
+    return (await this.request({ type: 'reopen', timeline }, [], 'Something went wrong while opening this logo.'))!;
+  }
+
+  /** Removes a logo's history from the browser, closing it if it is open; the logos left. */
+  async delete(timeline: string): Promise<Logos> {
+    return expectLogos(await this.ask({ type: 'delete', timeline }, [], 'Something went wrong while deleting this logo’s history.'));
+  }
+}
+
+function expectLogos(res: WorkerResponse): Logos {
+  if (res.type !== 'logos') throw new Error('Something went wrong while listing your logos.');
+  return res.logos;
 }

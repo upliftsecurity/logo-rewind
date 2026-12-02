@@ -1,8 +1,12 @@
 // The engine's worker: all engine work happens here, off the page's thread,
 // so the page stays responsive while large images decode and steps run. It
 // keeps the open logo's timeline, stored in IndexedDB so history survives a
-// reload, or in memory if the browser won't store anything.
+// reload, or in memory if the browser won't store anything. Stored history
+// stays under a size cap; each tab holds a shared Web Lock on the logo it has
+// open, so no tab removes a logo another has open.
 import {
+  CappedStore,
+  HistoryCapError,
   MemoryStore,
   Timeline,
   createDocument,
@@ -15,8 +19,21 @@ import {
   type RgbaImage,
   type TimelineOptions,
   type TimelineStore,
+  type VersionPicture,
 } from '@logo-rewind/engine';
-import type { History, ImageFormat, ImageInfo, Saving, SavingNotice, WorkerRequest, WorkerResponse, WorkerSettings } from '../protocol.ts';
+import {
+  HISTORY_CAP,
+  type History,
+  type ImageFormat,
+  type ImageInfo,
+  type Logos,
+  type LogoSummary,
+  type Saving,
+  type WorkerNotice,
+  type WorkerRequest,
+  type WorkerResponse,
+  type WorkerSettings,
+} from '../protocol.ts';
 import { MAX_PIXELS, MIME, pngSize, sniffFormat } from './formats.ts';
 import { IdbStore } from './idb-store.ts';
 import { createRegistry } from './steps.ts';
@@ -31,7 +48,7 @@ interface Storage {
 }
 
 const registry = createRegistry();
-let settings: WorkerSettings = { type: 'settings', failStorage: false };
+let settings: WorkerSettings = { type: 'settings', failStorage: false, cap: HISTORY_CAP };
 let opening: Promise<Storage> | null = null;
 let opened: Storage | null = null;
 /** The open logo's timeline. */
@@ -39,23 +56,98 @@ let timeline: Timeline | null = null;
 /** Timelines whose page has been told their saving stopped. */
 const toldStopped = new WeakSet<Timeline>();
 
+/** The prefix of the Web Locks a tab holds on the logos it has open. */
+const LOCK = 'logo-rewind:timeline:';
+const locks: LockManager | undefined = (navigator as Partial<WorkerNavigator>).locks;
+/** The timelines this tab holds a lock on: the open one, and any opened before whose saves are still going. */
+const live = new Map<string, Timeline>();
+/** Each lock this tab holds, by timeline id: how to let go of it, and when it is gone. */
+const held = new Map<string, { letGo: () => void; gone: Promise<unknown> }>();
+
 /** The current version's document, or null when no logo is open. Export and later steps read the logo through this. */
 export async function currentDocument(): Promise<LogoDocument | null> {
   return timeline ? timeline.document() : null;
 }
 
-/** IndexedDB, opened at the first request; a store in memory if it won't open. */
+/** IndexedDB under the size cap, opened at the first request; a store in memory if it won't open. */
 function storage(): Promise<Storage> {
   opening ??= (async () => {
     try {
       if (settings.failStorage) throw new DOMException('Storage was turned off for this test', 'InvalidStateError');
-      opened = { store: await IdbStore.open(), unavailable: null };
+      const store = new CappedStore(await IdbStore.open(), {
+        cap: settings.cap,
+        open: openTimelines,
+        onRemoved: (removed) => post({ type: 'removed', names: removed.map((t) => t.name) }),
+      });
+      opened = { store, unavailable: null };
     } catch (e) {
       opened = { store: new MemoryStore(), unavailable: asError(e) };
     }
     return opened;
   })();
   return opening;
+}
+
+/** Takes a shared lock on a timeline, if this tab doesn't hold one, and waits until it is granted. */
+async function lock(id: string): Promise<void> {
+  if (!locks || held.has(id)) return;
+  await new Promise<void>((granted) => {
+    // The callback runs once the lock is granted, always after request() has returned.
+    const gone: Promise<unknown> = locks.request(LOCK + id, { mode: 'shared' }, () =>
+      new Promise<void>((letGo) => {
+        held.set(id, { letGo, gone });
+        granted();
+      }),
+    );
+  });
+}
+
+/** Lets go of this tab's lock on a timeline, and of the timeline. Resolves once the lock is gone. */
+async function release(id: string): Promise<void> {
+  const lock = held.get(id);
+  held.delete(id);
+  live.delete(id);
+  if (!lock) return;
+  lock.letGo();
+  await lock.gone;
+}
+
+/** The timelines open in any tab of this site: every one with a lock held or asked for, and this tab's own. */
+async function openTimelines(): Promise<ReadonlySet<string>> {
+  const ids = new Set(live.keys());
+  if (locks) {
+    const { held: holding = [], pending = [] } = await locks.query();
+    for (const { name } of [...holding, ...pending]) if (name?.startsWith(LOCK)) ids.add(name.slice(LOCK.length));
+  }
+  return ids;
+}
+
+/** Makes a timeline the open one. The one open before keeps its lock until its saves are done. */
+async function show(t: Timeline): Promise<Timeline> {
+  await lock(t.id);
+  const before = timeline;
+  timeline = t;
+  live.set(t.id, t);
+  if (before && before.id !== t.id) {
+    void before.saved().then(() => {
+      if (timeline?.id !== before.id) void release(before.id);
+    });
+  }
+  return t;
+}
+
+/** A logo this tab holds, or one brought back from storage; null if it isn't stored. */
+async function bringBack(id: string): Promise<Timeline | null> {
+  const t = live.get(id);
+  if (t) return show(t);
+  // Locked first, so no tab removes it while it loads.
+  await lock(id);
+  const loaded = await Timeline.load(await options(), id);
+  if (!loaded) {
+    await release(id);
+    return null;
+  }
+  return show(loaded);
 }
 
 async function options(): Promise<TimelineOptions> {
@@ -117,26 +209,89 @@ async function open(name: string, buffer: ArrayBuffer): Promise<Timeline> {
   return Timeline.start(await options(), { name, document: createDocument(image, 'opened'), params });
 }
 
+const gone = () => new UserError('This logo’s history is no longer here. Open the image again.');
+
 /** The timeline a request names: the open one, or the stored one brought back (after the worker restarted, say). */
 async function timelineFor(id: string): Promise<Timeline> {
   if (timeline?.id === id) return timeline;
-  const loaded = await Timeline.load(await options(), id);
-  if (!loaded) throw new UserError('This logo’s history is no longer here. Open the image again.');
-  return (timeline = loaded);
+  const t = await bringBack(id);
+  if (!t) throw gone();
+  return t;
+}
+
+/** The logos whose history is kept, most recently used first, and the open one. */
+async function logos(): Promise<Logos> {
+  const { store, unavailable } = await storage();
+  const list: LogoSummary[] = (await store.list()).map((t) => ({ id: t.id, name: t.name, used: t.used, versions: t.versions, open: false }));
+  if (timeline) {
+    const open = { id: timeline.id, name: timeline.name, used: Date.now(), versions: timeline.entries().length, open: true };
+    const at = list.findIndex((l) => l.id === open.id);
+    if (at >= 0) list.splice(at, 1);
+    list.unshift(open);
+  }
+  return { logos: list, kept: !unavailable };
+}
+
+/**
+ * Removes a logo's history, unless another tab has it open. Its saves so far
+ * land first, so none lands after it is gone.
+ */
+async function remove(id: string): Promise<void> {
+  const { store } = await storage();
+  const t = live.get(id);
+  await t?.saved();
+  const wasOpen = timeline?.id === id;
+  await release(id);
+  const removed = locks
+    ? await locks.request(LOCK + id, { mode: 'exclusive', ifAvailable: true }, async (granted) => {
+        if (!granted) return false;
+        await store.deleteTimeline(id);
+        return true;
+      })
+    : (await store.deleteTimeline(id), true);
+  if (removed) {
+    if (wasOpen) timeline = null;
+    return;
+  }
+  if (t) {
+    await lock(id);
+    live.set(id, t);
+  }
+  throw new UserError('This logo is open in another tab. Close it there, then delete it here.');
+}
+
+/** A picture for the page, whose pixels move to it: the opened image's are the document's own, so the page gets a copy. */
+function pageCopy(picture: VersionPicture): VersionPicture {
+  const { content } = picture;
+  if (content.kind !== 'image') return picture;
+  return { ...picture, content: { ...content, image: { ...content.image, data: content.image.data.slice() } } };
 }
 
 async function handle(req: WorkerRequest): Promise<WorkerResponse> {
   switch (req.type) {
     case 'resume': {
       const [last] = await (await storage()).store.list();
-      const loaded = last ? await Timeline.load(await options(), last.id) : null;
-      if (!loaded) return { id: req.id, type: 'none' };
-      timeline = loaded;
+      if (!last || !(await bringBack(last.id))) return { id: req.id, type: 'none' };
       break;
     }
     case 'open':
-      timeline = await open(req.name, req.bytes);
+      await show(await open(req.name, req.bytes));
       break;
+    case 'reopen': {
+      const t = await bringBack(req.timeline);
+      if (!t) throw gone();
+      await t.touch();
+      break;
+    }
+    case 'picture': {
+      const t = await timelineFor(req.timeline);
+      return { id: req.id, type: 'picture', version: req.version, picture: pageCopy(versionPicture(await t.document(req.version))) };
+    }
+    case 'logos':
+      return { id: req.id, type: 'logos', logos: await logos() };
+    case 'delete':
+      await remove(req.timeline);
+      return { id: req.id, type: 'logos', logos: await logos() };
     case 'run': {
       const t = await timelineFor(req.timeline);
       try {
@@ -161,12 +316,7 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
 }
 
 async function historyOf(t: Timeline): Promise<History> {
-  let picture = versionPicture(await t.document());
-  // The document keeps its own pixels; the page gets a copy.
-  if (picture.content.kind === 'image') {
-    const { image } = picture.content;
-    picture = { ...picture, content: { ...picture.content, image: { ...image, data: image.data.slice() } } };
-  }
+  const picture = pageCopy(versionPicture(await t.document()));
   return {
     timeline: t.id,
     image: imageInfo(t),
@@ -203,7 +353,14 @@ function saving(t: Timeline): Saving {
   if (opened?.unavailable) return { saved: false, why: 'unavailable', kept: false, detail: describe(opened.unavailable) };
   const stopped = t.notSaving;
   if (!stopped) return { saved: true };
-  const why = stopped.name === 'QuotaExceededError' ? 'full' : 'refused';
+  const why =
+    stopped instanceof HistoryCapError
+      ? stopped.reason === 'alone'
+        ? 'cap'
+        : 'cap-open'
+      : stopped.name === 'QuotaExceededError'
+        ? 'full'
+        : 'refused';
   return { saved: false, why, kept: t.savedCurrent !== null, detail: describe(stopped) };
 }
 
@@ -213,11 +370,11 @@ function watchSaving(t: Timeline): void {
     const now = saving(t);
     if (now.saved || toldStopped.has(t)) return;
     toldStopped.add(t);
-    post({ type: 'saving', timeline: t.id, saving: now } satisfies SavingNotice);
+    post({ type: 'saving', timeline: t.id, saving: now });
   });
 }
 
-function post(message: WorkerResponse | SavingNotice, transfer: Transferable[] = []): void {
+function post(message: WorkerResponse | WorkerNotice, transfer: Transferable[] = []): void {
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(message, transfer);
 }
 
@@ -245,10 +402,10 @@ async function answer(req: WorkerRequest): Promise<void> {
     // can't arrive before an answer that says less.
     res.history.saving = saving(timeline);
     if (!res.history.saving.saved) toldStopped.add(timeline);
-    const { content } = res.history.picture;
-    if (content.kind === 'image' || content.kind === 'shape-map') transfer.push(content.image.data.buffer);
     watchSaving(timeline);
   }
+  const picture = res.type === 'history' ? res.history.picture : res.type === 'picture' ? res.picture : null;
+  if (picture?.content.kind === 'image' || picture?.content.kind === 'shape-map') transfer.push(picture.content.image.data.buffer);
   post(res, transfer);
 }
 

@@ -126,6 +126,29 @@ no DOM or canvas globals exist while the engine works.
   saving, as the engine describes. Either way the history panel says history
   won't survive a reload, and why. The engine's store tests run against the
   IndexedDB store too, through `fake-indexeddb`.
+- **The size cap.** Stored history is kept under 250 MB, counted as the
+  store counts it (pixel arrays compressed, the rest as JSON). The engine's
+  `CappedStore` wraps the IndexedDB store: before each save, it adds the
+  most the save can add (its record as JSON and its new pixel arrays
+  uncompressed) to the total. If the logo would go over the cap by itself,
+  the save is refused and the logo stops saving, as for any refusal. If the
+  total would go over, whole logos are removed, the least recently used
+  first, until there is room, and the page names them until the visitor
+  dismisses the note. A logo open in any tab is never removed: each tab's
+  worker holds a shared Web Lock (`logo-rewind:timeline:<id>`) on the logo
+  it has open, and on one it has just left until that logo's saves are
+  done. If only removing open logos would make room, nothing is removed and
+  the save is refused. Tabs check the cap separately, so two saving at the
+  same moment can go over it by as much as they add.
+- **Your logos.** The page lists every logo whose history is kept, most
+  recently used first, to reopen (at the version that was current) or
+  delete. Deleting asks first, waits for the logo's saves to land, then
+  removes its records under an exclusive Web Lock, so a logo open in
+  another tab can't be deleted; deleting the open logo closes it.
+  The page doesn't ask the browser for persistent storage: Firefox would ask
+  the visitor on a first visit, and it would keep their images on disk for
+  longer than they may expect. The list says instead that the browser may
+  clear history on its own.
 - **The history panel** lists each version by its step's label, with
   branches indented under the version they start from and the current
   version marked; choosing one goes to it. Back and Forward are buttons and
@@ -135,6 +158,14 @@ no DOM or canvas globals exist while the engine works.
   with focus keeps the keys for its own undo. The main view shows the
   current version's picture (`versionPicture()`): its shapes, else its
   shape-label map, else the opened image.
+- **Comparing versions.** Marking two versions in the history panel shows
+  them side by side, or one over the other at an adjustable opacity or as
+  differences only. Both are drawn on the opened image's frame: each
+  version's picture is placed through its `source` layer (`placement`, see
+  `versionPicture()`) and clipped to its logo, so a version that cropped and
+  scaled the logo sits where it came from. The frame is scaled so the finer
+  version keeps the detail it has on its own, at most 2048 px on the longer
+  side.
 - **Comparing with an SVG.** The current version's picture can show any SVG
   drawn over it, at an adjustable opacity or as a difference, for checking a
   result by eye.
@@ -147,13 +178,17 @@ no DOM or canvas globals exist while the engine works.
   separation does, and `test-labels` makes a shape-label map from the
   image's colours. The production build leaves all of them out, so the
   owner's logos are not published with the site. In the fixtures build
-  only, `?storage=off` makes opening IndexedDB fail, for the browser tests.
+  only, for the browser tests, `?storage=off` makes opening IndexedDB fail
+  and `?cap=` sets a lower size cap, in megabytes.
 
 ## Privacy
 
 Images never leave the visitor's computer. A logo's history, the opened
 image's pixels included, is kept in the browser's IndexedDB for this site, on
-the visitor's computer. Two things make sure nothing is sent anywhere:
+the visitor's computer, until the visitor deletes it, the size cap removes
+it, or the browser clears it (as it may when the disk runs low, or Safari
+after a week of use without a visit). The page says so beside the list of
+logos. Two things make sure nothing is sent anywhere:
 
 1. **A Content Security Policy** in a `<meta>` tag in every build, so it
    holds wherever the site is hosted:

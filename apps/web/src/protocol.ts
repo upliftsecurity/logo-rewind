@@ -7,11 +7,16 @@ import type { JsonValue, VersionId, VersionPicture } from '@logo-rewind/engine';
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp';
 
+/** The most the history of every logo together may take in the browser: 250 MB. */
+export const HISTORY_CAP = 250_000_000;
+
 /** Sent once, before any request. */
 export interface WorkerSettings {
   type: 'settings';
   /** Make opening IndexedDB fail, as some private windows do. The fixtures build's browser tests only. */
   failStorage: boolean;
+  /** The size cap in bytes: HISTORY_CAP, or a lower one for the fixtures build's browser tests. */
+  cap: number;
 }
 
 export type WorkerRequest =
@@ -21,7 +26,15 @@ export type WorkerRequest =
   /** Run a step on the current version. */
   | { id: number; type: 'run'; timeline: string; kind: string; params: JsonValue }
   | { id: number; type: 'go'; timeline: string; version: VersionId }
-  | { id: number; type: 'back' | 'forward'; timeline: string };
+  | { id: number; type: 'back' | 'forward'; timeline: string }
+  /** A version's picture, to compare it with another. */
+  | { id: number; type: 'picture'; timeline: string; version: VersionId }
+  /** The logos whose history is kept, and the open one. */
+  | { id: number; type: 'logos' }
+  /** Opens a kept logo at the version that was current. */
+  | { id: number; type: 'reopen'; timeline: string }
+  /** Removes a logo's history from the browser, closing the logo if it is open. Answered with the logos left. */
+  | { id: number; type: 'delete'; timeline: string };
 
 /** The opened image, as its timeline's first step recorded it. */
 export interface ImageInfo {
@@ -47,11 +60,15 @@ export interface VersionInfo {
 /**
  * Whether the timeline is being kept in the browser. `unavailable`: storage
  * wouldn't open, so nothing is kept. `full`: the browser had no more room.
- * `refused`: the browser refused a save for another reason. In the last two
- * cases, what was saved before stays; `kept` says whether any of it was, so
- * a reload brings the logo back.
+ * `refused`: the browser refused a save for another reason. `cap`: the
+ * logo's history would go over the size cap by itself. `cap-open`: the room
+ * under the cap is taken by logos open in other tabs. In all but the first,
+ * what was saved before stays; `kept` says whether any of it was, so a
+ * reload brings the logo back.
  */
-export type Saving = { saved: true } | { saved: false; why: 'unavailable' | 'full' | 'refused'; kept: boolean; detail: string };
+export type Saving =
+  | { saved: true }
+  | { saved: false; why: 'unavailable' | 'full' | 'refused' | 'cap' | 'cap-open'; kept: boolean; detail: string };
 
 export interface History {
   timeline: string;
@@ -67,10 +84,32 @@ export interface History {
   picture: VersionPicture;
 }
 
+/** A logo in the list of earlier ones. */
+export interface LogoSummary {
+  /** Its timeline's id. */
+  id: string;
+  name: string;
+  /** When it was last used, in milliseconds since 1970. */
+  used: number;
+  versions: number;
+  /** Whether it is the logo open in this tab. */
+  open: boolean;
+}
+
+export interface Logos {
+  /** Most recently used first. The open logo is listed even before any of it is kept. */
+  logos: LogoSummary[];
+  /** Whether the browser is keeping history; when not, the list holds what was opened since the page loaded. */
+  kept: boolean;
+}
+
 export type WorkerResponse =
   | { id: number; type: 'history'; history: History }
   /** Nothing to resume. */
   | { id: number; type: 'none' }
+  /** Its pixels are the page's own copy. */
+  | { id: number; type: 'picture'; version: VersionId; picture: VersionPicture }
+  | { id: number; type: 'logos'; logos: Logos }
   | { id: number; type: 'error'; message: string };
 
 /**
@@ -83,3 +122,12 @@ export interface SavingNotice {
   timeline: string;
   saving: Saving;
 }
+
+/** Sent without a request when logos' history was removed to keep under the size cap. */
+export interface RemovedNotice {
+  type: 'removed';
+  /** The removed logos' names. */
+  names: string[];
+}
+
+export type WorkerNotice = SavingNotice | RemovedNotice;

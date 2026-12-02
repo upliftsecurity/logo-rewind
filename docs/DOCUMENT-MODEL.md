@@ -237,6 +237,13 @@ before stays, so a reload comes back at the last version saved:
 `savedCurrent` names it, and is null when the store refused the first
 version, so nothing of the timeline was kept.
 
+A `CappedStore` wraps a store with a size cap. Before each save it counts the
+most the save can add; over the cap, it removes whole timelines, the least
+recently used first, skipping any its caller says are open, and refuses the
+save with a `HistoryCapError` if the timeline would be over the cap by
+itself or only open ones could make room. `touch()` saves a timeline's
+record with the time now, so a reopened timeline counts as just used.
+
 `versionPicture(document)` says what a version shows: its shapes if it has
 any; otherwise its shape-label map, each label in its flat colour and the
 background in the document's background colour; otherwise the opened image.

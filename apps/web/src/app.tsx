@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { JsonValue, RgbaImage } from '@logo-rewind/engine';
+import type { JsonValue, RgbaImage, VersionId } from '@logo-rewind/engine';
 import { CanvasRasterizer } from './canvas-rasterizer.ts';
+import { CompareView } from './compare-view.tsx';
 import { EngineClient } from './engine-client.ts';
 import type { TestLogo } from './fixtures.ts';
 import { HistoryPanel } from './history-panel.tsx';
 import { detectPlatform, historyKey, inTextField } from './keys.ts';
+import { LogoList } from './logo-list.tsx';
 import { drawPicture, pictureLayer } from './picture.ts';
-import type { History, ImageFormat, ImageInfo } from './protocol.ts';
+import { HISTORY_CAP, type History, type ImageFormat, type ImageInfo, type Logos } from './protocol.ts';
+import { capSize } from './saving-note.ts';
 import { TestStepsMenu } from './test-steps-menu.tsx';
 
 /** The test logos and test steps are offered in development and the fixtures build, never in production (see vite.config.ts). */
@@ -14,14 +17,20 @@ const SHOW_TEST_TOOLS = import.meta.env.DEV || import.meta.env.MODE === 'fixture
 const ACCEPT = 'image/png,image/jpeg,image/webp';
 const FORMAT_NAMES: Record<ImageFormat, string> = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' };
 
+const FIXTURES = import.meta.env.MODE === 'fixtures';
+const query = new URLSearchParams(location.search);
+/** The size cap; the browser tests lower it with ?cap= in megabytes, in the fixtures build only. */
+const CAP = FIXTURES && Number(query.get('cap')) > 0 ? Number(query.get('cap')) * 1e6 : HISTORY_CAP;
 const engine = new EngineClient({
   // The browser tests' switch for storage that won't open: the fixtures build only.
-  failStorage: import.meta.env.MODE === 'fixtures' && new URLSearchParams(location.search).get('storage') === 'off',
+  failStorage: FIXTURES && query.get('storage') === 'off',
+  cap: CAP,
 });
 const rasterizer = new CanvasRasterizer();
 const platform = detectPlatform(navigator as Navigator & { userAgentData?: { platform?: string } });
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const names = new Intl.ListFormat('en', { type: 'conjunction' });
 
 function draw(canvas: HTMLCanvasElement | null, image: RgbaImage) {
   if (!canvas) return;
@@ -36,6 +45,11 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [testLogos, setTestLogos] = useState<TestLogo[]>([]);
+  const [logos, setLogos] = useState<Logos | null>(null);
+  /** Logos whose history was removed to keep under the cap, until the notice is dismissed. */
+  const [removed, setRemoved] = useState<string[]>([]);
+  /** Versions marked to compare, in the order marked; they belong to `history`'s timeline. */
+  const [marked, setMarked] = useState<VersionId[]>([]);
   // The latest history, for the keyboard listener; how many requests are out.
   const latest = useRef<History | null>(null);
   latest.current = history;
@@ -45,6 +59,15 @@ export function App() {
     if (SHOW_TEST_TOOLS) void import('virtual:test-logos').then((m) => setTestLogos(m.TEST_LOGOS));
   }, []);
 
+  const refreshLogos = () => engine.logos().then(setLogos, () => undefined);
+
+  /** Shows a history; another logo's clears the marks for comparing. */
+  function showHistory(h: History | null) {
+    if (h?.timeline !== latest.current?.timeline) setMarked([]);
+    latest.current = h;
+    setHistory(h);
+  }
+
   /** Sends a request to the engine, saying `status` (if any) until every request is answered, and shows the history it gives back. */
   async function act(status: string, request: () => Promise<History | null>) {
     out.current++;
@@ -52,12 +75,28 @@ export function App() {
     setError(null);
     try {
       const h = await request();
-      if (h) setHistory(h);
+      if (h) showHistory(h);
     } catch (e) {
       setError(message(e));
     } finally {
       if (--out.current === 0) setBusy(null);
+      void refreshLogos();
     }
+  }
+
+  async function deleteLogo(id: string) {
+    setError(null);
+    try {
+      setLogos(await engine.delete(id));
+      if (latest.current?.timeline === id) showHistory(null);
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+
+  function mark(version: VersionId, on: boolean) {
+    // A third mark replaces the one marked first.
+    setMarked((m) => (on ? [...m.filter((v) => v !== version), version].slice(-2) : m.filter((v) => v !== version)));
   }
 
   const openBytes = (name: string, bytes: () => Promise<ArrayBuffer>) => act('Opening…', async () => engine.open(name, await bytes()));
@@ -72,6 +111,10 @@ export function App() {
   // for before anything the visitor opens.
   useLayoutEffect(() => {
     engine.onSaving = (timeline, saving) => setHistory((h) => (h?.timeline === timeline ? { ...h, saving } : h));
+    engine.onRemoved = (gone) => {
+      setRemoved((r) => [...r, ...gone]);
+      void refreshLogos();
+    };
     void act('', () => engine.resume());
   }, []);
 
@@ -164,13 +207,34 @@ export function App() {
             {error}
           </p>
         )}
+        {removed.length > 0 && (
+          <p class="note removed" role="status" data-testid="removed-note">
+            To keep history under {capSize(CAP)}, the history of {names.format(removed)} was removed from this browser.{' '}
+            <button type="button" data-testid="removed-dismiss" onClick={() => setRemoved([])}>
+              Dismiss
+            </button>
+          </p>
+        )}
         {history && (
           <div class="workspace">
-            <ImageView history={history} key={history.timeline} />
+            {comparing(history, marked) ? (
+              <CompareView
+                history={history}
+                versions={comparing(history, marked)!}
+                engine={engine}
+                rasterizer={rasterizer}
+                onClose={() => setMarked([])}
+              />
+            ) : (
+              <ImageView history={history} key={history.timeline} />
+            )}
             <div class="side">
               <HistoryPanel
                 history={history}
                 platform={platform}
+                cap={CAP}
+                marked={marked}
+                onMark={mark}
                 onGo={(version) => void act('', () => engine.go(history.timeline, version))}
                 onBack={() => move('back')}
                 onForward={() => move('forward')}
@@ -181,9 +245,25 @@ export function App() {
             </div>
           </div>
         )}
+        {logos && (
+          <LogoList
+            logos={logos}
+            cap={CAP}
+            onReopen={(id) => void act('Opening…', () => engine.reopen(id))}
+            onDelete={(id) => void deleteLogo(id)}
+          />
+        )}
       </main>
     </>
   );
+}
+
+/** The two marked versions to compare, earlier made first; null unless two are marked. */
+function comparing(history: History, marked: readonly VersionId[]): readonly [VersionId, VersionId] | null {
+  if (marked.length !== 2) return null;
+  const order = history.versions.map((v) => v.version);
+  const [a, b] = [...marked].sort((x, y) => order.indexOf(x) - order.indexOf(y));
+  return a !== undefined && b !== undefined && order.includes(a) ? [a, b] : null;
 }
 
 function describe(image: ImageInfo): string {
