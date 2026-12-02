@@ -105,13 +105,18 @@ describe.skipIf(!present)('against phase 0', { timeout: 120_000 }, () => {
     },
   );
 
-  it('scores VTracer on Kansei as phase 0 did: edges pass, false edges over 5%', async () => {
-    const r = await measureMethod('concept-c-kansei', 'results/vtracer/concept-c-kansei.svg');
-    const p0 = phase0Summary('concept-c-kansei', 'vtracer');
-    expect(Math.abs(r.edges.within2Share - p0.edgeNearShare)).toBeLessThan(0.01);
-    expect(Math.abs(r.edges.within4Share - p0.edgeWithin4Share)).toBeLessThan(0.01);
-    expect(Math.abs(r.falseEdges.share - p0.extraEdgeShare)).toBeLessThan(0.01);
+  it.each(['potrace', 'vtracer', 'imagetracer'])('passes %s on Kansei’s edges, as phase 0 did', async (method) => {
+    const r = await measureMethod('concept-c-kansei', `results/${method}/concept-c-kansei.svg`);
+    const p0 = phase0Summary('concept-c-kansei', method);
+    expect(Math.abs(r.edges.within2Share - p0.edgeNearShare)).toBeLessThan(0.005);
+    expect(Math.abs(r.edges.within4Share - p0.edgeWithin4Share)).toBeLessThan(0.005);
+    expect(r.edges.within2Share).toBeGreaterThanOrEqual(0.99);
+    expect(r.edges.within4Share).toBeGreaterThanOrEqual(0.995);
     expect(r.edges.pass).toBe(true);
+    // FINDINGS: 11 to 12 px at the tip of the K mark's slit is further than 4 px off.
+    expect(r.edges.longestFarStretch).toBeLessThan(20);
+    // The quantized palette's band edges: false edges over 5%, within 1.5 points of phase 0's.
+    expect(Math.abs(r.falseEdges.share - p0.extraEdgeShare)).toBeLessThan(0.015);
     expect(r.falseEdges.pass).toBe(false);
   });
 
@@ -133,6 +138,6 @@ describe.skipIf(!present)('against phase 0', { timeout: 120_000 }, () => {
     expect(r.edges.pass).toBe(false);
     expect(r.edges.longestFarStretch).toBeGreaterThan(100);
     // Its six colour bands: about half the original's edge length again.
-    expect(Math.abs(r.falseEdges.share - p0.extraEdgeShare)).toBeLessThan(0.02);
+    expect(r.falseEdges.share).toBeGreaterThan(0.4);
   });
 });

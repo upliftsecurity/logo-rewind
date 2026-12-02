@@ -39,10 +39,7 @@ export const TARGETS = {
 };
 
 export interface EdgeReport {
-  /**
-   * Length of the original's hard edges, frame px: shape boundaries that are
-   * hard, and hard edges inside shapes.
-   */
+  /** Length of the original's hard edges, frame px. */
   length: number;
   within2Share: number;
   within4Share: number;
@@ -232,12 +229,13 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
   const resultLabel = new Uint16Array(n);
   for (let i = 0; i < n; i++) resultLabel[i] = elementLabel[elements[i]!]!;
 
-  // Reference edges: every hard edge of the original the umbrella doesn't
-  // leave out. That is the shape boundaries in the label map that are hard
-  // in the original, plus hard edges inside shapes (centre lines more than
-  // 3 px from every boundary), such as folds in shading. Boundaries that fade are the two
-  // exclusions: a shape fading into the background, and shading darkening to
-  // it beside a hard edge.
+  // Reference edges: every hard edge of the original, where the original
+  // itself puts it (the detector's centre lines, placed to a fraction of a
+  // pixel), as phase 0 measured. Edges that fade aren't hard, which leaves
+  // out the umbrella's two exclusions: a shape fading into the background,
+  // and shading darkening to it beside a hard edge. The label map only tells
+  // edges inside shapes (centre lines more than 3 px from every shape
+  // boundary, such as folds in shading) from the rest, for the report.
   const labelSites = findSites(labels, w, h);
   const hardLabel = new Uint8Array(labelSites.count);
   for (let k = 0; k < labelSites.count; k++) hardLabel[k] = isHardSite(labelSites, k, w, hard) ? 1 : 0;
@@ -249,15 +247,20 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
     allBoundary.x,
     allBoundary.y,
   );
-  const ref = pointsOf(boundarySites);
-  const boundaryCount = ref.x.length;
+  const ref = { x: [] as number[], y: [] as number[], w: [] as number[] };
   // A centre line runs through pixel centres, up to 1 px from its boundary's sites.
   const onBoundary = TARGETS.EDGE_NEAR + 1;
-  hard.centreLines.forEach((p, k) => {
-    if (toBoundary[k]! <= onBoundary) return;
-    ref.x.push(p.x);
-    ref.y.push(p.y);
+  const add = (k: number) => {
+    ref.x.push(hard.centreLines[k]!.x);
+    ref.y.push(hard.centreLines[k]!.y);
     ref.w.push(hard.centreLineLengths[k]!);
+  };
+  hard.centreLines.forEach((_, k) => {
+    if (toBoundary[k]! <= onBoundary) add(k);
+  });
+  const boundaryCount = ref.x.length;
+  hard.centreLines.forEach((_, k) => {
+    if (toBoundary[k]! > onBoundary) add(k);
   });
   const refLength = ref.w.reduce((a, b) => a + b, 0);
 

@@ -238,16 +238,48 @@ export function originalHardEdges(f: Frame, original: ImageLayer, backgrounds: C
     if (ix < 0 || iy < 0 || ix >= gw || iy >= gh) return false;
     return near[iy * gw + ix] === 1;
   };
-  // Centre lines, placed on the frame to a fraction of a detector pixel.
-  const lines = centreLinePoints(thin, gw, gh, framePxPerGridPx);
-  const centreLines = lines.points.map((p) => {
-    const i = Math.floor(p.y) * gw + Math.floor(p.x);
-    return fromGrid(p.x + offsetX[i]!, p.y + offsetY[i]!);
-  });
+  // Centre lines, placed to a fraction of a pixel. On an enlarged original,
+  // hardness is decided at its own resolution above, but its pixels are too
+  // coarse to place a line, so the lines come from the enlarged image: its
+  // ridges (at the usual gradient floor, any sharpness) where the edge is hard.
+  let lines: { points: Point[]; lengths: number[] };
+  if (native) {
+    const { width: fw, height: fh } = f;
+    const onFrame = resampleImage(img, x, y, fw, fh);
+    const ridge = new Uint8Array(fw * fh);
+    const ox = new Float32Array(fw * fh);
+    const oy = new Float32Array(fw * fh);
+    for (const bg of backgrounds) {
+      const e = hardEdges(imageToLab(compositeOver(onFrame, bg)), fw, fh, { MIN_SHARPNESS: 0 });
+      for (let i = 0; i < fw * fh; i++) {
+        if (!e.thin[i] || ridge[i] || !isHardAt((i % fw) + 0.5, Math.floor(i / fw) + 0.5)) continue;
+        ridge[i] = 1;
+        ox[i] = e.offsetX[i]!;
+        oy[i] = e.offsetY[i]!;
+      }
+    }
+    const found = centreLinePoints(ridge, fw, fh);
+    lines = {
+      points: found.points.map((p) => {
+        const i = Math.floor(p.y) * fw + Math.floor(p.x);
+        return { x: p.x + ox[i]!, y: p.y + oy[i]! };
+      }),
+      lengths: found.lengths,
+    };
+  } else {
+    const found = centreLinePoints(thin, gw, gh);
+    lines = {
+      points: found.points.map((p) => {
+        const i = Math.floor(p.y) * gw + Math.floor(p.x);
+        return fromGrid(p.x + offsetX[i]!, p.y + offsetY[i]!);
+      }),
+      lengths: found.lengths,
+    };
+  }
   return {
     near,
-    centreLines,
-    centreLineLengths: lines.lengths.map((l) => l * framePxPerGridPx),
+    centreLines: lines.points,
+    centreLineLengths: lines.lengths,
     isHardAt,
   };
 }

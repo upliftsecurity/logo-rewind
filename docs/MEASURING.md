@@ -61,9 +61,12 @@ one.
   frame pixels, where it would look like a fade.
 - A frame position is on a hard edge when a detected pixel is within 1.5
   detector pixels of it.
-- The band's centre line (the ridge of the colour change) is placed on the
-  frame to a fraction of a detector pixel, from a parabola through the
-  gradient across the edge. Only chains that span at least 20 frame px
+- The band's centre line (the ridge of the colour change) is where the edge
+  is, placed to a fraction of a pixel by a parabola through the gradient
+  across it. On an enlarged original, the ridge is found on the enlarged
+  image, at the usual gradient floor and any steepness, and kept where the
+  original's own pixels say the edge is hard: those pixels are too coarse to
+  place a line on the frame. Only chains that span at least 20 frame px
   across or down count, which keeps compact clumps of compression noise out.
 
 The umbrella leaves out edges where a shape fades into the background, and
@@ -94,13 +97,13 @@ Tracers often draw such a backdrop rectangle.
   is hard. Every shape's IoU is reported, with the share of its outline on a
   hard edge for information. A result that merges two shapes into one scores
   low on the shape it absorbed.
-- **Edges.** The reference is every hard edge of the original that the
-  umbrella doesn't leave out:
-  - the shape-boundary sites that are hard in the original, and
-  - hard edges inside shapes: centre lines more than 3 px from every shape
-    boundary, such as the folds of the knot's metallic shading, where phase 2
-    didn't split. Their length and share within 2 px are also reported on
-    their own (`insideShapes`).
+- **Edges.** The reference is every hard edge of the original, where the
+  original puts it: the detector's centre lines, as phase 0 measured. Edges
+  that fade aren't hard, which leaves out the umbrella's two exclusions. Hard
+  edges inside shapes count too: centre lines more than 3 px from every shape
+  boundary, such as the folds of the knot's metallic shading, where phase 2
+  didn't split. Their length and share within 2 px are also reported on their
+  own (`insideShapes`).
 
   The result's edges are its edge sites (any change of shape) plus the hard
   edges its drawing shows away from them, such as a gradient's sharp step,
@@ -168,8 +171,26 @@ person sees.
 
 `packages/engine/test/measure-phase0.test.ts` measures phase 0's tracer
 results with these tools and checks them against phase 0's numbers in
-`experiments/phase-0/results/metrics.json`. The edge and false-edge shares
-come within a point of phase 0's. Kansei's edges pass, while the lotus (its
-flame's lost top) and the knot (its folds) fail. The test also checks that the
-two hard-edge settings agree along each logo's shape boundaries. It runs when
-`experiments/phase-0` is present.
+`experiments/phase-0/results/metrics.json`. It runs when `experiments/phase-0`
+is present. Measured on the three tracers and three logos:
+
+- **Edges.** The shares within 2 px and within 4 px are within 0.4 of a
+  percentage point of phase 0's, with the same verdicts: Kansei passes both
+  lines for all three tracers, and the lotus (its flame's lost top) and the
+  knot (its folds) fail. On Kansei, the longest stretch beyond 4 px is 11 px,
+  at the tip of the K mark's slit, where FINDINGS found 11 to 12.
+- **False edges.** On Kansei the shares are within 1.3 points of phase 0's.
+  On the lotus and the knot they are 0.7 to 6.8 points lower (for example
+  41.7% against 48.2% for VTracer on the knot). Two things lower them: the
+  original's edge length they are divided by is about 4% longer, and result
+  edges are taken from the shapes' outlines rather than detected in the
+  drawing. Every verdict is the same: all over 5%.
+- **Phase 0's separated shapes** ("sketch") are within 0.4 of a point on the
+  lotus and the knot. On Kansei they read 0.9 to 1.4 points lower within
+  2 px (98.3% against 99.2% for the simplified one), which turns that one's
+  2 px verdict from a pass into a fail. The misses are in the lettering and
+  at the slit's tip. Phase 0 measured distances between whole pixels; these
+  tools measure them between exact positions.
+
+The test also checks that the two hard-edge settings agree along each logo's
+shape boundaries.
