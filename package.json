@@ -14,7 +14,7 @@
   "scripts": {
     "check:engine-imports": "node scripts/check-engine-imports.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/engine/tsconfig.test.json && tsc -p packages/raster-node",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/engine/tsconfig.test.json && tsc -p packages/raster-node && tsc -p packages/fixtures",
     "test": "vitest run",
     "build": "npm run check:engine-imports && npm run typecheck && npm run build --workspaces --if-present",
     "check": "npm run check:licenses && npm run build && npm test"

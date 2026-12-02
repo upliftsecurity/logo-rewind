@@ -1,0 +1,248 @@
+// The manifest that describes a test logo: its shapes, how each is painted,
+// shared glows, lettering and the relationships its design intends. Phase 2
+// matches its regions to these shapes; the measuring tools take the shapes
+// whose colour is judged from here until phase 4b can decide that itself.
+// Pure: no Node, no DOM, so the app can use it too.
+
+/** How a shape is painted: one colour, a simple fade, or shading v1 should flag. */
+export type PaintKind = 'solid' | 'simple-fade' | 'complex-shading';
+export const PAINT_KINDS: readonly PaintKind[] = ['solid', 'simple-fade', 'complex-shading'];
+
+/** What a fixture shows, for the test set's variety. */
+export type Trait =
+  | 'lettering'
+  | 'circles'
+  | 'mirror-symmetry'
+  | 'thin-strokes'
+  | '3+-colours'
+  | 'fades'
+  | 'glow'
+  | 'complex-shading'
+  | 'solid-colours-only'
+  | 'transparent';
+export const TRAITS: readonly Trait[] = [
+  'lettering',
+  'circles',
+  'mirror-symmetry',
+  'thin-strokes',
+  '3+-colours',
+  'fades',
+  'glow',
+  'complex-shading',
+  'solid-colours-only',
+  'transparent',
+];
+
+/** A pixel of source.png: x from the left, y from the top, both whole numbers. */
+export type Point = [x: number, y: number];
+
+export interface FixtureShape {
+  id: string;
+  paint: PaintKind;
+  description: string;
+  /**
+   * Pixels inside the shape, at least 3 px from its outline, where it is most
+   * opaque. Every visible piece of the shape has at least one; a shape that
+   * another shape cuts into pieces has one per piece.
+   */
+  points: Point[];
+}
+
+/** Paint that runs smoothly across several shapes, kept as one layer. */
+export interface FixtureGlow {
+  id: string;
+  /** The shapes it lies over. */
+  spans: string[];
+  description: string;
+  /** Where the glow is strongest, inside shapes it spans. */
+  points: Point[];
+}
+
+export interface Lettering {
+  /** The shapes that are letters. */
+  shapes: string[];
+  note: string;
+}
+
+/** Where the notes on the fixture's problems at 16 and 32 px are. */
+export interface SmallSizeNotes {
+  /** A repository path with a heading anchor, e.g. `experiments/phase-0/SMALL-SIZE-NOTES.md#concept-a-lotus`. */
+  notes: string;
+}
+
+/** For a fixture made from another one rather than supplied as it is. */
+export interface DerivedFrom {
+  id: string;
+  how: string;
+}
+
+export interface FixtureManifest {
+  /** The fixture's directory name. */
+  id: string;
+  /** source.png's size in pixels. */
+  width: number;
+  height: number;
+  /** The background colour as #rrggbb, or null when the background is transparent. */
+  background: string | null;
+  derivedFrom?: DerivedFrom;
+  shapes: FixtureShape[];
+  sharedGlows: FixtureGlow[];
+  hasLettering: boolean;
+  lettering?: Lettering;
+  /** What the design intends, in words: symmetry, circles, equal widths. */
+  relationships: string[];
+  traits: Trait[];
+  /** Null until someone writes them (phase 7 needs them; earlier phases don't). */
+  smallSizeProblems: SmallSizeNotes | null;
+}
+
+const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+const HEX = /^#[0-9a-f]{6}$/;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr);
+
+function checkKeys(o: Obj, allowed: readonly string[], where: string, errors: string[]): void {
+  for (const k of Object.keys(o)) if (!allowed.includes(k)) errors.push(`${where}: unknown field "${k}"`);
+}
+
+function checkPoints(v: unknown, where: string, width: number, height: number, errors: string[]): void {
+  if (!Array.isArray(v) || v.length === 0) {
+    errors.push(`${where}: points must list at least one point`);
+    return;
+  }
+  for (const p of v) {
+    const ok =
+      Array.isArray(p) &&
+      p.length === 2 &&
+      p.every((n) => Number.isInteger(n)) &&
+      p[0] >= 0 &&
+      p[1] >= 0 &&
+      p[0] < width &&
+      p[1] < height;
+    if (!ok) errors.push(`${where}: ${JSON.stringify(p)} is not a pixel of the ${width}×${height} image`);
+  }
+}
+
+/**
+ * Everything wrong with a parsed manifest.json, as readable messages; empty
+ * when it is valid. Checks the fields and their types, and that every shape
+ * a glow or the lettering names exists.
+ */
+export function validateManifest(value: unknown): string[] {
+  const errors: string[] = [];
+  if (!isObj(value)) return ['The manifest must be a JSON object'];
+  const m = value;
+  checkKeys(
+    m,
+    ['id', 'width', 'height', 'background', 'derivedFrom', 'shapes', 'sharedGlows', 'hasLettering', 'lettering', 'relationships', 'traits', 'smallSizeProblems'],
+    'manifest',
+    errors,
+  );
+  if (!isStr(m.id) || !ID.test(m.id)) errors.push('id: must be letters, digits and dashes');
+  const sizeOk = Number.isInteger(m.width) && Number.isInteger(m.height) && (m.width as number) > 0 && (m.height as number) > 0;
+  if (!sizeOk) errors.push('width, height: must be positive whole numbers');
+  const width = sizeOk ? (m.width as number) : 0;
+  const height = sizeOk ? (m.height as number) : 0;
+  if (!(m.background === null || (typeof m.background === 'string' && HEX.test(m.background)))) {
+    errors.push('background: must be #rrggbb in lower case, or null for a transparent background');
+  }
+  if (m.derivedFrom !== undefined) {
+    const d = m.derivedFrom;
+    if (!isObj(d) || !isStr(d.id) || !isStr(d.how)) errors.push('derivedFrom: must have an id and how');
+    else checkKeys(d, ['id', 'how'], 'derivedFrom', errors);
+  }
+
+  const shapeIds = new Set<string>();
+  if (!Array.isArray(m.shapes) || m.shapes.length === 0) errors.push('shapes: must list at least one shape');
+  else {
+    for (const [i, s] of m.shapes.entries()) {
+      const where = `shapes[${i}]`;
+      if (!isObj(s)) {
+        errors.push(`${where}: must be an object`);
+        continue;
+      }
+      checkKeys(s, ['id', 'paint', 'description', 'points'], where, errors);
+      if (!isStr(s.id) || !ID.test(s.id)) errors.push(`${where}: id must be letters, digits and dashes`);
+      else if (shapeIds.has(s.id)) errors.push(`${where}: id "${s.id}" is used twice`);
+      else shapeIds.add(s.id);
+      if (!PAINT_KINDS.includes(s.paint as PaintKind)) errors.push(`${where}: paint must be one of ${PAINT_KINDS.join(', ')}`);
+      if (!isStr(s.description)) errors.push(`${where}: description is missing`);
+      checkPoints(s.points, `${where} (${String(s.id)})`, width, height, errors);
+    }
+  }
+
+  if (!Array.isArray(m.sharedGlows)) errors.push('sharedGlows: must be a list (empty when there are none)');
+  else {
+    const glowIds = new Set<string>();
+    for (const [i, g] of m.sharedGlows.entries()) {
+      const where = `sharedGlows[${i}]`;
+      if (!isObj(g)) {
+        errors.push(`${where}: must be an object`);
+        continue;
+      }
+      checkKeys(g, ['id', 'spans', 'description', 'points'], where, errors);
+      if (!isStr(g.id) || !ID.test(g.id)) errors.push(`${where}: id must be letters, digits and dashes`);
+      else if (glowIds.has(g.id) || shapeIds.has(g.id)) errors.push(`${where}: id "${g.id}" is used twice`);
+      else glowIds.add(g.id);
+      if (!isStrList(g.spans) || g.spans.length < 2) errors.push(`${where}: spans must name at least two shapes`);
+      else for (const id of g.spans) if (!shapeIds.has(id)) errors.push(`${where}: spans names "${id}", which is not a shape`);
+      if (!isStr(g.description)) errors.push(`${where}: description is missing`);
+      checkPoints(g.points, `${where} (${String(g.id)})`, width, height, errors);
+    }
+  }
+
+  if (typeof m.hasLettering !== 'boolean') errors.push('hasLettering: must be true or false');
+  if (m.lettering !== undefined) {
+    const l = m.lettering;
+    if (!isObj(l) || !isStrList(l.shapes) || l.shapes.length === 0 || !isStr(l.note)) {
+      errors.push('lettering: must have shapes (at least one) and a note');
+    } else {
+      checkKeys(l, ['shapes', 'note'], 'lettering', errors);
+      for (const id of l.shapes) if (!shapeIds.has(id)) errors.push(`lettering: names "${id}", which is not a shape`);
+    }
+  }
+  if (m.hasLettering === true && m.lettering === undefined) errors.push('lettering: must say which shapes are letters');
+  if (m.hasLettering === false && m.lettering !== undefined) errors.push('lettering: given, but hasLettering is false');
+
+  if (!isStrList(m.relationships)) errors.push('relationships: must be a list of sentences');
+  if (!Array.isArray(m.traits) || !m.traits.every((t) => TRAITS.includes(t as Trait))) {
+    errors.push(`traits: each must be one of ${TRAITS.join(', ')}`);
+  } else if (new Set(m.traits).size !== m.traits.length) errors.push('traits: listed twice');
+  if (m.smallSizeProblems !== null) {
+    const s = m.smallSizeProblems;
+    if (!isObj(s) || !isStr(s.notes) || !/^[^#\s]+#[a-z0-9-]+$/.test(s.notes)) {
+      errors.push('smallSizeProblems: must be null, or {"notes": "<path>#<heading>"}');
+    } else checkKeys(s, ['notes'], 'smallSizeProblems', errors);
+  }
+  if (m.background === null && Array.isArray(m.traits) && !m.traits.includes('transparent')) {
+    errors.push('traits: a fixture with a transparent background must list "transparent"');
+  }
+  return errors;
+}
+
+export class InvalidManifestError extends Error {
+  readonly errors: string[];
+  constructor(id: string, errors: string[]) {
+    super(`Fixture manifest ${id} is not valid:\n- ${errors.join('\n- ')}`);
+    this.name = 'InvalidManifestError';
+    this.errors = errors;
+  }
+}
+
+/** The manifest, checked; throws InvalidManifestError listing every problem. */
+export function parseManifest(value: unknown, name = 'manifest'): FixtureManifest {
+  const errors = validateManifest(value);
+  if (errors.length) throw new InvalidManifestError(name, errors);
+  return value as FixtureManifest;
+}
+
+/**
+ * The shapes whose colour the measuring tools judge: solid ones and simple
+ * fades. Complex shading is expected to be flagged, not matched.
+ */
+export function colorJudgedShapes(manifest: FixtureManifest): string[] {
+  return manifest.shapes.filter((s) => s.paint !== 'complex-shading').map((s) => s.id);
+}

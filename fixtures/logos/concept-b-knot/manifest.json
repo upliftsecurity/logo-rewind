@@ -1,0 +1,115 @@
+{
+  "id": "concept-b-knot",
+  "width": 2048,
+  "height": 2048,
+  "background": "#020302",
+  "shapes": [
+    {
+      "id": "loop-top-left",
+      "paint": "complex-shading",
+      "description": "Upper-left loop: an arc band from the left notch, over the top-left, to the top notch, where it ends at a vertical crease against arm-top. Silver-lavender with a white highlight. Its left-notch end darkens into the background where it passes under loop-bottom-left.",
+      "points": [
+        [
+          576,
+          726
+        ]
+      ]
+    },
+    {
+      "id": "arm-top",
+      "paint": "complex-shading",
+      "description": "Straight band from the vertical crease at the top notch, running down-right along the star's upper-right side. White at the crease, darkening to black at its lower-right end where it passes under hook-right.",
+      "points": [
+        [
+          1140,
+          795
+        ]
+      ]
+    },
+    {
+      "id": "hook-right",
+      "paint": "complex-shading",
+      "description": "Upper-right loop and its arm as one piece: an arc band from the top notch round the right side, flowing without a crease into a straight band that runs down-left along the star's lower-right side to the bottom notch. Bright white-silver, with a lavender tint low on the arm. Its top-notch end darkens towards the background.",
+      "points": [
+        [
+          1485,
+          795
+        ]
+      ]
+    },
+    {
+      "id": "loop-bottom-right",
+      "paint": "complex-shading",
+      "description": "Lower-right loop: an arc band from the right notch round to the bottom notch, where it meets arm-bottom at a vertical crease. Its right-notch end darkens into the background where it passes under hook-right.",
+      "points": [
+        [
+          1278,
+          1462
+        ]
+      ]
+    },
+    {
+      "id": "arm-bottom",
+      "paint": "complex-shading",
+      "description": "Straight band from the vertical crease at the bottom notch, running up-left along the star's lower-left side. Grey at the crease, darkening to black at its upper-left end where it passes under loop-bottom-left.",
+      "points": [
+        [
+          910,
+          1197
+        ]
+      ]
+    },
+    {
+      "id": "loop-bottom-left",
+      "paint": "complex-shading",
+      "description": "Lower-left loop: an arc band from the bottom notch round the left side and on up-right past the left notch, ending at a crease where arm-left begins. White to grey. Its bottom-notch end darkens towards the background.",
+      "points": [
+        [
+          588,
+          1312
+        ]
+      ]
+    },
+    {
+      "id": "arm-left",
+      "paint": "complex-shading",
+      "description": "Straight lavender band from the crease with loop-bottom-left, running up-right along the star's upper-left side. It darkens to black at its upper-right end where it passes under the top-left loop and arm-top.",
+      "points": [
+        [
+          795,
+          910
+        ]
+      ]
+    },
+    {
+      "id": "star",
+      "paint": "solid",
+      "description": "White four-pointed star at the centre, with points straight up, down, left and right. Its four sides are concave arcs.",
+      "points": [
+        [
+          1025,
+          1025
+        ]
+      ]
+    }
+  ],
+  "sharedGlows": [],
+  "hasLettering": false,
+  "relationships": [
+    "Half-turn symmetry about the star's centre: loop-top-left maps to loop-bottom-right, arm-top to arm-bottom, and hook-right to loop-bottom-left plus arm-left. The one exception is shading: hook-right has no crease",
+    "Not square and not mirror-symmetric: the knot is a little wider than tall (phase 0: its loop centres form a 215 x 154 px rectangle), and the weave makes it a pinwheel. Keep its proportions; do not force a quarter turn or a mirror",
+    "The four loops' outer edges are circular arcs of one radius (phase 0: 407.6 to 411.3 at the 1024 scale)",
+    "Every band has one width (phase 0: 96 to 102 px at the 1024 scale)",
+    "The arms are straight and run at 45 degrees: arm-top is parallel to arm-bottom, and arm-left to hook-right's arm",
+    "The star is centred in the knot, with its points on the vertical and horizontal axes. Its four sides are concave arcs of one radius (phase 0: 108.1 to 110.6), and it has quarter-turn and mirror symmetry",
+    "The over/under weave is part of the design: keep which band passes over which"
+  ],
+  "traits": [
+    "circles",
+    "fades",
+    "complex-shading"
+  ],
+  "smallSizeProblems": {
+    "notes": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-b-knot"
+  }
+}

@@ -1,0 +1,163 @@
+{
+  "id": "concept-d-kansei-eye",
+  "width": 1254,
+  "height": 1254,
+  "background": "#fefefe",
+  "shapes": [
+    {
+      "id": "k-stem-outline",
+      "paint": "solid",
+      "description": "Navy outline of the K's stem: a tall rectangle, outer edges x 406-514, y 296-785. Its right side is hidden inside the eye between the two lids (about y 485 to 620), so the outline is open there.",
+      "points": [
+        [
+          414,
+          540
+        ]
+      ]
+    },
+    {
+      "id": "k-arm-outline",
+      "paint": "solid",
+      "description": "Navy outline of the K's upper arm: a flat top edge (about x 744-898 at y 296-312) and two parallel sides running down-left at about 45 degrees. Both sides end at the eye's upper lid, so the outline is open at the bottom.",
+      "points": [
+        [
+          820,
+          304
+        ]
+      ]
+    },
+    {
+      "id": "k-leg-outline",
+      "paint": "solid",
+      "description": "Navy outline of the K's leg: a flat bottom edge (about x 699-874 at y 769-785) and two parallel sides running up-left at about 45 degrees. Both sides end at the eye's lower lid, so the outline is open at the top.",
+      "points": [
+        [
+          790,
+          777
+        ]
+      ]
+    },
+    {
+      "id": "eye",
+      "paint": "solid",
+      "description": "Teal almond-shaped outline: two curved lids meeting at a left point (about 424,563) and a right point (about 820,545). The upper lid peaks at about y 467 and the lower lid dips to about y 634, both near x 621. It lies over the K, and the K's lines don't show inside it.",
+      "points": [
+        [
+          621,
+          466
+        ]
+      ]
+    },
+    {
+      "id": "iris",
+      "paint": "solid",
+      "description": "Purple ring centred at about (620.5,549.5): outer radius about 59, hole radius about 44, a 15 px stroke.",
+      "points": [
+        [
+          620,
+          498
+        ]
+      ]
+    },
+    {
+      "id": "letter-K",
+      "paint": "solid",
+      "description": "Wordmark K: a stem and two arms meeting it, as one glyph.",
+      "points": [
+        [
+          210,
+          933
+        ]
+      ]
+    },
+    {
+      "id": "letter-A",
+      "paint": "solid",
+      "description": "A with a crossbar, so one counter (hole).",
+      "points": [
+        [
+          426,
+          868
+        ]
+      ]
+    },
+    {
+      "id": "letter-N",
+      "paint": "solid",
+      "description": "N.",
+      "points": [
+        [
+          656,
+          962
+        ]
+      ]
+    },
+    {
+      "id": "letter-S",
+      "paint": "solid",
+      "description": "S.",
+      "points": [
+        [
+          814,
+          949
+        ]
+      ]
+    },
+    {
+      "id": "letter-E",
+      "paint": "solid",
+      "description": "E.",
+      "points": [
+        [
+          894,
+          865
+        ]
+      ]
+    },
+    {
+      "id": "letter-I",
+      "paint": "solid",
+      "description": "I: a single vertical stroke.",
+      "points": [
+        [
+          1045,
+          866
+        ]
+      ]
+    }
+  ],
+  "sharedGlows": [],
+  "hasLettering": true,
+  "lettering": {
+    "shapes": [
+      "letter-K",
+      "letter-A",
+      "letter-N",
+      "letter-S",
+      "letter-E",
+      "letter-I"
+    ],
+    "note": "Only the wordmark is lettering. The outlined K and the eye are a graphic mark: rebuild them with geometry, don't flag them."
+  },
+  "relationships": [
+    "Every line in the mark (the K's outline, the eye and the iris) is one width (measured 15.0 to 15.6 px)",
+    "The K's stem outline is a rectangle. Its top edge and the upper arm's top edge lie on one horizontal line; its bottom edge and the leg's bottom edge lie on another",
+    "Each arm's two sides are straight and parallel. The upper arm rises to the right at 45 degrees and the leg falls to the right at 45 degrees (measured 43.5 to 45.1 degrees)",
+    "The stem and both arms are bands of one width (in the image, measured between the middles of their outline strokes: stem 92 px, upper arm about 96, leg about 109)",
+    "The iris is a circle, and its centre is the eye's centre (within 2 px in the image)",
+    "The eye is mirror-symmetric about the horizontal line through its two points and about the vertical line through the iris. In the image its left point sits about 18 px lower than its right",
+    "The eye's left point reaches the inner side of the stem outline's left line",
+    "The eye lies over the K: where the K's lines meet the eye they stop at its outer edge, and nothing of the K shows inside it",
+    "The iris's centre lies on the wordmark's vertical centre line (6 px left of it in the image). The K's outline is not centred on it: it sits about 25 px to the right",
+    "The wordmark's letters share one baseline and one cap height, and their strokes are one width (17.7 to 18.7 px)"
+  ],
+  "traits": [
+    "thin-strokes",
+    "3+-colours",
+    "solid-colours-only",
+    "lettering",
+    "circles",
+    "mirror-symmetry"
+  ],
+  "smallSizeProblems": null
+}

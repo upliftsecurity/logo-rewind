@@ -1,0 +1,110 @@
+{
+  "id": "concept-a-lotus",
+  "width": 1024,
+  "height": 1024,
+  "background": "#010612",
+  "shapes": [
+    {
+      "id": "petal-left",
+      "paint": "simple-fade",
+      "description": "Tall upper-left petal, pointed at the top (about 476,172). Its inner edge runs straight down, then curves in along the flame; its outer edge is straight, then bulges round at about y 400 and sweeps in to the flame's tip. Pale periwinkle at the top and outer edge, fading to saturated violet along the lower inner edge.",
+      "points": [
+        [
+          430,
+          300
+        ]
+      ]
+    },
+    {
+      "id": "petal-right",
+      "paint": "simple-fade",
+      "description": "Mirror image of petal-left.",
+      "points": [
+        [
+          593,
+          300
+        ]
+      ]
+    },
+    {
+      "id": "flame",
+      "paint": "simple-fade",
+      "description": "The teardrop between the petals, pointed at the bottom (about 512,660). Its upper part fades into the background with no outline. Dark purple at the top, through magenta, to pink-peach at its tip. Carries the centre glow at its bottom.",
+      "points": [
+        [
+          512,
+          590
+        ]
+      ]
+    },
+    {
+      "id": "wing-left",
+      "paint": "simple-fade",
+      "description": "Large lower-left triangle with small rounded corners: outer corner about (180,690), top corner about (295,500), lower point shared with the keel and the other wing (about 512,850). Pale lavender at the outer corner, a soft blue shadow along its upper edge under the petal. The centre glow warms its inner half to peach.",
+      "points": [
+        [
+          262,
+          671
+        ]
+      ]
+    },
+    {
+      "id": "wing-right",
+      "paint": "simple-fade",
+      "description": "Mirror image of wing-left.",
+      "points": [
+        [
+          761,
+          671
+        ]
+      ]
+    },
+    {
+      "id": "keel",
+      "paint": "simple-fade",
+      "description": "The narrow pointed piece between the wings, from just below the flame's tip down to the shared lower point. Its two upper corners fade into the background beside the dark notches. Dusky peach-mauve at the top, fading to violet at the point. Carries the centre glow at its top.",
+      "points": [
+        [
+          512,
+          740
+        ]
+      ]
+    }
+  ],
+  "sharedGlows": [
+    {
+      "id": "centre-glow",
+      "spans": [
+        "flame",
+        "keel",
+        "wing-left",
+        "wing-right"
+      ],
+      "description": "A peach-pink glow centred just below the flame's tip (about 512,655). It is brightest on the flame's tip and the top of the keel, warms the inner halves of both wings, and fades to transparent about 200 px out. The petals are outside it.",
+      "points": [
+        [
+          512,
+          640
+        ]
+      ]
+    }
+  ],
+  "hasLettering": false,
+  "relationships": [
+    "Left/right mirror symmetry about the vertical line through the flame's tip and the wings' shared lower point (phase 0: silhouette mirror IoU 0.994; wings mirror within 1.4 px at the 1024 scale)",
+    "petal-left and petal-right are mirror images; wing-left and wing-right are mirror images; flame and keel are each symmetric about that same line",
+    "Each petal's inner edge starts as a vertical straight line, parallel to the axis; the two lines are the same distance from it",
+    "Each petal's outer edge and each wing's two outer edges are straight lines",
+    "The wings' rounded corners all have one radius",
+    "The flame's tip and the wings' shared lower point both lie on the axis"
+  ],
+  "traits": [
+    "mirror-symmetry",
+    "3+-colours",
+    "fades",
+    "glow"
+  ],
+  "smallSizeProblems": {
+    "notes": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-a-lotus"
+  }
+}
