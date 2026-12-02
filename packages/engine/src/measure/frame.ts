@@ -120,6 +120,13 @@ export interface HardEdgeLookup {
   centreLines: Point[];
   /** Edge length each centre-line point stands for, in frame px. */
   centreLineLengths: number[];
+  /**
+   * The centre lines followed from point to neighbouring point, with points
+   * at most 1 frame px apart, for asking how far a position is from them.
+   * On an enlarged original the centre-line points are as far apart as its
+   * pixels; between them the line runs on.
+   */
+  centreLineTrace: Point[];
   isHardAt(frameX: number, frameY: number): boolean;
 }
 
@@ -233,6 +240,95 @@ function halfwayCrossing(img: RgbaImage, cx: number, cy: number, ax: number, ay:
 /** How far from a hard-edge pixel (detector px) a position still counts as on the edge. */
 const HARD_NEAR = 1.5;
 
+/** How far (detector px) a centre line is carried on past its end, along the hard-edge band. */
+const END_REACH = 3;
+
+/**
+ * Centre lines found on an enlarged original, followed between their points:
+ * each link between neighbouring points is filled with points at most 1
+ * frame px apart. A line also stops a pixel or two short of where it meets
+ * another edge, where the gradient turns, which on an enlarged original is
+ * many frame px. So each end is carried on in its own direction, in steps of
+ * 1 frame px, while the original's hard-edge band goes on, up to END_REACH
+ * of its pixels.
+ */
+function traceLines(
+  cells: Point[],
+  placed: Point[],
+  band: Uint8Array,
+  gw: number,
+  gh: number,
+  toGrid: (fx: number, fy: number) => [number, number],
+  framePxPerGridPx: number,
+): Point[] {
+  const at = new Int32Array(gw * gh).fill(-1);
+  cells.forEach((p, k) => {
+    at[Math.floor(p.y) * gw + Math.floor(p.x)] = k;
+  });
+  const neighbours = (k: number): number[] => {
+    const gx = Math.floor(cells[k]!.x);
+    const gy = Math.floor(cells[k]!.y);
+    const out: number[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = gx + dx;
+        const ny = gy + dy;
+        if ((dx || dy) && nx >= 0 && ny >= 0 && nx < gw && ny < gh && at[ny * gw + nx]! >= 0) out.push(at[ny * gw + nx]!);
+      }
+    }
+    return out;
+  };
+  const trace = placed.slice();
+  const between = (a: Point, b: Point) => {
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+    for (let s = 1; s < steps; s++) trace.push({ x: a.x + ((b.x - a.x) * s) / steps, y: a.y + ((b.y - a.y) * s) / steps });
+  };
+  cells.forEach((cell, k) => {
+    const nb = neighbours(k);
+    // Each link once.
+    for (const j of nb) if (j > k) between(placed[k]!, placed[j]!);
+    if (!nb.length) return;
+    // An end: every neighbour lies on the same side.
+    const off = nb.map((j) => [cells[j]!.x - cell.x, cells[j]!.y - cell.y] as const);
+    for (let i = 0; i < off.length; i++) {
+      for (let j = i + 1; j < off.length; j++) if (off[i]![0] * off[j]![0] + off[i]![1] * off[j]![1] <= 0) return;
+    }
+    // Its direction: away from the points up to 3 steps back along the line.
+    const seen = new Set([k]);
+    let ring = [k];
+    for (let step = 0; step < 3; step++) {
+      const next: number[] = [];
+      for (const j of ring.flatMap(neighbours)) {
+        if (seen.has(j)) continue;
+        seen.add(j);
+        next.push(j);
+      }
+      ring = next;
+    }
+    let cx = 0;
+    let cy = 0;
+    for (const j of seen) {
+      if (j === k) continue;
+      cx += placed[j]!.x;
+      cy += placed[j]!.y;
+    }
+    const p = placed[k]!;
+    const ux = p.x - cx / (seen.size - 1);
+    const uy = p.y - cy / (seen.size - 1);
+    const len = Math.hypot(ux, uy);
+    if (!len) return;
+    for (let t = 1; t <= END_REACH * framePxPerGridPx; t++) {
+      const q = { x: p.x + (ux / len) * t, y: p.y + (uy / len) * t };
+      const [gx, gy] = toGrid(q.x, q.y);
+      const ix = Math.floor(gx);
+      const iy = Math.floor(gy);
+      if (ix < 0 || iy < 0 || ix >= gw || iy >= gh || !band[iy * gw + ix]) break;
+      trace.push(q);
+    }
+  });
+  return trace;
+}
+
 /**
  * Finds the original's hard edges. The detector runs at the coarser of the
  * image's own resolution and the frame's: on an enlarged image, a sharp step
@@ -312,10 +408,15 @@ export function originalHardEdges(f: Frame, original: ImageLayer, backgrounds: C
     }),
     lengths: found.lengths.map((l) => l * framePxPerGridPx),
   };
+  // On the frame's own grid, neighbouring points are at most √2 px apart and
+  // a line's end at most a couple of px short already.
+  const trace =
+    framePxPerGridPx > 1 ? traceLines(found.points, lines.points, band, gw, gh, toGrid, framePxPerGridPx) : lines.points.slice();
   return {
     near,
     centreLines: lines.points,
     centreLineLengths: lines.lengths,
+    centreLineTrace: trace,
     isHardAt,
   };
 }

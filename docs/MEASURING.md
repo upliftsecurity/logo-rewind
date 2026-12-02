@@ -115,18 +115,32 @@ Tracers often draw such a backdrop rectangle.
   within, the largest, and the longest connected stretch beyond 4 px. That
   stretch tells a lost edge from a stray junction.
 
-  Edges are judged only when the original is enlarged at most 6 times onto
-  the frame, so its logo is at least about 171 px across. Beyond that, its
-  own pixels can't place an edge to within 2 px. Drawing software's
-  anti-aliasing is off by about a tenth of a pixel, which at 8.5 times is
-  already a frame pixel. The report still gives the numbers, with `judged`
-  false and `pass` null, and the enlargement. An exact redraw of a thin ring
-  passes both lines at 5.7 times and reads 99.6% within 2 px at 6.8 times.
+  Edges are judged only when the original is enlarged at most 4 times onto
+  the frame, so its logo is at least 256 px across. Beyond that, its own
+  pixels can't place every edge to within 2 px. Anti-aliasing that measures
+  coverage in quarter pixels, as the tests' drawing does across horizontal
+  edges, puts an edge up to an eighth of a pixel off. Where two stacked
+  shapes share an outline, the lower one shows through the edge pixels.
+  Together they put an edge up to about 0.45 of a pixel off, which at 5
+  times is 2.3 frame px. The report still gives the numbers, with `judged`
+  false and `pass` null, and the enlargement. An exact redraw of two stacked
+  shapes sharing an outline passes both lines at every pixel alignment from
+  3.91 to 4 times. At 4.93 times, its worst alignment reads 82% within 2 px.
+  Phase 0's originals are enlarged at most 2.6 times.
 - **False edges.** These are result edge sites a person can see (hard in the
   drawing) that lie more than 4 px from every hard edge of the original: its
   hard shape boundaries and every centre line, so a result may draw a fold
   the original has. Their length, as a share of the reference edge length,
   must be at most 5%. This catches fades chopped into bands.
+
+  False edges are judged at every enlargement: an original too small to
+  place an edge to 2 px still shows where it is to 4 px. Centre lines found
+  on an enlarged original are followed between their points, which are as
+  far apart as its pixels. A line also stops a pixel or two short of where
+  it meets another edge, so each end is carried on along the original's
+  hard-edge band for up to 3 of its pixels. An exact redraw of a square with
+  a hard diagonal inside it reads at most 0.34% false edges from 3.4 to 13.7
+  times.
 - **Silhouette IoU**: the logo against the background, for information.
 
 ## Colour

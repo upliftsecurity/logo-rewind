@@ -30,11 +30,13 @@ export const TARGETS = {
   IOU_MIN_THICKNESS: 100,
   /**
    * Edges are judged only on originals enlarged at most this much onto the
-   * frame (a logo at least about 171 px across). Beyond it, the original's
-   * own pixels can't place an edge to 2 px: at 8.5x, a tenth of a pixel of
-   * anti-aliasing error is already a frame pixel.
+   * frame (a logo at least 256 px across). Beyond it, the original's own
+   * pixels can't place every edge to 2 px: anti-aliasing that measures
+   * coverage in quarter pixels, and a shape showing through along an
+   * outline it shares with the shape drawn over it, together put an edge up
+   * to about 0.45 of a pixel off, which at 5x is 2.3 frame px.
    */
-  EDGE_MAX_ENLARGEMENT: 6,
+  EDGE_MAX_ENLARGEMENT: 4,
   EDGE_NEAR: 2,
   EDGE_NEAR_SHARE: 0.99,
   EDGE_FAR: 4,
@@ -343,10 +345,12 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
 
   // False edges: result edges a person can see (hard in the drawing) more
   // than 4 px from every hard edge of the original: its hard boundaries and
-  // every hard-edge centre line, inside shapes or not.
+  // every hard-edge centre line, inside shapes or not, followed along its
+  // length. Judged at every enlargement: a small original can't place an
+  // edge to 2 px, but it does show where its edges are to 4 px.
   const renderNear = dilate(renderBand, w, h, 1.5);
   const visible = filterSites(resultSites, (k) => renderNear[resultSites.p[k]!] === 1 || renderNear[resultSites.q[k]!] === 1);
-  const falseDist = siteDistances(visible, [boundarySites], hard.centreLines);
+  const falseDist = siteDistances(visible, [boundarySites], hard.centreLineTrace);
   let falseLength = 0;
   for (let k = 0; k < visible.count; k++) if (falseDist[k]! > TARGETS.EDGE_FAR) falseLength += visible.weight[k]!;
   const falseShare = refLength ? falseLength / refLength : falseLength > 0 ? Infinity : 0;

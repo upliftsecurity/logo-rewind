@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LabelContractError, deltaE2000, measureOverlay, rgbToLab, type LogoDocument } from '../src/index.ts';
+import { LabelContractError, deltaE2000, measureOverlay, rgbToLab, type Geometry, type LogoDocument } from '../src/index.ts';
 import { drawLabels, drawOriginal, logo, rasterizer, ring, shape, solid } from './measure-helpers.ts';
 
 /** A thin ring around a filled circle: a thin-stroke logo. */
@@ -40,17 +40,17 @@ describe('overlay match', { timeout: 60_000 }, () => {
     expect(dotRow.elements).toEqual(['dot']);
   });
 
-  it('judges a small original’s edges up to 6x enlargement, and its colour at its own pixel size', async () => {
+  it('judges a small original’s edges up to 4x enlargement, and its colour at its own pixel size', async () => {
     const doc = ringAndDot();
     const labels = await drawLabels(doc, 1400, 1400);
-    // 240 px: the logo is 180 px across, enlarged 5.7x onto the frame.
-    const small = await measureOverlay({ result: doc, original: await drawOriginal(doc, 240, 240), labels, background: doc.background, rasterizer });
-    expect(small.edges.enlargement).toBeCloseTo(1024 / 180, 6);
+    // 360 px: the logo is 270 px across, enlarged 3.8x onto the frame.
+    const small = await measureOverlay({ result: doc, original: await drawOriginal(doc, 360, 360), labels, background: doc.background, rasterizer });
+    expect(small.edges.enlargement).toBeCloseTo(1024 / 270, 6);
     expect(small.edges.judged).toBe(true);
     expect(small.edges.within2Share).toBeGreaterThanOrEqual(0.99);
     expect(small.edges.within4Share).toBe(1);
     expect(small.edges.pass).toBe(true);
-    // The thin ring's colour, even though every edge of the original is blurred over 5.7 px.
+    // The thin ring's colour, even though every edge of the original is blurred over 3.8 px.
     for (const s of small.shapes) expect(s.color!.p95).toBeLessThan(2);
     expect(small.pass).toBe(true);
     // 160 px: 8.5x. The edges are reported but not judged.
@@ -60,6 +60,41 @@ describe('overlay match', { timeout: 60_000 }, () => {
     expect(tiny.edges.pass).toBeNull();
     expect(tiny.edges.within4Share).toBe(1);
     expect(tiny.pass).toBe(true);
+  });
+
+  it('passes an exact redraw of stacked shapes with a fold at any enlargement', { timeout: 120_000 }, async () => {
+    // One label: a square, and over it a shape filling its lower-right half.
+    // That puts a hard diagonal inside the label, and the two shapes share
+    // the square's right and bottom sides.
+    const polygon = (...pts: [number, number][]): Geometry => ({
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [{ start: { x: pts[0]![0], y: pts[0]![1] }, segments: pts.slice(1).map(([x, y]) => ({ kind: 'line' as const, to: { x, y } })), closed: true }],
+    });
+    const doc = logo(400, 400, [
+      shape('square', 1, polygon([50, 50], [350, 50], [350, 350], [50, 350]), solid(20, 40, 120), 1),
+      shape('half', 2, polygon([350, 50], [350, 350], [50, 350]), solid(230, 120, 40), 1),
+    ]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const measure = async (size: number) =>
+      measureOverlay({ result: doc, original: await drawOriginal(doc, size, size), labels, background: doc.background, rasterizer });
+    // 349 px: 3.91x, with the shared sides at the pixel alignment worst for them.
+    const small = await measure(349);
+    expect(small.edges.judged).toBe(true);
+    expect(small.edges.insideShapes.length).toBeGreaterThan(1400);
+    expect(small.edges.within2Share).toBeGreaterThanOrEqual(0.99);
+    expect(small.edges.pass).toBe(true);
+    expect(small.falseEdges.share).toBe(0);
+    expect(small.pass).toBe(true);
+    // 277 px (4.93x), where the shared sides read 82% within 2 px, and 160 px
+    // (8.5x): edges aren't judged; false edges are.
+    for (const size of [277, 160]) {
+      const report = await measure(size);
+      expect(report.edges.judged).toBe(false);
+      expect(report.falseEdges.share).toBe(0);
+      expect(report.falseEdges.pass).toBe(true);
+      expect(report.pass).toBe(true);
+    }
   });
 
   it('gives a 100 px square moved by 1 px an IoU of 0.980198 and edges 1 px off', async () => {
