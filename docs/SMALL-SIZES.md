@@ -19,6 +19,19 @@ backgrounds, for both versions of the logo. Options narrow any of these, and
 device px (32@1x and 16@2x) share their analysis. Every limit below is in
 **target px**: device px, so at 2x a target px is half a px of the size.
 
+An app that shows views as they are ready uses `SmallSizeChecker`, which
+gives the same views one at a time and keeps what it works out: each
+version's set-up, each side's analysis, and the drawing without the
+background. `preview()` waits only for that drawing; `view()` adds the
+warnings. A view on another background draws nothing more, and asks may
+overlap. `checkSmallSizes()` is a loop over it.
+
+```ts
+const checker = new SmallSizeChecker(doc, rasterizer);
+const preview = await checker.preview(32, 1, 'gradient', background);
+const view = await checker.view(32, 1, 'gradient', background);
+```
+
 ## What it draws
 
 - **Framing.** The preview frames the logo like phase 8's tab icons
