@@ -233,7 +233,9 @@ so far is done.
 If the store refuses a save (the disk is full, say), the step still
 succeeds, and the timeline stops saving: that version and every later one
 stay in memory only, and `notSaving` holds the store's error. What was saved
-before stays, so a reload comes back at the last version saved.
+before stays, so a reload comes back at the last version saved:
+`savedCurrent` names it, and is null when the store refused the first
+version, so nothing of the timeline was kept.
 
 `versionPicture(document)` says what a version shows: its shapes if it has
 any; otherwise its shape-label map, each label in its flat colour and the

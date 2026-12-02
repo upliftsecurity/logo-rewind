@@ -48,9 +48,10 @@ export interface VersionInfo {
  * Whether the timeline is being kept in the browser. `unavailable`: storage
  * wouldn't open, so nothing is kept. `full`: the browser had no more room.
  * `refused`: the browser refused a save for another reason. In the last two
- * cases, what was saved before stays.
+ * cases, what was saved before stays; `kept` says whether any of it was, so
+ * a reload brings the logo back.
  */
-export type Saving = { saved: true } | { saved: false; why: 'unavailable' | 'full' | 'refused'; detail: string };
+export type Saving = { saved: true } | { saved: false; why: 'unavailable' | 'full' | 'refused'; kept: boolean; detail: string };
 
 export interface History {
   timeline: string;

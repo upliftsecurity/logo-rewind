@@ -57,6 +57,8 @@ export class Timeline {
   /** Versions the store doesn't have yet, or won't: they live only here. */
   private readonly held = new Map<VersionId, LogoDocument>();
   private stopped: Error | null = null;
+  /** The current version as the store last accepted it; null while it holds none of this timeline. */
+  private storedCurrent: VersionId | null = null;
   /** Steps and moves run one at a time, in the order they were asked for. */
   private tail: Promise<unknown> = Promise.resolve();
   /** So do saves, behind them. */
@@ -111,6 +113,7 @@ export class Timeline {
     for (const e of stored.entries) t.add(e);
     t.forwardTo = { ...stored.timeline.forward };
     t.currentVersion = t.versions.has(stored.timeline.current) ? stored.timeline.current : stored.entries.at(-1)!.version;
+    t.storedCurrent = t.currentVersion;
     return t;
   }
 
@@ -136,6 +139,15 @@ export class Timeline {
    */
   saved(): Promise<void> {
     return this.saves;
+  }
+
+  /**
+   * The version a reload comes back at, as far as saves have landed: the
+   * current version the store last accepted. Null while the store holds none
+   * of this timeline, as when it refused the first version.
+   */
+  get savedCurrent(): VersionId | null {
+    return this.storedCurrent;
   }
 
   /** Every version, in the order they were made. */
@@ -299,6 +311,7 @@ export class Timeline {
     const timeline = this.record();
     this.queueSave(async () => {
       await this.store.saveVersion(timeline, { entry, document: record, pixelIds }, added);
+      this.storedCurrent = timeline.current;
       this.held.delete(entry.version);
       this.keep(entry.version, document);
     });
@@ -307,7 +320,10 @@ export class Timeline {
   /** Queues a save of the current version and the way Forward goes. A refusal stops saving, as for a version. */
   private saveRecord(): void {
     const timeline = this.record();
-    this.queueSave(() => this.store.saveTimeline(timeline));
+    this.queueSave(async () => {
+      await this.store.saveTimeline(timeline);
+      this.storedCurrent = timeline.current;
+    });
   }
 
   /** Runs a save after those before it, unless saving has stopped; a refusal stops it. */

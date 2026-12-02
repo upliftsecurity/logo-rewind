@@ -256,6 +256,26 @@ test('when the browser runs out of room, says so, and steps go on and can be rev
   expect((await rows(page)).map((r) => r.label)).toEqual(['Opened logo.png']);
 });
 
+test('when the browser has no room even for the opened logo, says a reload won’t bring it back', async ({ page, baseURL }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(baseURL!).origin, quotaSize: 1 });
+  await page.goto('/');
+  await openLogo(page);
+  await expect(page.getByTestId('history-note')).toHaveText(
+    'This logo’s history won’t survive a reload: the browser has no more room for this site. Nothing of it was kept, so a reload won’t bring it back.',
+  );
+  // History still works in the meantime.
+  const opened = await shown(page);
+  await run(page, 'test-labels');
+  await page.getByTestId('back').click();
+  await at(page, opened);
+
+  await page.reload();
+  await expect(page.getByTestId('drop-zone')).toBeVisible();
+  await expect(page.getByTestId('status')).toHaveText('');
+  await expect(page.getByTestId('image')).toHaveCount(0);
+});
+
 test('the production build leaves the test steps out', () => {
   const assets = fileURLToPath(new URL('../dist/assets/', import.meta.url));
   for (const f of readdirSync(assets)) {

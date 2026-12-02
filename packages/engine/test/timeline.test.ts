@@ -194,6 +194,7 @@ describe('the timeline', () => {
     expect(t.forwardTarget).toBeNull();
     await t.saved();
     expect(t.notSaving).toBeNull();
+    expect(t.savedCurrent).toBe(t.current);
     expect((await store.list()).map((s) => [s.id, s.name, s.versions])).toEqual([[t.id, 'logo.png', 1]]);
   });
 
@@ -419,10 +420,12 @@ describe('the timeline', () => {
     expect(saves).toEqual([]);
     expect((await store.list())[0]!.versions).toBe(1);
 
+    expect(t.savedCurrent).toBe(t.entries()[0]!.version);
     letGo();
     await t.saved();
     expect(saves).toEqual([v1, v2]);
     expect(t.notSaving).toBeNull();
+    expect(t.savedCurrent).toBe(v1); // the move back to v1, saved after v2
     const again = (await Timeline.load(options, t.id))!;
     expect(again.entries().map((e) => e.version)).toEqual(t.entries().map((e) => e.version));
     expect(again.current).toBe(v1);
@@ -444,6 +447,7 @@ describe('the timeline', () => {
     const v2 = (await t.apply('label-all', { value: 5 })).version;
     await t.saved();
     expect(t.notSaving?.name).toBe('QuotaExceededError');
+    expect(t.savedCurrent).toBe(v1);
     store.refuse = null; // Room again: saving still stays off, so no version is stored without its parent.
     const v3 = (await t.apply('set-background', { grey: 3 })).version;
     await t.goTo(v1);
@@ -461,6 +465,7 @@ describe('the timeline', () => {
     const again = (await Timeline.load(options, t.id))!;
     expect(again.entries().map((e) => e.version)).toEqual([t.entries()[0]!.version, v1]);
     expect(again.current).toBe(v1);
+    expect(again.savedCurrent).toBe(v1);
     expect(again.notSaving).toBeNull();
     expect((await again.document()).background?.r).toBe(1);
   });
@@ -475,6 +480,7 @@ describe('the timeline', () => {
     expect(t.current).toBe(root);
     await t.saved();
     expect(t.notSaving?.name).toBe('QuotaExceededError');
+    expect(t.savedCurrent).toBe(v1);
     expect((await Timeline.load(options, t.id))!.current).toBe(v1);
   });
 
@@ -484,6 +490,7 @@ describe('the timeline', () => {
     const { t } = await start(setup(store));
     await t.saved();
     expect(t.notSaving?.name).toBe('QuotaExceededError');
+    expect(t.savedCurrent).toBeNull();
     const v1 = (await t.apply('set-background', { grey: 1 })).version;
     expect(await t.back()).toBe(t.entries()[0]!.version);
     expect((await t.document(v1)).background?.r).toBe(1);

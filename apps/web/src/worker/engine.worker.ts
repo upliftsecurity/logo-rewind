@@ -200,10 +200,11 @@ function imageInfo(t: Timeline): ImageInfo {
 /** Whether the timeline is being kept, as of now. Storage has opened by the time a timeline exists. */
 function saving(t: Timeline): Saving {
   const describe = (e: Error) => `${e.name}: ${e.message}`;
-  if (opened?.unavailable) return { saved: false, why: 'unavailable', detail: describe(opened.unavailable) };
+  if (opened?.unavailable) return { saved: false, why: 'unavailable', kept: false, detail: describe(opened.unavailable) };
   const stopped = t.notSaving;
   if (!stopped) return { saved: true };
-  return { saved: false, why: stopped.name === 'QuotaExceededError' ? 'full' : 'refused', detail: describe(stopped) };
+  const why = stopped.name === 'QuotaExceededError' ? 'full' : 'refused';
+  return { saved: false, why, kept: t.savedCurrent !== null, detail: describe(stopped) };
 }
 
 /** Once the timeline's saves so far are done, tells the page if one was refused and it hasn't been told. */

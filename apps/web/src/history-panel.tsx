@@ -3,7 +3,8 @@
 import type { VersionId } from '@logo-rewind/engine';
 import { historyRows } from './history-tree.ts';
 import { KEY_NAMES, type Platform } from './keys.ts';
-import type { History, Saving } from './protocol.ts';
+import type { History } from './protocol.ts';
+import { savingNote } from './saving-note.ts';
 
 export interface HistoryPanelProps {
   history: History;
@@ -11,19 +12,6 @@ export interface HistoryPanelProps {
   onGo: (version: VersionId) => void;
   onBack: () => void;
   onForward: () => void;
-}
-
-/** Why history won't survive a reload, in the visitor's words; null while it is being kept. */
-export function savingNote(saving: Saving): string | null {
-  if (saving.saved) return null;
-  switch (saving.why) {
-    case 'unavailable':
-      return 'History won’t survive a reload: this browser isn’t letting the page store anything, as happens in some private windows.';
-    case 'full':
-      return 'History from here on won’t survive a reload: the browser has no more room for this site. A reload goes back to the last version kept.';
-    case 'refused':
-      return 'History from here on won’t survive a reload: the browser refused to store it. A reload goes back to the last version kept.';
-  }
 }
 
 export function HistoryPanel({ history, platform, onGo, onBack, onForward }: HistoryPanelProps) {
