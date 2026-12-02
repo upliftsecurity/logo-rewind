@@ -16,13 +16,14 @@ Needs Node 22 or later. Potrace 1.16 is needed only to re-trace with Potrace
 ```sh
 cd experiments/phase-0
 npm ci
-npm run all             # crop, quantize, separate, trace, measure, defects, page
+npm run all             # crop, quantize, separate, trace, measure, defects, summary, page
 npm test                # unit tests for the measurements
 npm run check-fixtures  # the checked-in fixtures reproduce from the inputs
 ```
 
 Each step is also its own script (`npm run crop`, `quantize`, `separate`,
-`trace`, `measure`, `defects`, `page`) and reads the previous step's files.
+`trace`, `measure`, `defects`, `summary`, `page`) and reads the previous step's
+files.
 `npm run measure -- vtracer,claude` re-measures only those methods.
 
 ## What's where
@@ -33,11 +34,12 @@ Each step is also its own script (`npm run crop`, `quantize`, `separate`,
 | `fixtures/prepared/` | Each input cropped to its logo, longer side 1024 px plus 32 px of background (the shared start); `.json` has the crop |
 | `fixtures/quantized/` | The prepared image in its main colours (the tracers' input); `.json` has the palette and the error curve that picked its size |
 | `fixtures/separation/` | Shapes split from their paint: `.labels.png` (one flat colour per shape), `.repaint.png` (each shape filled with its fitted paint), `.json` (each shape's area, outline, and paint fit) |
-| `fixtures/vtracer/` | VTracer (defaults) on the quantized image (`<id>.svg`) and on the shape-label image (`<id>.labels.svg`, the umbrella's point-count baseline) |
-| `results/<method>/` | Each method's SVG: `potrace`, `vtracer`, `imagetracer`, `sketch` (separated shapes traced by VTracer and filled with their fitted gradients) |
-| `claude-redraw/` | The Claude redraw: `PROMPT.md` (model and prompt), first drafts (`<id>.draft.svg`), finals (`<id>.svg`), its own `NOTES.md` |
+| `fixtures/vtracer/` | VTracer (defaults) on the quantized image (`<id>.svg`) and on the shape-label image (`<id>.labels.svg`, the umbrella's point-count baseline), and VTracer's `cutout` + `simplify 1.5` on the shape-label image (`<id>.labels-cutout-simplify.svg`) |
+| `results/<method>/` | Each method's SVG: `potrace`, `vtracer`, `imagetracer`, `sketch` (separated shapes traced by VTracer and filled with their fitted gradients) and `sketch-simplified` (the same with `cutout` + `simplify 1.5`) |
+| `claude-redraw/` | The Claude redraw: `PROMPT.md` (model, prompt and run record), first drafts (`<id>.draft.svg`), finals (`<id>.svg`), its own `NOTES.md`, and the helper scripts it wrote (`scratch/`) |
 | `results/metrics.json` | Every measurement, per input, method and shape |
 | `results/defects.json` | The defect analysis behind FINDINGS.md |
+| `results/summary.md` | The tables FINDINGS.md cites, generated from the two files above |
 | `report/` | The comparison page and its renders |
 | `config.mjs` | Every setting the run uses |
 
@@ -66,7 +68,8 @@ blur (sigma 0.8) and a 3x3 majority filter.
 - Potrace 1.16, once per colour layer (it traces two-tone bitmaps only), at
   its defaults written out: `-t 2 -a 1 -O 0.2`, coordinates in 1/10 px.
 - VTracer 1.0.0, the official WebAssembly build (`@visioncortex/vtracer`),
-  at its defaults: colour clustering, stacked, spline, filter speckle 4,
+  at its defaults (and, on the shape-label image only, also with
+  `hierarchical: cutout, simplify: 1.5`): colour clustering, stacked, spline, filter speckle 4,
   colour precision 6, layer difference 16, corner threshold 60, length
   threshold 4, splice threshold 45, path precision 2, optimize 1.
 - ImageTracerJS 1.2.6 at its defaults, given the quantized image's own palette

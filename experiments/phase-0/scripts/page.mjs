@@ -12,22 +12,22 @@ const ok = (pass) => (pass ? '<span class="pass">✓</span>' : '<span class="fai
 function metricsTable(id, data, T) {
   const head = `<tr><th>Method</th><th title="Anchor points in the logo's paths (background shapes left out)">Points</th><th title="Points as a share of VTracer on the shape-label image, the umbrella's baseline">vs baseline</th><th>Paths</th><th>Size</th>
   <th title="Share of the original's hard-edge length within ${T.EDGE_NEAR} px of an edge in the result (target ${pct(T.EDGE_NEAR_SHARE)})">Edges ≤${T.EDGE_NEAR} px</th>
-  <th title="99th percentile and maximum distance, px (target: max ≤ ${T.EDGE_MAX})">Edge p99 / max</th>
+  <th title="Share within ${T.EDGE_MAX} px">≤${T.EDGE_MAX} px</th><th title="99th percentile and maximum distance, px (target: max ≤ ${T.EDGE_MAX})">Edge p99 / max</th>
   <th title="Longest connected stretch of the original's edge further than ${T.EDGE_MAX} px from the result (px), and how many such stretches">Longest miss</th>
   <th title="Edges in the result more than ${T.EDGE_MAX} px from any edge of the original (colour bands, noise), as a share of the original's edge length">Extra edges</th>
   <th title="Logo against background">Silhouette IoU</th>
   <th title="Shapes over ${pct(T.MIN_SHAPE_SHARE)} of the logo with a hard outline, at IoU ≥ ${T.IOU}">Shapes IoU ≥ ${T.IOU}</th><th>Lowest IoU</th>
-  <th title="Shapes whose inside matches within mean ΔE ${T.COLOUR_MEAN} and 95th percentile ${T.COLOUR_P95}">Colour within target</th><th title="Worst shape: mean / 95th percentile CIEDE2000">Worst ΔE mean / p95</th>
+  <th title="Shapes whose inside matches within mean ΔE ${T.COLOUR_MEAN} and 95th percentile ${T.COLOUR_P95}; in brackets, measured inside both the original and the result outline">Colour within target</th><th title="Worst shape: mean / 95th percentile CIEDE2000">Worst ΔE mean / p95</th>
   <th title="Shapes drawn as part of one path with another shape">Merged shapes</th></tr>`;
   const rows = METHODS.filter((m) => data.methods[m.id]).map((m) => {
     const r = data.methods[m.id], s = r.summary;
-    if (!s) return `<tr><td>${esc(m.label)}</td><td colspan="15" class="muted">the reference</td></tr>`;
+    if (!s) return `<tr><td>${esc(m.label)}</td><td colspan="16" class="muted">the reference</td></tr>`;
     const nShapes = r.shapes.length;
     const vsBase = r.logoPoints !== undefined ? `${Math.round((r.logoPoints / data.baselinePoints) * 100)}%` : '–';
     return `<tr><td>${esc(m.label)}</td><td>${r.logoPoints ?? '–'}</td><td>${vsBase}</td><td>${r.logoElements ?? '–'}</td><td>${r.bytes ? (r.bytes / 1024).toFixed(0) + ' KB' : '–'}</td>
-      <td>${pct(s.edgeNearShare)} ${ok(s.edgeNearShare >= T.EDGE_NEAR_SHARE)}</td><td>${num(s.edgeP99, 1)} / ${num(s.edgeMax, 1)} ${ok(s.edgeMax <= T.EDGE_MAX)}</td><td>${s.longestFarStretch} px (${s.farEdgeStretches})</td><td>${pct(s.extraEdgeShare)}</td>
+      <td>${pct(s.edgeNearShare)} ${ok(s.edgeNearShare >= T.EDGE_NEAR_SHARE)}</td><td>${pct(s.edgeWithin4Share)}</td><td>${num(s.edgeP99, 1)} / ${num(s.edgeMax, 1)} ${ok(s.edgeMax <= T.EDGE_MAX)}</td><td>${s.longestFarStretch} px (${s.farEdgeStretches})</td><td>${pct(s.extraEdgeShare)}</td>
       <td>${num(s.silhouetteIoU, 3)}</td><td>${s.shapesIoUPass} / ${s.shapesJudged} ${ok(s.shapesIoUPass === s.shapesJudged)}</td><td>${num(s.minIoU, 3)}</td>
-      <td>${s.shapesColourPass} / ${nShapes} ${ok(s.shapesColourPass === nShapes)}</td><td>${num(s.colourMeanWorst, 1)} / ${num(s.colourP95Worst, 1)}</td><td>${s.shapesMerged ?? '–'}</td></tr>`;
+      <td>${s.shapesColourPass} / ${nShapes} ${ok(s.shapesColourPass === nShapes)} (${s.shapesColourPassBoth})</td><td>${num(s.colourMeanWorst, 1)} / ${num(s.colourP95Worst, 1)}</td><td>${s.shapesMerged ?? '–'}</td></tr>`;
   });
   return `<table class="metrics"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table>`;
 }
@@ -119,7 +119,7 @@ Overlay: <label><input type="radio" name="mode" value="result" checked> result</
 <label><input type="radio" name="mode" value="diff"> difference</label>
 <label><input type="radio" name="mode" value="side"> original</label></header>
 <h1>Tracers vs. a Claude redraw on AI-generated logo concepts</h1>
-<p>Every method starts from the same crop (the logo's longer side scaled to 1024 px). The tracers trace the quantized image; the Claude redraw looked at the cropped original. Measurements compare each result, drawn on the original's background, with the original at that size. Targets are the umbrella's: shape IoU ≥ ${T.IOU}; ${pct(T.EDGE_NEAR_SHARE)} of hard-edge length within ${T.EDGE_NEAR} px and none beyond ${T.EDGE_MAX} px; colour inside each shape mean ΔE ≤ ${T.COLOUR_MEAN} and 95th percentile ≤ ${T.COLOUR_P95}. See <a href="../FINDINGS.md">FINDINGS.md</a> for what it means and <a href="../README.md">README.md</a> for how it was made.</p>
+<p>Every method starts from the same crop (the logo's longer side scaled to 1024 px). The tracers trace the quantized image; the Claude redraw looked at the cropped original. Measurements compare each result, drawn on the original's background, with the original at that size. Targets are the umbrella's: shape IoU ≥ ${T.IOU}; ${pct(T.EDGE_NEAR_SHARE)} of hard-edge length within ${T.EDGE_NEAR} px and none beyond ${T.EDGE_MAX} px; colour inside each shape mean ΔE ≤ ${T.COLOUR_MEAN} and 95th percentile ≤ ${T.COLOUR_P95}. See <a href="../FINDINGS.md">FINDINGS.md</a> for what it means, <a href="../results/summary.md">results/summary.md</a> for every table, and <a href="../README.md">README.md</a> for how it was made.</p>
 ${sections.join('\n')}
 <script>
 for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', () => { document.body.className = r.value; });

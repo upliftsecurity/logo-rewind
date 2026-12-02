@@ -88,6 +88,7 @@
           "summary": {
             "edgeLength": 6876,
             "edgeNearShare": 0.97,
+            "edgeWithin4Share": 0.9761,
             "edgeP99": 32.98,
             "edgeMax": 58.46,
             "extraEdgeShare": 0.5068,
@@ -102,6 +103,7 @@
             "colourMeanWorst": 11.54,
             "colourP95Worst": 21.41,
             "shapesColourPass": 0,
+            "shapesColourPassBoth": 0,
             "edgesPass": false
           },
           "shapes": [
@@ -113,6 +115,8 @@
               "iouJudged": true,
               "colourMean": 5.62,
               "colourP95": 11.2,
+              "colourMeanBoth": 5.61,
+              "colourP95Both": 11.2,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -125,6 +129,8 @@
               "iouJudged": true,
               "colourMean": 5.6,
               "colourP95": 11.17,
+              "colourMeanBoth": 5.59,
+              "colourP95Both": 11.17,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -137,6 +143,8 @@
               "iouJudged": false,
               "colourMean": 9.85,
               "colourP95": 18.29,
+              "colourMeanBoth": 9.98,
+              "colourP95Both": 18.72,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -149,6 +157,8 @@
               "iouJudged": true,
               "colourMean": 6,
               "colourP95": 12.32,
+              "colourMeanBoth": 5.97,
+              "colourP95Both": 12.27,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -161,6 +171,8 @@
               "iouJudged": true,
               "colourMean": 6.07,
               "colourP95": 12.49,
+              "colourMeanBoth": 6.06,
+              "colourP95Both": 12.47,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -173,6 +185,8 @@
               "iouJudged": true,
               "colourMean": 11.54,
               "colourP95": 21.41,
+              "colourMeanBoth": 11.56,
+              "colourP95Both": 21.42,
               "paint": "radial2",
               "pieces": 5,
               "mergedWith": []
@@ -195,6 +209,7 @@
           "summary": {
             "edgeLength": 6876,
             "edgeNearShare": 0.97,
+            "edgeWithin4Share": 0.976,
             "edgeP99": 33.24,
             "edgeMax": 58.24,
             "extraEdgeShare": 0.494,
@@ -209,6 +224,7 @@
             "colourMeanWorst": 11.46,
             "colourP95Worst": 21.19,
             "shapesColourPass": 0,
+            "shapesColourPassBoth": 0,
             "edgesPass": false
           },
           "shapes": [
@@ -220,6 +236,8 @@
               "iouJudged": true,
               "colourMean": 5.62,
               "colourP95": 11.2,
+              "colourMeanBoth": 5.62,
+              "colourP95Both": 11.2,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -232,6 +250,8 @@
               "iouJudged": true,
               "colourMean": 5.6,
               "colourP95": 11.17,
+              "colourMeanBoth": 5.6,
+              "colourP95Both": 11.15,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -244,6 +264,8 @@
               "iouJudged": false,
               "colourMean": 9.81,
               "colourP95": 18.34,
+              "colourMeanBoth": 9.96,
+              "colourP95Both": 18.83,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -256,6 +278,8 @@
               "iouJudged": true,
               "colourMean": 6.01,
               "colourP95": 12.32,
+              "colourMeanBoth": 5.98,
+              "colourP95Both": 12.3,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -268,6 +292,8 @@
               "iouJudged": true,
               "colourMean": 6.08,
               "colourP95": 12.5,
+              "colourMeanBoth": 6.07,
+              "colourP95Both": 12.49,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -280,6 +306,8 @@
               "iouJudged": true,
               "colourMean": 11.46,
               "colourP95": 21.19,
+              "colourMeanBoth": 11.48,
+              "colourP95Both": 21.2,
               "paint": "radial2",
               "pieces": 5,
               "mergedWith": []
@@ -302,6 +330,7 @@
           "summary": {
             "edgeLength": 6876,
             "edgeNearShare": 0.9683,
+            "edgeWithin4Share": 0.9763,
             "edgeP99": 32.56,
             "edgeMax": 57.72,
             "extraEdgeShare": 0.4927,
@@ -316,6 +345,7 @@
             "colourMeanWorst": 11.4,
             "colourP95Worst": 20.9,
             "shapesColourPass": 0,
+            "shapesColourPassBoth": 0,
             "edgesPass": false
           },
           "shapes": [
@@ -327,6 +357,8 @@
               "iouJudged": true,
               "colourMean": 5.6,
               "colourP95": 11.13,
+              "colourMeanBoth": 5.6,
+              "colourP95Both": 11.12,
               "paint": "radial3",
               "pieces": 2,
               "mergedWith": [
@@ -341,6 +373,8 @@
               "iouJudged": true,
               "colourMean": 5.58,
               "colourP95": 11.11,
+              "colourMeanBoth": 5.58,
+              "colourP95Both": 11.11,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": [
@@ -355,6 +389,8 @@
               "iouJudged": false,
               "colourMean": 9.83,
               "colourP95": 18.3,
+              "colourMeanBoth": 9.98,
+              "colourP95Both": 18.77,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -367,6 +403,8 @@
               "iouJudged": true,
               "colourMean": 5.98,
               "colourP95": 12.25,
+              "colourMeanBoth": 5.95,
+              "colourP95Both": 12.23,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -379,6 +417,8 @@
               "iouJudged": true,
               "colourMean": 6.07,
               "colourP95": 12.49,
+              "colourMeanBoth": 6.06,
+              "colourP95Both": 12.46,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -391,6 +431,8 @@
               "iouJudged": true,
               "colourMean": 11.4,
               "colourP95": 20.9,
+              "colourMeanBoth": 11.41,
+              "colourP95Both": 20.91,
               "paint": "radial2",
               "pieces": 5,
               "mergedWith": []
@@ -413,6 +455,7 @@
           "summary": {
             "edgeLength": 6876,
             "edgeNearShare": 0.9721,
+            "edgeWithin4Share": 0.9773,
             "edgeP99": 32.28,
             "edgeMax": 57.87,
             "extraEdgeShare": 0.4985,
@@ -427,6 +470,7 @@
             "colourMeanWorst": 11.41,
             "colourP95Worst": 20.9,
             "shapesColourPass": 0,
+            "shapesColourPassBoth": 0,
             "edgesPass": false
           },
           "shapes": [
@@ -438,6 +482,8 @@
               "iouJudged": true,
               "colourMean": 5.6,
               "colourP95": 11.1,
+              "colourMeanBoth": 5.59,
+              "colourP95Both": 11.09,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -450,6 +496,8 @@
               "iouJudged": true,
               "colourMean": 5.57,
               "colourP95": 11.06,
+              "colourMeanBoth": 5.57,
+              "colourP95Both": 11.06,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -462,6 +510,8 @@
               "iouJudged": false,
               "colourMean": 9.79,
               "colourP95": 18.28,
+              "colourMeanBoth": 9.94,
+              "colourP95Both": 18.75,
               "paint": "radial3",
               "pieces": 3,
               "mergedWith": []
@@ -474,6 +524,8 @@
               "iouJudged": true,
               "colourMean": 6,
               "colourP95": 12.31,
+              "colourMeanBoth": 5.96,
+              "colourP95Both": 12.27,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -486,6 +538,8 @@
               "iouJudged": true,
               "colourMean": 6.07,
               "colourP95": 12.49,
+              "colourMeanBoth": 6.06,
+              "colourP95Both": 12.48,
               "paint": "radial2",
               "pieces": 3,
               "mergedWith": []
@@ -498,6 +552,8 @@
               "iouJudged": true,
               "colourMean": 11.41,
               "colourP95": 20.9,
+              "colourMeanBoth": 11.42,
+              "colourP95Both": 20.91,
               "paint": "radial2",
               "pieces": 5,
               "mergedWith": []
@@ -520,6 +576,7 @@
           "summary": {
             "edgeLength": 6876,
             "edgeNearShare": 0.9831,
+            "edgeWithin4Share": 0.9889,
             "edgeP99": 5,
             "edgeMax": 12.81,
             "extraEdgeShare": 0.042,
@@ -534,6 +591,7 @@
             "colourMeanWorst": 9.01,
             "colourP95Worst": 19.81,
             "shapesColourPass": 2,
+            "shapesColourPassBoth": 2,
             "edgesPass": false
           },
           "shapes": [
@@ -545,6 +603,8 @@
               "iouJudged": true,
               "colourMean": 7.06,
               "colourP95": 14.68,
+              "colourMeanBoth": 7.06,
+              "colourP95Both": 14.68,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -557,6 +617,8 @@
               "iouJudged": true,
               "colourMean": 6.87,
               "colourP95": 14.51,
+              "colourMeanBoth": 6.87,
+              "colourP95Both": 14.51,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -569,6 +631,8 @@
               "iouJudged": false,
               "colourMean": 5.66,
               "colourP95": 12.28,
+              "colourMeanBoth": 5.48,
+              "colourP95Both": 12.42,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -581,6 +645,8 @@
               "iouJudged": true,
               "colourMean": 3.7,
               "colourP95": 6.59,
+              "colourMeanBoth": 3.7,
+              "colourP95Both": 6.58,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -593,6 +659,8 @@
               "iouJudged": true,
               "colourMean": 3.61,
               "colourP95": 6.81,
+              "colourMeanBoth": 3.61,
+              "colourP95Both": 6.81,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -605,6 +673,8 @@
               "iouJudged": true,
               "colourMean": 9.01,
               "colourP95": 19.81,
+              "colourMeanBoth": 9.01,
+              "colourP95Both": 19.81,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -627,6 +697,7 @@
           "summary": {
             "edgeLength": 6876,
             "edgeNearShare": 0.9823,
+            "edgeWithin4Share": 0.9891,
             "edgeP99": 5,
             "edgeMax": 12.73,
             "extraEdgeShare": 0.0147,
@@ -641,6 +712,7 @@
             "colourMeanWorst": 9.01,
             "colourP95Worst": 19.81,
             "shapesColourPass": 2,
+            "shapesColourPassBoth": 2,
             "edgesPass": false
           },
           "shapes": [
@@ -652,6 +724,8 @@
               "iouJudged": true,
               "colourMean": 7.06,
               "colourP95": 14.68,
+              "colourMeanBoth": 7.06,
+              "colourP95Both": 14.68,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -664,6 +738,8 @@
               "iouJudged": true,
               "colourMean": 6.87,
               "colourP95": 14.51,
+              "colourMeanBoth": 6.86,
+              "colourP95Both": 14.5,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -676,6 +752,8 @@
               "iouJudged": false,
               "colourMean": 5.66,
               "colourP95": 12.28,
+              "colourMeanBoth": 5.49,
+              "colourP95Both": 12.42,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -688,6 +766,8 @@
               "iouJudged": true,
               "colourMean": 3.7,
               "colourP95": 6.59,
+              "colourMeanBoth": 3.68,
+              "colourP95Both": 6.55,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -700,6 +780,8 @@
               "iouJudged": true,
               "colourMean": 3.61,
               "colourP95": 6.81,
+              "colourMeanBoth": 3.61,
+              "colourP95Both": 6.79,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -712,6 +794,250 @@
               "iouJudged": true,
               "colourMean": 9.01,
               "colourP95": 19.81,
+              "colourMeanBoth": 9,
+              "colourP95Both": 19.8,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            }
+          ]
+        },
+        "claude-draft": {
+          "label": "Claude redraw, first draft",
+          "kind": "drawn",
+          "file": "claude-redraw/concept-a-lotus.draft.svg",
+          "bytes": 5687,
+          "points": 83,
+          "logoPoints": 79,
+          "curves": 50,
+          "lines": 24,
+          "elements": 12,
+          "logoElements": 11,
+          "subpaths": 12,
+          "opaqueElements": 6,
+          "summary": {
+            "edgeLength": 6876,
+            "edgeNearShare": 0.5819,
+            "edgeWithin4Share": 0.775,
+            "edgeP99": 9.85,
+            "edgeMax": 10.63,
+            "extraEdgeShare": 0.2296,
+            "farEdgeStretches": 67,
+            "longestFarStretch": 299,
+            "silhouetteIoU": 0.9642,
+            "resultShapes": 6,
+            "shapesMerged": 0,
+            "shapesJudged": 5,
+            "shapesIoUPass": 0,
+            "minIoU": 0.9486,
+            "colourMeanWorst": 10.84,
+            "colourP95Worst": 17.1,
+            "shapesColourPass": 2,
+            "shapesColourPassBoth": 2,
+            "edgesPass": false
+          },
+          "shapes": [
+            {
+              "id": 1,
+              "areaShare": 0.2436,
+              "fadesIntoBackground": false,
+              "iou": 0.9489,
+              "iouJudged": true,
+              "colourMean": 5.48,
+              "colourP95": 14.48,
+              "colourMeanBoth": 5.35,
+              "colourP95Both": 14.13,
+              "paint": "radial3",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 2,
+              "areaShare": 0.2434,
+              "fadesIntoBackground": false,
+              "iou": 0.9486,
+              "iouJudged": true,
+              "colourMean": 5.55,
+              "colourP95": 14.75,
+              "colourMeanBoth": 5.34,
+              "colourP95Both": 14.44,
+              "paint": "radial3",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 3,
+              "areaShare": 0.198,
+              "fadesIntoBackground": true,
+              "iou": 0.9865,
+              "iouJudged": false,
+              "colourMean": 6.37,
+              "colourP95": 12.76,
+              "colourMeanBoth": 6.4,
+              "colourP95Both": 12.74,
+              "paint": "radial3",
+              "pieces": 0,
+              "mergedWith": []
+            },
+            {
+              "id": 4,
+              "areaShare": 0.1141,
+              "fadesIntoBackground": false,
+              "iou": 0.9716,
+              "iouJudged": true,
+              "colourMean": 3.57,
+              "colourP95": 7.69,
+              "colourMeanBoth": 3.55,
+              "colourP95Both": 7.66,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 5,
+              "areaShare": 0.1135,
+              "fadesIntoBackground": false,
+              "iou": 0.977,
+              "iouJudged": true,
+              "colourMean": 3.43,
+              "colourP95": 7.43,
+              "colourMeanBoth": 3.43,
+              "colourP95Both": 7.43,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 6,
+              "areaShare": 0.0875,
+              "fadesIntoBackground": false,
+              "iou": 0.9765,
+              "iouJudged": true,
+              "colourMean": 10.84,
+              "colourP95": 17.1,
+              "colourMeanBoth": 10.79,
+              "colourP95Both": 16.83,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            }
+          ]
+        },
+        "claude": {
+          "label": "Claude redraw, final",
+          "kind": "drawn",
+          "file": "claude-redraw/concept-a-lotus.svg",
+          "bytes": 5966,
+          "points": 83,
+          "logoPoints": 79,
+          "curves": 50,
+          "lines": 24,
+          "elements": 12,
+          "logoElements": 11,
+          "subpaths": 12,
+          "opaqueElements": 6,
+          "summary": {
+            "edgeLength": 6876,
+            "edgeNearShare": 0.869,
+            "edgeWithin4Share": 0.9942,
+            "edgeP99": 3.61,
+            "edgeMax": 5.39,
+            "extraEdgeShare": 0.0071,
+            "farEdgeStretches": 9,
+            "longestFarStretch": 13,
+            "silhouetteIoU": 0.9782,
+            "resultShapes": 6,
+            "shapesMerged": 0,
+            "shapesJudged": 5,
+            "shapesIoUPass": 4,
+            "minIoU": 0.9735,
+            "colourMeanWorst": 6.23,
+            "colourP95Worst": 12.78,
+            "shapesColourPass": 2,
+            "shapesColourPassBoth": 2,
+            "edgesPass": false
+          },
+          "shapes": [
+            {
+              "id": 1,
+              "areaShare": 0.2436,
+              "fadesIntoBackground": false,
+              "iou": 0.9856,
+              "iouJudged": true,
+              "colourMean": 3.66,
+              "colourP95": 10.51,
+              "colourMeanBoth": 3.61,
+              "colourP95Both": 10.39,
+              "paint": "radial3",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 2,
+              "areaShare": 0.2434,
+              "fadesIntoBackground": false,
+              "iou": 0.9867,
+              "iouJudged": true,
+              "colourMean": 3.7,
+              "colourP95": 10.33,
+              "colourMeanBoth": 3.64,
+              "colourP95Both": 10.22,
+              "paint": "radial3",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 3,
+              "areaShare": 0.198,
+              "fadesIntoBackground": true,
+              "iou": 0.9555,
+              "iouJudged": false,
+              "colourMean": 3.14,
+              "colourP95": 10.01,
+              "colourMeanBoth": 3.16,
+              "colourP95Both": 10.12,
+              "paint": "radial3",
+              "pieces": 0,
+              "mergedWith": []
+            },
+            {
+              "id": 4,
+              "areaShare": 0.1141,
+              "fadesIntoBackground": false,
+              "iou": 0.9735,
+              "iouJudged": true,
+              "colourMean": 3.33,
+              "colourP95": 8.87,
+              "colourMeanBoth": 3.26,
+              "colourP95Both": 8.8,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 5,
+              "areaShare": 0.1135,
+              "fadesIntoBackground": false,
+              "iou": 0.9802,
+              "iouJudged": true,
+              "colourMean": 3.27,
+              "colourP95": 8.95,
+              "colourMeanBoth": 3.25,
+              "colourP95Both": 8.92,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 6,
+              "areaShare": 0.0875,
+              "fadesIntoBackground": false,
+              "iou": 0.9886,
+              "iouJudged": true,
+              "colourMean": 6.23,
+              "colourP95": 12.78,
+              "colourMeanBoth": 6.21,
+              "colourP95Both": 12.71,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -812,6 +1138,7 @@
           "summary": {
             "edgeLength": 11387,
             "edgeNearShare": 0.964,
+            "edgeWithin4Share": 0.9686,
             "edgeP99": 23.35,
             "edgeMax": 50.99,
             "extraEdgeShare": 0.5392,
@@ -826,6 +1153,7 @@
             "colourMeanWorst": 5.01,
             "colourP95Worst": 8.6,
             "shapesColourPass": 7,
+            "shapesColourPassBoth": 8,
             "edgesPass": false
           },
           "shapes": [
@@ -837,6 +1165,8 @@
               "iouJudged": true,
               "colourMean": 4.51,
               "colourP95": 8.6,
+              "colourMeanBoth": 4.5,
+              "colourP95Both": 8.59,
               "paint": "radial3",
               "pieces": 13,
               "mergedWith": []
@@ -849,6 +1179,8 @@
               "iouJudged": true,
               "colourMean": 3.44,
               "colourP95": 6.8,
+              "colourMeanBoth": 3.41,
+              "colourP95Both": 6.66,
               "paint": "radial2",
               "pieces": 9,
               "mergedWith": []
@@ -861,6 +1193,8 @@
               "iouJudged": true,
               "colourMean": 4.16,
               "colourP95": 8.06,
+              "colourMeanBoth": 4.14,
+              "colourP95Both": 8.06,
               "paint": "linear2",
               "pieces": 7,
               "mergedWith": []
@@ -873,6 +1207,8 @@
               "iouJudged": false,
               "colourMean": 3.68,
               "colourP95": 8.06,
+              "colourMeanBoth": 3.37,
+              "colourP95Both": 7.49,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -885,6 +1221,8 @@
               "iouJudged": false,
               "colourMean": 4.46,
               "colourP95": 8.4,
+              "colourMeanBoth": 4.3,
+              "colourP95Both": 8.31,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -897,6 +1235,8 @@
               "iouJudged": false,
               "colourMean": 5.01,
               "colourP95": 8.33,
+              "colourMeanBoth": 4.95,
+              "colourP95Both": 8.44,
               "paint": "radial2",
               "pieces": 6,
               "mergedWith": []
@@ -909,6 +1249,8 @@
               "iouJudged": false,
               "colourMean": 4.64,
               "colourP95": 8.12,
+              "colourMeanBoth": 4.57,
+              "colourP95Both": 8.12,
               "paint": "linear3",
               "pieces": 3,
               "mergedWith": []
@@ -921,6 +1263,8 @@
               "iouJudged": true,
               "colourMean": 2.19,
               "colourP95": 2.55,
+              "colourMeanBoth": 2.19,
+              "colourP95Both": 2.55,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -943,6 +1287,7 @@
           "summary": {
             "edgeLength": 11387,
             "edgeNearShare": 0.9635,
+            "edgeWithin4Share": 0.9679,
             "edgeP99": 24.04,
             "edgeMax": 51.43,
             "extraEdgeShare": 0.5021,
@@ -957,6 +1302,7 @@
             "colourMeanWorst": 5.02,
             "colourP95Worst": 8.64,
             "shapesColourPass": 7,
+            "shapesColourPassBoth": 8,
             "edgesPass": false
           },
           "shapes": [
@@ -968,6 +1314,8 @@
               "iouJudged": true,
               "colourMean": 4.53,
               "colourP95": 8.64,
+              "colourMeanBoth": 4.52,
+              "colourP95Both": 8.63,
               "paint": "radial3",
               "pieces": 13,
               "mergedWith": []
@@ -980,6 +1328,8 @@
               "iouJudged": true,
               "colourMean": 3.46,
               "colourP95": 6.78,
+              "colourMeanBoth": 3.42,
+              "colourP95Both": 6.67,
               "paint": "radial2",
               "pieces": 9,
               "mergedWith": []
@@ -992,6 +1342,8 @@
               "iouJudged": true,
               "colourMean": 4.15,
               "colourP95": 8.05,
+              "colourMeanBoth": 4.14,
+              "colourP95Both": 8.05,
               "paint": "linear2",
               "pieces": 7,
               "mergedWith": []
@@ -1004,6 +1356,8 @@
               "iouJudged": false,
               "colourMean": 3.69,
               "colourP95": 8.01,
+              "colourMeanBoth": 3.39,
+              "colourP95Both": 7.49,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -1016,6 +1370,8 @@
               "iouJudged": false,
               "colourMean": 4.45,
               "colourP95": 8.4,
+              "colourMeanBoth": 4.3,
+              "colourP95Both": 8.39,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -1028,6 +1384,8 @@
               "iouJudged": false,
               "colourMean": 5.02,
               "colourP95": 8.48,
+              "colourMeanBoth": 4.96,
+              "colourP95Both": 8.48,
               "paint": "radial2",
               "pieces": 6,
               "mergedWith": []
@@ -1040,6 +1398,8 @@
               "iouJudged": false,
               "colourMean": 4.62,
               "colourP95": 8.1,
+              "colourMeanBoth": 4.56,
+              "colourP95Both": 8.1,
               "paint": "linear3",
               "pieces": 3,
               "mergedWith": []
@@ -1052,6 +1412,8 @@
               "iouJudged": true,
               "colourMean": 2.19,
               "colourP95": 2.55,
+              "colourMeanBoth": 2.19,
+              "colourP95Both": 2.55,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1074,6 +1436,7 @@
           "summary": {
             "edgeLength": 11387,
             "edgeNearShare": 0.9554,
+            "edgeWithin4Share": 0.9642,
             "edgeP99": 23.85,
             "edgeMax": 50.61,
             "extraEdgeShare": 0.4821,
@@ -1088,6 +1451,7 @@
             "colourMeanWorst": 4.94,
             "colourP95Worst": 8.55,
             "shapesColourPass": 8,
+            "shapesColourPassBoth": 8,
             "edgesPass": false
           },
           "shapes": [
@@ -1099,6 +1463,8 @@
               "iouJudged": true,
               "colourMean": 4.48,
               "colourP95": 8.54,
+              "colourMeanBoth": 4.47,
+              "colourP95Both": 8.54,
               "paint": "radial3",
               "pieces": 13,
               "mergedWith": []
@@ -1111,6 +1477,8 @@
               "iouJudged": true,
               "colourMean": 3.42,
               "colourP95": 6.66,
+              "colourMeanBoth": 3.39,
+              "colourP95Both": 6.55,
               "paint": "radial2",
               "pieces": 9,
               "mergedWith": []
@@ -1123,6 +1491,8 @@
               "iouJudged": true,
               "colourMean": 4.41,
               "colourP95": 8.55,
+              "colourMeanBoth": 4.4,
+              "colourP95Both": 8.54,
               "paint": "linear2",
               "pieces": 6,
               "mergedWith": []
@@ -1135,6 +1505,8 @@
               "iouJudged": false,
               "colourMean": 3.63,
               "colourP95": 8.01,
+              "colourMeanBoth": 3.34,
+              "colourP95Both": 7.49,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -1147,6 +1519,8 @@
               "iouJudged": false,
               "colourMean": 4.52,
               "colourP95": 8.4,
+              "colourMeanBoth": 4.27,
+              "colourP95Both": 8.2,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -1159,6 +1533,8 @@
               "iouJudged": false,
               "colourMean": 4.94,
               "colourP95": 8.22,
+              "colourMeanBoth": 4.89,
+              "colourP95Both": 8.25,
               "paint": "radial2",
               "pieces": 6,
               "mergedWith": []
@@ -1171,6 +1547,8 @@
               "iouJudged": false,
               "colourMean": 4.61,
               "colourP95": 8.1,
+              "colourMeanBoth": 4.56,
+              "colourP95Both": 8.1,
               "paint": "linear3",
               "pieces": 3,
               "mergedWith": []
@@ -1183,6 +1561,8 @@
               "iouJudged": true,
               "colourMean": 2.19,
               "colourP95": 2.55,
+              "colourMeanBoth": 2.19,
+              "colourP95Both": 2.55,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1205,6 +1585,7 @@
           "summary": {
             "edgeLength": 11387,
             "edgeNearShare": 0.965,
+            "edgeWithin4Share": 0.9696,
             "edgeP99": 23.32,
             "edgeMax": 50.57,
             "extraEdgeShare": 0.5226,
@@ -1219,6 +1600,7 @@
             "colourMeanWorst": 4.96,
             "colourP95Worst": 8.54,
             "shapesColourPass": 8,
+            "shapesColourPassBoth": 8,
             "edgesPass": false
           },
           "shapes": [
@@ -1230,6 +1612,8 @@
               "iouJudged": true,
               "colourMean": 4.48,
               "colourP95": 8.54,
+              "colourMeanBoth": 4.47,
+              "colourP95Both": 8.54,
               "paint": "radial3",
               "pieces": 13,
               "mergedWith": []
@@ -1242,6 +1626,8 @@
               "iouJudged": true,
               "colourMean": 3.42,
               "colourP95": 6.69,
+              "colourMeanBoth": 3.39,
+              "colourP95Both": 6.56,
               "paint": "radial2",
               "pieces": 9,
               "mergedWith": []
@@ -1254,6 +1640,8 @@
               "iouJudged": true,
               "colourMean": 4.13,
               "colourP95": 8.03,
+              "colourMeanBoth": 4.12,
+              "colourP95Both": 8.03,
               "paint": "linear2",
               "pieces": 7,
               "mergedWith": []
@@ -1266,6 +1654,8 @@
               "iouJudged": false,
               "colourMean": 3.66,
               "colourP95": 7.98,
+              "colourMeanBoth": 3.36,
+              "colourP95Both": 7.49,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -1278,6 +1668,8 @@
               "iouJudged": false,
               "colourMean": 4.48,
               "colourP95": 8.4,
+              "colourMeanBoth": 4.27,
+              "colourP95Both": 8.2,
               "paint": "radial3",
               "pieces": 5,
               "mergedWith": []
@@ -1290,6 +1682,8 @@
               "iouJudged": false,
               "colourMean": 4.96,
               "colourP95": 8.2,
+              "colourMeanBoth": 4.91,
+              "colourP95Both": 8.2,
               "paint": "radial2",
               "pieces": 6,
               "mergedWith": []
@@ -1302,6 +1696,8 @@
               "iouJudged": false,
               "colourMean": 4.61,
               "colourP95": 8.1,
+              "colourMeanBoth": 4.56,
+              "colourP95Both": 8.1,
               "paint": "linear3",
               "pieces": 3,
               "mergedWith": []
@@ -1314,6 +1710,8 @@
               "iouJudged": true,
               "colourMean": 2.19,
               "colourP95": 2.55,
+              "colourMeanBoth": 2.19,
+              "colourP95Both": 2.55,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1336,6 +1734,7 @@
           "summary": {
             "edgeLength": 11387,
             "edgeNearShare": 0.9376,
+            "edgeWithin4Share": 0.96,
             "edgeP99": 19.21,
             "edgeMax": 41.73,
             "extraEdgeShare": 0.0728,
@@ -1350,6 +1749,7 @@
             "colourMeanWorst": 8.77,
             "colourP95Worst": 22.45,
             "shapesColourPass": 5,
+            "shapesColourPassBoth": 5,
             "edgesPass": false
           },
           "shapes": [
@@ -1361,6 +1761,8 @@
               "iouJudged": true,
               "colourMean": 6.73,
               "colourP95": 15.67,
+              "colourMeanBoth": 6.73,
+              "colourP95Both": 15.67,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -1373,6 +1775,8 @@
               "iouJudged": true,
               "colourMean": 8.77,
               "colourP95": 22.45,
+              "colourMeanBoth": 8.76,
+              "colourP95Both": 22.52,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -1385,6 +1789,8 @@
               "iouJudged": true,
               "colourMean": 4.5,
               "colourP95": 8.64,
+              "colourMeanBoth": 4.5,
+              "colourP95Both": 8.65,
               "paint": "linear2",
               "pieces": 1,
               "mergedWith": []
@@ -1397,6 +1803,8 @@
               "iouJudged": false,
               "colourMean": 3.12,
               "colourP95": 6,
+              "colourMeanBoth": 3.02,
+              "colourP95Both": 5.95,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -1409,6 +1817,8 @@
               "iouJudged": false,
               "colourMean": 4.4,
               "colourP95": 10.58,
+              "colourMeanBoth": 4.47,
+              "colourP95Both": 10.66,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -1421,6 +1831,8 @@
               "iouJudged": false,
               "colourMean": 2.93,
               "colourP95": 7.05,
+              "colourMeanBoth": 2.89,
+              "colourP95Both": 7.17,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -1433,6 +1845,8 @@
               "iouJudged": false,
               "colourMean": 1.97,
               "colourP95": 5.19,
+              "colourMeanBoth": 1.93,
+              "colourP95Both": 5.1,
               "paint": "linear3",
               "pieces": 1,
               "mergedWith": []
@@ -1445,6 +1859,8 @@
               "iouJudged": true,
               "colourMean": 0.42,
               "colourP95": 1,
+              "colourMeanBoth": 0.42,
+              "colourP95Both": 1,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1467,6 +1883,7 @@
           "summary": {
             "edgeLength": 11387,
             "edgeNearShare": 0.9475,
+            "edgeWithin4Share": 0.9578,
             "edgeP99": 33.97,
             "edgeMax": 80.75,
             "extraEdgeShare": 0.0481,
@@ -1481,6 +1898,7 @@
             "colourMeanWorst": 8.77,
             "colourP95Worst": 22.45,
             "shapesColourPass": 5,
+            "shapesColourPassBoth": 5,
             "edgesPass": false
           },
           "shapes": [
@@ -1492,6 +1910,8 @@
               "iouJudged": true,
               "colourMean": 6.73,
               "colourP95": 15.67,
+              "colourMeanBoth": 6.73,
+              "colourP95Both": 15.68,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -1504,6 +1924,8 @@
               "iouJudged": true,
               "colourMean": 8.77,
               "colourP95": 22.45,
+              "colourMeanBoth": 8.77,
+              "colourP95Both": 22.56,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -1516,6 +1938,8 @@
               "iouJudged": true,
               "colourMean": 4.5,
               "colourP95": 8.64,
+              "colourMeanBoth": 4.5,
+              "colourP95Both": 8.66,
               "paint": "linear2",
               "pieces": 1,
               "mergedWith": []
@@ -1528,6 +1952,8 @@
               "iouJudged": false,
               "colourMean": 3.12,
               "colourP95": 6,
+              "colourMeanBoth": 3.01,
+              "colourP95Both": 5.94,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -1540,6 +1966,8 @@
               "iouJudged": false,
               "colourMean": 4.4,
               "colourP95": 10.58,
+              "colourMeanBoth": 4.48,
+              "colourP95Both": 10.67,
               "paint": "radial3",
               "pieces": 1,
               "mergedWith": []
@@ -1552,6 +1980,8 @@
               "iouJudged": false,
               "colourMean": 2.93,
               "colourP95": 7.05,
+              "colourMeanBoth": 2.89,
+              "colourP95Both": 7.16,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -1564,6 +1994,8 @@
               "iouJudged": false,
               "colourMean": 1.97,
               "colourP95": 5.19,
+              "colourMeanBoth": 1.92,
+              "colourP95Both": 5.08,
               "paint": "linear3",
               "pieces": 1,
               "mergedWith": []
@@ -1576,6 +2008,306 @@
               "iouJudged": true,
               "colourMean": 0.42,
               "colourP95": 1,
+              "colourMeanBoth": 0.42,
+              "colourP95Both": 0.87,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            }
+          ]
+        },
+        "claude-draft": {
+          "label": "Claude redraw, first draft",
+          "kind": "drawn",
+          "file": "claude-redraw/concept-b-knot.draft.svg",
+          "bytes": 8610,
+          "points": 132,
+          "logoPoints": 128,
+          "curves": 36,
+          "lines": 72,
+          "elements": 26,
+          "logoElements": 25,
+          "subpaths": 26,
+          "opaqueElements": 16,
+          "summary": {
+            "edgeLength": 11387,
+            "edgeNearShare": 0.5502,
+            "edgeWithin4Share": 0.7729,
+            "edgeP99": 6.4,
+            "edgeMax": 35.51,
+            "extraEdgeShare": 0.3161,
+            "farEdgeStretches": 140,
+            "longestFarStretch": 280,
+            "silhouetteIoU": 0.9299,
+            "resultShapes": 7,
+            "shapesMerged": 0,
+            "shapesJudged": 4,
+            "shapesIoUPass": 0,
+            "minIoU": 0.8968,
+            "colourMeanWorst": 4.71,
+            "colourP95Worst": 10.61,
+            "shapesColourPass": 7,
+            "shapesColourPassBoth": 7,
+            "edgesPass": false
+          },
+          "shapes": [
+            {
+              "id": 1,
+              "areaShare": 0.259,
+              "fadesIntoBackground": false,
+              "iou": 0.9507,
+              "iouJudged": true,
+              "colourMean": 3.66,
+              "colourP95": 7.36,
+              "colourMeanBoth": 2.54,
+              "colourP95Both": 6.39,
+              "paint": "radial3",
+              "pieces": 3,
+              "mergedWith": []
+            },
+            {
+              "id": 2,
+              "areaShare": 0.1797,
+              "fadesIntoBackground": false,
+              "iou": 0.9594,
+              "iouJudged": true,
+              "colourMean": 2.42,
+              "colourP95": 5.28,
+              "colourMeanBoth": 1.82,
+              "colourP95Both": 4.86,
+              "paint": "radial2",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 3,
+              "areaShare": 0.1779,
+              "fadesIntoBackground": false,
+              "iou": 0.9499,
+              "iouJudged": true,
+              "colourMean": 4.71,
+              "colourP95": 10.61,
+              "colourMeanBoth": 4.45,
+              "colourP95Both": 10.15,
+              "paint": "linear2",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 4,
+              "areaShare": 0.168,
+              "fadesIntoBackground": true,
+              "iou": 0.9011,
+              "iouJudged": false,
+              "colourMean": 2.5,
+              "colourP95": 3.09,
+              "colourMeanBoth": 1.58,
+              "colourP95Both": 2.91,
+              "paint": "radial3",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 5,
+              "areaShare": 0.0639,
+              "fadesIntoBackground": true,
+              "iou": 0.9193,
+              "iouJudged": false,
+              "colourMean": 3.45,
+              "colourP95": 4.65,
+              "colourMeanBoth": 2.43,
+              "colourP95Both": 4.14,
+              "paint": "radial3",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 6,
+              "areaShare": 0.0632,
+              "fadesIntoBackground": true,
+              "iou": 0.8486,
+              "iouJudged": false,
+              "colourMean": 3.91,
+              "colourP95": 6.21,
+              "colourMeanBoth": 2.62,
+              "colourP95Both": 4.84,
+              "paint": "radial2",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 7,
+              "areaShare": 0.0604,
+              "fadesIntoBackground": true,
+              "iou": 0.8975,
+              "iouJudged": false,
+              "colourMean": 3.74,
+              "colourP95": 5.36,
+              "colourMeanBoth": 2.53,
+              "colourP95Both": 4.73,
+              "paint": "linear3",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 8,
+              "areaShare": 0.028,
+              "fadesIntoBackground": false,
+              "iou": 0.8968,
+              "iouJudged": true,
+              "colourMean": 0.78,
+              "colourP95": 1.26,
+              "colourMeanBoth": 0.78,
+              "colourP95Both": 1.26,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            }
+          ]
+        },
+        "claude": {
+          "label": "Claude redraw, final",
+          "kind": "drawn",
+          "file": "claude-redraw/concept-b-knot.svg",
+          "bytes": 8760,
+          "points": 132,
+          "logoPoints": 128,
+          "curves": 36,
+          "lines": 72,
+          "elements": 26,
+          "logoElements": 25,
+          "subpaths": 26,
+          "opaqueElements": 16,
+          "summary": {
+            "edgeLength": 11387,
+            "edgeNearShare": 0.7413,
+            "edgeWithin4Share": 0.9001,
+            "edgeP99": 5.66,
+            "edgeMax": 35.51,
+            "extraEdgeShare": 0.1666,
+            "farEdgeStretches": 61,
+            "longestFarStretch": 198,
+            "silhouetteIoU": 0.958,
+            "resultShapes": 7,
+            "shapesMerged": 0,
+            "shapesJudged": 4,
+            "shapesIoUPass": 1,
+            "minIoU": 0.8968,
+            "colourMeanWorst": 5.03,
+            "colourP95Worst": 12.46,
+            "shapesColourPass": 7,
+            "shapesColourPassBoth": 7,
+            "edgesPass": false
+          },
+          "shapes": [
+            {
+              "id": 1,
+              "areaShare": 0.259,
+              "fadesIntoBackground": false,
+              "iou": 0.9658,
+              "iouJudged": true,
+              "colourMean": 3.61,
+              "colourP95": 9.19,
+              "colourMeanBoth": 2.79,
+              "colourP95Both": 8.04,
+              "paint": "radial3",
+              "pieces": 3,
+              "mergedWith": []
+            },
+            {
+              "id": 2,
+              "areaShare": 0.1797,
+              "fadesIntoBackground": false,
+              "iou": 0.9841,
+              "iouJudged": true,
+              "colourMean": 1.83,
+              "colourP95": 4.84,
+              "colourMeanBoth": 1.82,
+              "colourP95Both": 4.83,
+              "paint": "radial2",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 3,
+              "areaShare": 0.1779,
+              "fadesIntoBackground": false,
+              "iou": 0.9723,
+              "iouJudged": true,
+              "colourMean": 5.03,
+              "colourP95": 12.46,
+              "colourMeanBoth": 4.87,
+              "colourP95Both": 12.1,
+              "paint": "linear2",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 4,
+              "areaShare": 0.168,
+              "fadesIntoBackground": true,
+              "iou": 0.938,
+              "iouJudged": false,
+              "colourMean": 2.07,
+              "colourP95": 3.12,
+              "colourMeanBoth": 1.57,
+              "colourP95Both": 2.94,
+              "paint": "radial3",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 5,
+              "areaShare": 0.0639,
+              "fadesIntoBackground": true,
+              "iou": 0.9347,
+              "iouJudged": false,
+              "colourMean": 3.52,
+              "colourP95": 4.55,
+              "colourMeanBoth": 2.44,
+              "colourP95Both": 3.99,
+              "paint": "radial3",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 6,
+              "areaShare": 0.0632,
+              "fadesIntoBackground": true,
+              "iou": 0.9395,
+              "iouJudged": false,
+              "colourMean": 3.56,
+              "colourP95": 6.28,
+              "colourMeanBoth": 2.26,
+              "colourP95Both": 4.47,
+              "paint": "radial2",
+              "pieces": 2,
+              "mergedWith": []
+            },
+            {
+              "id": 7,
+              "areaShare": 0.0604,
+              "fadesIntoBackground": true,
+              "iou": 0.9353,
+              "iouJudged": false,
+              "colourMean": 3.14,
+              "colourP95": 4.23,
+              "colourMeanBoth": 1.92,
+              "colourP95Both": 3.76,
+              "paint": "linear3",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 8,
+              "areaShare": 0.028,
+              "fadesIntoBackground": false,
+              "iou": 0.8968,
+              "iouJudged": true,
+              "colourMean": 0.78,
+              "colourP95": 1.26,
+              "colourMeanBoth": 0.78,
+              "colourP95Both": 1.26,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1700,6 +2432,7 @@
           "summary": {
             "edgeLength": 9917,
             "edgeNearShare": 0.9971,
+            "edgeWithin4Share": 0.9979,
             "edgeP99": 1,
             "edgeMax": 13,
             "extraEdgeShare": 0.0719,
@@ -1714,6 +2447,7 @@
             "colourMeanWorst": 3.41,
             "colourP95Worst": 9.02,
             "shapesColourPass": 11,
+            "shapesColourPassBoth": 11,
             "edgesPass": false
           },
           "shapes": [
@@ -1725,6 +2459,8 @@
               "iouJudged": true,
               "colourMean": 1.34,
               "colourP95": 2.67,
+              "colourMeanBoth": 1.32,
+              "colourP95Both": 2.62,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1737,6 +2473,8 @@
               "iouJudged": true,
               "colourMean": 2.65,
               "colourP95": 5.07,
+              "colourMeanBoth": 2.57,
+              "colourP95Both": 4.86,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -1749,6 +2487,8 @@
               "iouJudged": true,
               "colourMean": 1.4,
               "colourP95": 2.59,
+              "colourMeanBoth": 1.39,
+              "colourP95Both": 2.56,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1761,6 +2501,8 @@
               "iouJudged": true,
               "colourMean": 2.22,
               "colourP95": 3.9,
+              "colourMeanBoth": 2.2,
+              "colourP95Both": 3.88,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1773,6 +2515,8 @@
               "iouJudged": true,
               "colourMean": 2.31,
               "colourP95": 3.99,
+              "colourMeanBoth": 2.27,
+              "colourP95Both": 3.91,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1785,6 +2529,8 @@
               "iouJudged": true,
               "colourMean": 2.3,
               "colourP95": 3.76,
+              "colourMeanBoth": 2.29,
+              "colourP95Both": 3.76,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1797,6 +2543,8 @@
               "iouJudged": true,
               "colourMean": 2.42,
               "colourP95": 4.14,
+              "colourMeanBoth": 2.42,
+              "colourP95Both": 4.12,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1809,6 +2557,8 @@
               "iouJudged": true,
               "colourMean": 2.27,
               "colourP95": 3.95,
+              "colourMeanBoth": 2.27,
+              "colourP95Both": 3.95,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": [
@@ -1823,6 +2573,8 @@
               "iouJudged": true,
               "colourMean": 2.2,
               "colourP95": 3.91,
+              "colourMeanBoth": 2.19,
+              "colourP95Both": 3.91,
               "paint": "flat",
               "pieces": 0,
               "mergedWith": [
@@ -1837,6 +2589,8 @@
               "iouJudged": true,
               "colourMean": 2.69,
               "colourP95": 5.34,
+              "colourMeanBoth": 2.6,
+              "colourP95Both": 4.33,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1849,6 +2603,8 @@
               "iouJudged": false,
               "colourMean": 3.41,
               "colourP95": 9.02,
+              "colourMeanBoth": 3.12,
+              "colourP95Both": 7.89,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -1871,6 +2627,7 @@
           "summary": {
             "edgeLength": 9917,
             "edgeNearShare": 0.9958,
+            "edgeWithin4Share": 0.9976,
             "edgeP99": 1.41,
             "edgeMax": 14,
             "extraEdgeShare": 0.0725,
@@ -1885,6 +2642,7 @@
             "colourMeanWorst": 3.68,
             "colourP95Worst": 10.87,
             "shapesColourPass": 10,
+            "shapesColourPassBoth": 10,
             "edgesPass": false
           },
           "shapes": [
@@ -1896,6 +2654,8 @@
               "iouJudged": true,
               "colourMean": 1.34,
               "colourP95": 2.67,
+              "colourMeanBoth": 1.31,
+              "colourP95Both": 2.61,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1908,6 +2668,8 @@
               "iouJudged": true,
               "colourMean": 2.71,
               "colourP95": 5.26,
+              "colourMeanBoth": 2.61,
+              "colourP95Both": 4.94,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -1920,6 +2682,8 @@
               "iouJudged": true,
               "colourMean": 1.4,
               "colourP95": 2.59,
+              "colourMeanBoth": 1.39,
+              "colourP95Both": 2.54,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1932,6 +2696,8 @@
               "iouJudged": true,
               "colourMean": 2.22,
               "colourP95": 3.9,
+              "colourMeanBoth": 2.21,
+              "colourP95Both": 3.88,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1944,6 +2710,8 @@
               "iouJudged": true,
               "colourMean": 2.31,
               "colourP95": 3.99,
+              "colourMeanBoth": 2.26,
+              "colourP95Both": 3.9,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1956,6 +2724,8 @@
               "iouJudged": true,
               "colourMean": 2.3,
               "colourP95": 3.76,
+              "colourMeanBoth": 2.28,
+              "colourP95Both": 3.76,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1968,6 +2738,8 @@
               "iouJudged": true,
               "colourMean": 2.42,
               "colourP95": 4.14,
+              "colourMeanBoth": 2.41,
+              "colourP95Both": 4.08,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -1980,6 +2752,8 @@
               "iouJudged": true,
               "colourMean": 2.27,
               "colourP95": 3.95,
+              "colourMeanBoth": 2.26,
+              "colourP95Both": 3.94,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": [
@@ -1994,6 +2768,8 @@
               "iouJudged": true,
               "colourMean": 2.2,
               "colourP95": 3.91,
+              "colourMeanBoth": 2.2,
+              "colourP95Both": 3.91,
               "paint": "flat",
               "pieces": 0,
               "mergedWith": [
@@ -2008,6 +2784,8 @@
               "iouJudged": true,
               "colourMean": 2.69,
               "colourP95": 5.34,
+              "colourMeanBoth": 2.57,
+              "colourP95Both": 4.17,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2020,6 +2798,8 @@
               "iouJudged": false,
               "colourMean": 3.68,
               "colourP95": 10.87,
+              "colourMeanBoth": 3.46,
+              "colourP95Both": 10.74,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -2042,6 +2822,7 @@
           "summary": {
             "edgeLength": 9917,
             "edgeNearShare": 0.9934,
+            "edgeWithin4Share": 0.9978,
             "edgeP99": 2,
             "edgeMax": 13.04,
             "extraEdgeShare": 0.0721,
@@ -2056,6 +2837,7 @@
             "colourMeanWorst": 3.21,
             "colourP95Worst": 8.24,
             "shapesColourPass": 11,
+            "shapesColourPassBoth": 11,
             "edgesPass": false
           },
           "shapes": [
@@ -2067,6 +2849,8 @@
               "iouJudged": true,
               "colourMean": 1.34,
               "colourP95": 2.67,
+              "colourMeanBoth": 1.33,
+              "colourP95Both": 2.63,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2079,6 +2863,8 @@
               "iouJudged": true,
               "colourMean": 2.64,
               "colourP95": 5.04,
+              "colourMeanBoth": 2.59,
+              "colourP95Both": 4.96,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -2091,6 +2877,8 @@
               "iouJudged": true,
               "colourMean": 1.4,
               "colourP95": 2.59,
+              "colourMeanBoth": 1.39,
+              "colourP95Both": 2.57,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2103,6 +2891,8 @@
               "iouJudged": true,
               "colourMean": 2.22,
               "colourP95": 3.9,
+              "colourMeanBoth": 2.21,
+              "colourP95Both": 3.88,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2115,6 +2905,8 @@
               "iouJudged": true,
               "colourMean": 2.31,
               "colourP95": 3.99,
+              "colourMeanBoth": 2.29,
+              "colourP95Both": 3.97,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2127,6 +2919,8 @@
               "iouJudged": true,
               "colourMean": 2.3,
               "colourP95": 3.76,
+              "colourMeanBoth": 2.3,
+              "colourP95Both": 3.76,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2139,6 +2933,8 @@
               "iouJudged": true,
               "colourMean": 2.42,
               "colourP95": 4.14,
+              "colourMeanBoth": 2.42,
+              "colourP95Both": 4.13,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2151,6 +2947,8 @@
               "iouJudged": true,
               "colourMean": 2.27,
               "colourP95": 3.95,
+              "colourMeanBoth": 2.27,
+              "colourP95Both": 3.95,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": [
@@ -2165,6 +2963,8 @@
               "iouJudged": true,
               "colourMean": 2.2,
               "colourP95": 3.91,
+              "colourMeanBoth": 2.2,
+              "colourP95Both": 3.91,
               "paint": "flat",
               "pieces": 0,
               "mergedWith": [
@@ -2179,6 +2979,8 @@
               "iouJudged": true,
               "colourMean": 2.69,
               "colourP95": 5.34,
+              "colourMeanBoth": 2.67,
+              "colourP95Both": 5.02,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2191,6 +2993,8 @@
               "iouJudged": false,
               "colourMean": 3.21,
               "colourP95": 8.24,
+              "colourMeanBoth": 3.03,
+              "colourP95Both": 7.17,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -2213,6 +3017,7 @@
           "summary": {
             "edgeLength": 9917,
             "edgeNearShare": 0.9963,
+            "edgeWithin4Share": 0.9976,
             "edgeP99": 1.41,
             "edgeMax": 14,
             "extraEdgeShare": 0.076,
@@ -2227,6 +3032,7 @@
             "colourMeanWorst": 3.45,
             "colourP95Worst": 9.7,
             "shapesColourPass": 11,
+            "shapesColourPassBoth": 11,
             "edgesPass": false
           },
           "shapes": [
@@ -2238,6 +3044,8 @@
               "iouJudged": true,
               "colourMean": 1.34,
               "colourP95": 2.67,
+              "colourMeanBoth": 1.33,
+              "colourP95Both": 2.63,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2250,6 +3058,8 @@
               "iouJudged": true,
               "colourMean": 2.65,
               "colourP95": 5.14,
+              "colourMeanBoth": 2.6,
+              "colourP95Both": 4.98,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -2262,6 +3072,8 @@
               "iouJudged": true,
               "colourMean": 1.4,
               "colourP95": 2.59,
+              "colourMeanBoth": 1.4,
+              "colourP95Both": 2.57,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2274,6 +3086,8 @@
               "iouJudged": true,
               "colourMean": 2.22,
               "colourP95": 3.9,
+              "colourMeanBoth": 2.22,
+              "colourP95Both": 3.9,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2286,6 +3100,8 @@
               "iouJudged": true,
               "colourMean": 2.31,
               "colourP95": 3.99,
+              "colourMeanBoth": 2.27,
+              "colourP95Both": 3.91,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2298,6 +3114,8 @@
               "iouJudged": true,
               "colourMean": 2.3,
               "colourP95": 3.76,
+              "colourMeanBoth": 2.3,
+              "colourP95Both": 3.76,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2310,6 +3128,8 @@
               "iouJudged": true,
               "colourMean": 2.42,
               "colourP95": 4.14,
+              "colourMeanBoth": 2.42,
+              "colourP95Both": 4.13,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2322,6 +3142,8 @@
               "iouJudged": true,
               "colourMean": 2.27,
               "colourP95": 3.95,
+              "colourMeanBoth": 2.27,
+              "colourP95Both": 3.95,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": [
@@ -2336,6 +3158,8 @@
               "iouJudged": true,
               "colourMean": 2.2,
               "colourP95": 3.91,
+              "colourMeanBoth": 2.2,
+              "colourP95Both": 3.91,
               "paint": "flat",
               "pieces": 0,
               "mergedWith": [
@@ -2350,6 +3174,8 @@
               "iouJudged": true,
               "colourMean": 2.69,
               "colourP95": 5.34,
+              "colourMeanBoth": 2.6,
+              "colourP95Both": 4.36,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2362,6 +3188,8 @@
               "iouJudged": false,
               "colourMean": 3.45,
               "colourP95": 9.7,
+              "colourMeanBoth": 3.29,
+              "colourP95Both": 8.76,
               "paint": "radial2",
               "pieces": 2,
               "mergedWith": []
@@ -2384,6 +3212,7 @@
           "summary": {
             "edgeLength": 9917,
             "edgeNearShare": 0.9882,
+            "edgeWithin4Share": 0.9958,
             "edgeP99": 2.24,
             "edgeMax": 23,
             "extraEdgeShare": 0.0013,
@@ -2398,6 +3227,7 @@
             "colourMeanWorst": 2.2,
             "colourP95Worst": 5.8,
             "shapesColourPass": 11,
+            "shapesColourPassBoth": 11,
             "edgesPass": false
           },
           "shapes": [
@@ -2409,6 +3239,8 @@
               "iouJudged": true,
               "colourMean": 1.48,
               "colourP95": 2.7,
+              "colourMeanBoth": 1.48,
+              "colourP95Both": 2.7,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2421,6 +3253,8 @@
               "iouJudged": true,
               "colourMean": 0.87,
               "colourP95": 2.59,
+              "colourMeanBoth": 0.87,
+              "colourP95Both": 2.58,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -2433,6 +3267,8 @@
               "iouJudged": true,
               "colourMean": 1.25,
               "colourP95": 2.6,
+              "colourMeanBoth": 1.25,
+              "colourP95Both": 2.6,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2445,6 +3281,8 @@
               "iouJudged": true,
               "colourMean": 1.58,
               "colourP95": 3.49,
+              "colourMeanBoth": 1.56,
+              "colourP95Both": 3.41,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2457,6 +3295,8 @@
               "iouJudged": true,
               "colourMean": 1.84,
               "colourP95": 3.78,
+              "colourMeanBoth": 1.84,
+              "colourP95Both": 3.77,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2469,6 +3309,8 @@
               "iouJudged": true,
               "colourMean": 1.89,
               "colourP95": 3.78,
+              "colourMeanBoth": 1.89,
+              "colourP95Both": 3.78,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2481,6 +3323,8 @@
               "iouJudged": true,
               "colourMean": 1.95,
               "colourP95": 3.82,
+              "colourMeanBoth": 1.95,
+              "colourP95Both": 3.82,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2493,6 +3337,8 @@
               "iouJudged": true,
               "colourMean": 1.78,
               "colourP95": 3.78,
+              "colourMeanBoth": 1.78,
+              "colourP95Both": 3.78,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2505,6 +3351,8 @@
               "iouJudged": true,
               "colourMean": 1.89,
               "colourP95": 3.48,
+              "colourMeanBoth": 1.89,
+              "colourP95Both": 3.48,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2517,6 +3365,8 @@
               "iouJudged": true,
               "colourMean": 2.2,
               "colourP95": 5.06,
+              "colourMeanBoth": 2.2,
+              "colourP95Both": 5.06,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2529,6 +3379,8 @@
               "iouJudged": false,
               "colourMean": 2.04,
               "colourP95": 5.8,
+              "colourMeanBoth": 2.04,
+              "colourP95Both": 5.8,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -2551,6 +3403,7 @@
           "summary": {
             "edgeLength": 9917,
             "edgeNearShare": 0.9922,
+            "edgeWithin4Share": 0.996,
             "edgeP99": 2,
             "edgeMax": 23.02,
             "extraEdgeShare": 0.0013,
@@ -2565,6 +3418,7 @@
             "colourMeanWorst": 2.2,
             "colourP95Worst": 5.8,
             "shapesColourPass": 11,
+            "shapesColourPassBoth": 11,
             "edgesPass": false
           },
           "shapes": [
@@ -2576,6 +3430,8 @@
               "iouJudged": true,
               "colourMean": 1.48,
               "colourP95": 2.7,
+              "colourMeanBoth": 1.47,
+              "colourP95Both": 2.67,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2588,6 +3444,8 @@
               "iouJudged": true,
               "colourMean": 0.87,
               "colourP95": 2.59,
+              "colourMeanBoth": 0.85,
+              "colourP95Both": 2.48,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []
@@ -2600,6 +3458,8 @@
               "iouJudged": true,
               "colourMean": 1.25,
               "colourP95": 2.6,
+              "colourMeanBoth": 1.24,
+              "colourP95Both": 2.57,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2612,6 +3472,8 @@
               "iouJudged": true,
               "colourMean": 1.58,
               "colourP95": 3.49,
+              "colourMeanBoth": 1.56,
+              "colourP95Both": 3.39,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2624,6 +3486,8 @@
               "iouJudged": true,
               "colourMean": 1.84,
               "colourP95": 3.78,
+              "colourMeanBoth": 1.78,
+              "colourP95Both": 3.66,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2636,6 +3500,8 @@
               "iouJudged": true,
               "colourMean": 1.89,
               "colourP95": 3.78,
+              "colourMeanBoth": 1.87,
+              "colourP95Both": 3.78,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2648,6 +3514,8 @@
               "iouJudged": true,
               "colourMean": 1.95,
               "colourP95": 3.82,
+              "colourMeanBoth": 1.92,
+              "colourP95Both": 3.78,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2660,6 +3528,8 @@
               "iouJudged": true,
               "colourMean": 1.78,
               "colourP95": 3.78,
+              "colourMeanBoth": 1.76,
+              "colourP95Both": 3.68,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2672,6 +3542,8 @@
               "iouJudged": true,
               "colourMean": 1.89,
               "colourP95": 3.48,
+              "colourMeanBoth": 1.86,
+              "colourP95Both": 3.42,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2684,6 +3556,8 @@
               "iouJudged": true,
               "colourMean": 2.2,
               "colourP95": 5.06,
+              "colourMeanBoth": 2.18,
+              "colourP95Both": 4.77,
               "paint": "flat",
               "pieces": 1,
               "mergedWith": []
@@ -2696,6 +3570,398 @@
               "iouJudged": false,
               "colourMean": 2.04,
               "colourP95": 5.8,
+              "colourMeanBoth": 1.94,
+              "colourP95Both": 5.39,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            }
+          ]
+        },
+        "claude-draft": {
+          "label": "Claude redraw, first draft",
+          "kind": "drawn",
+          "file": "claude-redraw/concept-c-kansei.draft.svg",
+          "bytes": 2542,
+          "points": 79,
+          "logoPoints": 75,
+          "curves": 36,
+          "lines": 36,
+          "elements": 11,
+          "logoElements": 10,
+          "subpaths": 14,
+          "opaqueElements": 11,
+          "summary": {
+            "edgeLength": 9917,
+            "edgeNearShare": 0.7504,
+            "edgeWithin4Share": 0.8792,
+            "edgeP99": 9.22,
+            "edgeMax": 12.37,
+            "extraEdgeShare": 0.1183,
+            "farEdgeStretches": 51,
+            "longestFarStretch": 215,
+            "silhouetteIoU": 0.9447,
+            "resultShapes": 10,
+            "shapesMerged": 2,
+            "shapesJudged": 10,
+            "shapesIoUPass": 0,
+            "minIoU": 0.884,
+            "colourMeanWorst": 4.93,
+            "colourP95Worst": 7.35,
+            "shapesColourPass": 11,
+            "shapesColourPassBoth": 11,
+            "edgesPass": false
+          },
+          "shapes": [
+            {
+              "id": 1,
+              "areaShare": 0.284,
+              "fadesIntoBackground": false,
+              "iou": 0.9614,
+              "iouJudged": true,
+              "colourMean": 1.82,
+              "colourP95": 2.98,
+              "colourMeanBoth": 1.81,
+              "colourP95Both": 2.91,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 2,
+              "areaShare": 0.1982,
+              "fadesIntoBackground": false,
+              "iou": 0.9407,
+              "iouJudged": true,
+              "colourMean": 2.44,
+              "colourP95": 3.72,
+              "colourMeanBoth": 1.48,
+              "colourP95Both": 2.65,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 3,
+              "areaShare": 0.1873,
+              "fadesIntoBackground": false,
+              "iou": 0.9646,
+              "iouJudged": true,
+              "colourMean": 2.57,
+              "colourP95": 2.8,
+              "colourMeanBoth": 1.56,
+              "colourP95Both": 2.46,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 4,
+              "areaShare": 0.066,
+              "fadesIntoBackground": false,
+              "iou": 0.884,
+              "iouJudged": true,
+              "colourMean": 3.74,
+              "colourP95": 4.46,
+              "colourMeanBoth": 2.87,
+              "colourP95Both": 4.23,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 5,
+              "areaShare": 0.0604,
+              "fadesIntoBackground": false,
+              "iou": 0.9193,
+              "iouJudged": true,
+              "colourMean": 4.3,
+              "colourP95": 4.88,
+              "colourMeanBoth": 2.82,
+              "colourP95Both": 4.41,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 6,
+              "areaShare": 0.0524,
+              "fadesIntoBackground": false,
+              "iou": 0.9445,
+              "iouJudged": true,
+              "colourMean": 3.25,
+              "colourP95": 4.32,
+              "colourMeanBoth": 2.87,
+              "colourP95Both": 4.29,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 7,
+              "areaShare": 0.0485,
+              "fadesIntoBackground": false,
+              "iou": 0.9079,
+              "iouJudged": true,
+              "colourMean": 4.93,
+              "colourP95": 5.15,
+              "colourMeanBoth": 2.85,
+              "colourP95Both": 4.45,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 8,
+              "areaShare": 0.0411,
+              "fadesIntoBackground": false,
+              "iou": 0.952,
+              "iouJudged": true,
+              "colourMean": 3.1,
+              "colourP95": 4.64,
+              "colourMeanBoth": 3.1,
+              "colourP95Both": 4.63,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": [
+                9
+              ]
+            },
+            {
+              "id": 9,
+              "areaShare": 0.0316,
+              "fadesIntoBackground": false,
+              "iou": 0.9193,
+              "iouJudged": true,
+              "colourMean": 2.65,
+              "colourP95": 4.1,
+              "colourMeanBoth": 2.62,
+              "colourP95Both": 3.74,
+              "paint": "flat",
+              "pieces": 0,
+              "mergedWith": [
+                8
+              ]
+            },
+            {
+              "id": 10,
+              "areaShare": 0.0219,
+              "fadesIntoBackground": false,
+              "iou": 0.9697,
+              "iouJudged": true,
+              "colourMean": 3.27,
+              "colourP95": 5.42,
+              "colourMeanBoth": 3.21,
+              "colourP95Both": 4.77,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 11,
+              "areaShare": 0.0085,
+              "fadesIntoBackground": false,
+              "iou": 0.9204,
+              "iouJudged": false,
+              "colourMean": 3.29,
+              "colourP95": 7.35,
+              "colourMeanBoth": 2.86,
+              "colourP95Both": 5.4,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            }
+          ]
+        },
+        "claude": {
+          "label": "Claude redraw, final",
+          "kind": "drawn",
+          "file": "claude-redraw/concept-c-kansei.svg",
+          "bytes": 2577,
+          "points": 80,
+          "logoPoints": 76,
+          "curves": 36,
+          "lines": 37,
+          "elements": 11,
+          "logoElements": 10,
+          "subpaths": 14,
+          "opaqueElements": 11,
+          "summary": {
+            "edgeLength": 9917,
+            "edgeNearShare": 0.7848,
+            "edgeWithin4Share": 0.9077,
+            "edgeP99": 10.82,
+            "edgeMax": 12.37,
+            "extraEdgeShare": 0.0896,
+            "farEdgeStretches": 48,
+            "longestFarStretch": 335,
+            "silhouetteIoU": 0.9459,
+            "resultShapes": 10,
+            "shapesMerged": 2,
+            "shapesJudged": 10,
+            "shapesIoUPass": 0,
+            "minIoU": 0.884,
+            "colourMeanWorst": 4.13,
+            "colourP95Worst": 22.78,
+            "shapesColourPass": 10,
+            "shapesColourPassBoth": 11,
+            "edgesPass": false
+          },
+          "shapes": [
+            {
+              "id": 1,
+              "areaShare": 0.284,
+              "fadesIntoBackground": false,
+              "iou": 0.9773,
+              "iouJudged": true,
+              "colourMean": 1.46,
+              "colourP95": 2.82,
+              "colourMeanBoth": 1.44,
+              "colourP95Both": 2.68,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 2,
+              "areaShare": 0.1982,
+              "fadesIntoBackground": false,
+              "iou": 0.9267,
+              "iouJudged": true,
+              "colourMean": 2.85,
+              "colourP95": 22.78,
+              "colourMeanBoth": 0.86,
+              "colourP95Both": 1.93,
+              "paint": "radial2",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 3,
+              "areaShare": 0.1873,
+              "fadesIntoBackground": false,
+              "iou": 0.9583,
+              "iouJudged": true,
+              "colourMean": 2.86,
+              "colourP95": 2.85,
+              "colourMeanBoth": 1.26,
+              "colourP95Both": 2.14,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 4,
+              "areaShare": 0.066,
+              "fadesIntoBackground": false,
+              "iou": 0.884,
+              "iouJudged": true,
+              "colourMean": 2.77,
+              "colourP95": 3.62,
+              "colourMeanBoth": 1.88,
+              "colourP95Both": 3.44,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 5,
+              "areaShare": 0.0604,
+              "fadesIntoBackground": false,
+              "iou": 0.9303,
+              "iouJudged": true,
+              "colourMean": 3.25,
+              "colourP95": 4,
+              "colourMeanBoth": 1.91,
+              "colourP95Both": 3.49,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 6,
+              "areaShare": 0.0524,
+              "fadesIntoBackground": false,
+              "iou": 0.9445,
+              "iouJudged": true,
+              "colourMean": 2.33,
+              "colourP95": 3.54,
+              "colourMeanBoth": 1.92,
+              "colourP95Both": 3.43,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 7,
+              "areaShare": 0.0485,
+              "fadesIntoBackground": false,
+              "iou": 0.9079,
+              "iouJudged": true,
+              "colourMean": 4.13,
+              "colourP95": 4.33,
+              "colourMeanBoth": 2.02,
+              "colourP95Both": 3.58,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 8,
+              "areaShare": 0.0411,
+              "fadesIntoBackground": false,
+              "iou": 0.952,
+              "iouJudged": true,
+              "colourMean": 2.17,
+              "colourP95": 3.74,
+              "colourMeanBoth": 2.15,
+              "colourP95Both": 3.67,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": [
+                9
+              ]
+            },
+            {
+              "id": 9,
+              "areaShare": 0.0316,
+              "fadesIntoBackground": false,
+              "iou": 0.9193,
+              "iouJudged": true,
+              "colourMean": 1.8,
+              "colourP95": 3.59,
+              "colourMeanBoth": 1.67,
+              "colourP95Both": 2.96,
+              "paint": "flat",
+              "pieces": 0,
+              "mergedWith": [
+                8
+              ]
+            },
+            {
+              "id": 10,
+              "areaShare": 0.0219,
+              "fadesIntoBackground": false,
+              "iou": 0.9697,
+              "iouJudged": true,
+              "colourMean": 2.33,
+              "colourP95": 4.99,
+              "colourMeanBoth": 2.19,
+              "colourP95Both": 3.58,
+              "paint": "flat",
+              "pieces": 1,
+              "mergedWith": []
+            },
+            {
+              "id": 11,
+              "areaShare": 0.0085,
+              "fadesIntoBackground": false,
+              "iou": 0.92,
+              "iouJudged": false,
+              "colourMean": 2.14,
+              "colourP95": 6.21,
+              "colourMeanBoth": 1.73,
+              "colourP95Both": 4.52,
               "paint": "radial2",
               "pieces": 1,
               "mergedWith": []

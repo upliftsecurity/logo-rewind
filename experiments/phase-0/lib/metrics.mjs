@@ -98,6 +98,7 @@ export function measure(ref, render, elementMap) {
   for (let i = 0; i < w * h; i++) if (ref.refEdge[i]) dists.push(toResult[i]);
   const sorted = Float64Array.from(dists).sort();
   const near = dists.filter((d) => d <= TARGETS.EDGE_NEAR).length / (dists.length || 1);
+  const within4 = dists.filter((d) => d <= TARGETS.EDGE_MAX).length / (dists.length || 1);
   let extra = 0;
   for (let i = 0; i < w * h; i++) if (rEdges.thin[i] && toRef[i] > TARGETS.EDGE_MAX) extra++;
   // Stretches of the original's edges further than EDGE_MAX from the result:
@@ -122,13 +123,22 @@ export function measure(ref, render, elementMap) {
     const mask = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) mask[i] = ref.labels[i] === s.id ? 1 : 0;
     const inner = erode(mask, w, h, TARGETS.INTERIOR_ERODE);
-    const de = [];
+    // The same, also inside the result's own outline (its logo pixels in this
+    // shape's zone, eroded alike), so outline errors don't count as colour errors.
+    const rMask = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) rMask[i] = rSeg.labels[i] > 0 && ref.cell[i] === s.id ? 1 : 0;
+    const rInner = erode(rMask, w, h, TARGETS.INTERIOR_ERODE);
+    const de = [], deBoth = [];
     for (let i = 0; i < w * h; i++) {
       if (!inner[i]) continue;
-      de.push(deltaE2000(ref.lab[i * 3], ref.lab[i * 3 + 1], ref.lab[i * 3 + 2], resultLab[i * 3], resultLab[i * 3 + 1], resultLab[i * 3 + 2]));
+      const d = deltaE2000(ref.lab[i * 3], ref.lab[i * 3 + 1], ref.lab[i * 3 + 2], resultLab[i * 3], resultLab[i * 3 + 1], resultLab[i * 3 + 2]);
+      de.push(d);
+      if (rInner[i]) deBoth.push(d);
     }
     const ds = Float64Array.from(de).sort();
+    const dsBoth = Float64Array.from(deBoth).sort();
     const mean = de.reduce((a, b) => a + b, 0) / (de.length || 1);
+    const meanBoth = deBoth.reduce((a, b) => a + b, 0) / (deBoth.length || 1);
     const big = s.areaShare >= TARGETS.MIN_SHAPE_SHARE;
     const fades = s.hardBoundaryShare < TARGETS.FADE_BOUNDARY;
     return {
@@ -139,6 +149,8 @@ export function measure(ref, render, elementMap) {
       iouJudged: big && !fades,
       colourMean: +mean.toFixed(2),
       colourP95: +quantile(ds, 0.95).toFixed(2),
+      colourMeanBoth: +meanBoth.toFixed(2),
+      colourP95Both: +quantile(dsBoth, 0.95).toFixed(2),
       paint: s.paint.type,
       pieces: coverage ? coverage.get(s.id).pieces : null,
       mergedWith: coverage ? [...coverage.get(s.id).mergedWith].sort((a, b) => a - b) : null,
@@ -156,6 +168,7 @@ export function measure(ref, render, elementMap) {
   const summary = {
     edgeLength: dists.length,
     edgeNearShare: +near.toFixed(4),
+    edgeWithin4Share: +within4.toFixed(4),
     edgeP99: +quantile(sorted, 0.99).toFixed(2),
     edgeMax: +(sorted[sorted.length - 1] || 0).toFixed(2),
     extraEdgeShare: +(extra / (dists.length || 1)).toFixed(4),
@@ -170,6 +183,7 @@ export function measure(ref, render, elementMap) {
     colourMeanWorst: Math.max(...colourRows.map((r) => r.colourMean)),
     colourP95Worst: Math.max(...colourRows.map((r) => r.colourP95)),
     shapesColourPass: colourRows.filter((r) => r.colourMean <= TARGETS.COLOUR_MEAN && r.colourP95 <= TARGETS.COLOUR_P95).length,
+    shapesColourPassBoth: colourRows.filter((r) => r.colourMeanBoth <= TARGETS.COLOUR_MEAN && r.colourP95Both <= TARGETS.COLOUR_P95).length,
     edgesPass: near >= TARGETS.EDGE_NEAR_SHARE && (sorted[sorted.length - 1] || 0) <= TARGETS.EDGE_MAX,
   };
   return { summary, shapes: shapeRows, map: deviationMap(ref, render, toResult, rEdges.thin, toRef) };

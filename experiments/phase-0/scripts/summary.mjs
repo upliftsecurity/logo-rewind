@@ -20,17 +20,17 @@ for (const input of INPUTS) {
   out.push(`## ${input.id}`, '');
   out.push(`Baseline (VTracer on the shape-label image): ${m.baselinePoints} points; the 60%-fewer target is ${Math.floor(m.baselinePoints * 0.4)} or fewer.`, '');
   const methods = METHODS.filter((x) => x.id !== 'original' && m.methods[x.id]);
-  out.push(table(['Method', 'Points', 'vs baseline', 'Paths', `Edges ≤${T.EDGE_NEAR} px`, 'Edge p99 / max (px)', `Longest miss > ${T.EDGE_MAX} px (count)`, 'Extra edges', `Shapes IoU ≥ ${T.IOU}`, 'Lowest IoU', 'Colour in target', 'Worst ΔE mean / p95', 'Merged'],
+  out.push(table(['Method', 'Points', 'vs baseline', 'Paths', `Edges ≤${T.EDGE_NEAR} px`, `≤${T.EDGE_MAX} px`, 'Edge p99 / max (px)', `Longest miss > ${T.EDGE_MAX} px (count)`, 'Extra edges', `Shapes IoU ≥ ${T.IOU}`, 'Lowest IoU', 'Colour in target', 'Inside both outlines', 'Worst ΔE mean / p95', 'Merged'],
     methods.map((x) => {
       const r = m.methods[x.id], s = r.summary;
-      return [short[x.id], r.logoPoints ?? '–', r.logoPoints ? `${Math.round((100 * r.logoPoints) / m.baselinePoints)}%` : '–', r.logoElements ?? '–', pct(s.edgeNearShare), `${f(s.edgeP99, 1)} / ${f(s.edgeMax, 1)}`, `${s.longestFarStretch} px (${s.farEdgeStretches})`, pct(s.extraEdgeShare), `${s.shapesIoUPass} / ${s.shapesJudged}`, f(s.minIoU, 3), `${s.shapesColourPass} / ${r.shapes.length}`, `${f(s.colourMeanWorst, 1)} / ${f(s.colourP95Worst, 1)}`, s.shapesMerged ?? '–'];
+      return [short[x.id], r.logoPoints ?? '–', r.logoPoints ? `${Math.round((100 * r.logoPoints) / m.baselinePoints)}%` : '–', r.logoElements ?? '–', pct(s.edgeNearShare), pct(s.edgeWithin4Share), `${f(s.edgeP99, 1)} / ${f(s.edgeMax, 1)}`, `${s.longestFarStretch} px (${s.farEdgeStretches})`, pct(s.extraEdgeShare), `${s.shapesIoUPass} / ${s.shapesJudged}`, f(s.minIoU, 3), `${s.shapesColourPass} / ${r.shapes.length}`, `${s.shapesColourPassBoth} / ${r.shapes.length}`, `${f(s.colourMeanWorst, 1)} / ${f(s.colourP95Worst, 1)}`, s.shapesMerged ?? '–'];
     })), '');
-  out.push(`### ${input.id}: per shape`, '', 'IoU (— when not judged: under 2% of the logo, or fading into the background), then colour mean / p95 ΔE.', '');
+  out.push(`### ${input.id}: per shape`, '', 'IoU (— when not judged: under 2% of the logo, or fading into the background), then colour mean / p95 ΔE inside the original shape, and in brackets inside both the original and the result outline.', '');
   out.push(table(['Shape', 'Area', 'Hard outline', 'Fitted paint (mean / p95)', ...methods.map((x) => short[x.id])],
     m.shapes.map((s) => [`#${s.id}`, pct(s.areaShare), pct(s.hardBoundaryShare), `${s.paint} (${f(s.paintMeanDeltaE, 1)} / ${f(s.paintP95DeltaE, 1)})`,
       ...methods.map((x) => {
         const r = m.methods[x.id].shapes.find((q) => q.id === s.id);
-        return `${r.iouJudged ? f(r.iou, 3) : '—'}; ${f(r.colourMean, 1)} / ${f(r.colourP95, 1)}`;
+        return `${r.iouJudged ? f(r.iou, 3) : '—'}; ${f(r.colourMean, 1)} / ${f(r.colourP95, 1)} (${f(r.colourMeanBoth, 1)} / ${f(r.colourP95Both, 1)})`;
       })])), '');
 
   const d = defects[input.id];

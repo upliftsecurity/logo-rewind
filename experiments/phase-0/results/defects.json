@@ -39,6 +39,21 @@
             "pointsOnEdge": 23,
             "wobbleRms": 0.51,
             "rmsFromOriginalLine": 0.8
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 6,
+            "wobbleRms": 0.59,
+            "rmsFromOriginalLine": 0.72
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.63,
+            "rmsFromOriginalLine": 1.95
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.84,
+            "rmsFromOriginalLine": 1.91
           }
         }
       },
@@ -80,6 +95,21 @@
             "pointsOnEdge": 38,
             "wobbleRms": 0.34,
             "rmsFromOriginalLine": 0.6
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.51,
+            "rmsFromOriginalLine": 0.6
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.16,
+            "rmsFromOriginalLine": 3.73
+          },
+          "claude": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.32,
+            "rmsFromOriginalLine": 1.55
           }
         }
       },
@@ -121,6 +151,21 @@
             "pointsOnEdge": 17,
             "wobbleRms": 0.26,
             "rmsFromOriginalLine": 1.43
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.36,
+            "rmsFromOriginalLine": 0.89
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.25,
+            "rmsFromOriginalLine": 1.37
+          },
+          "claude": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.25,
+            "rmsFromOriginalLine": 1.56
           }
         }
       },
@@ -162,6 +207,21 @@
             "pointsOnEdge": 54,
             "wobbleRms": 0.4,
             "rmsFromOriginalLine": 0.72
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.47,
+            "rmsFromOriginalLine": 0.5
+          },
+          "claude-draft": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.44,
+            "rmsFromOriginalLine": 0.73
+          },
+          "claude": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.44,
+            "rmsFromOriginalLine": 0.73
           }
         }
       },
@@ -203,6 +263,21 @@
             "pointsOnEdge": 36,
             "wobbleRms": 0.27,
             "rmsFromOriginalLine": 1.43
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.26,
+            "rmsFromOriginalLine": 1.34
+          },
+          "claude-draft": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.28,
+            "rmsFromOriginalLine": 0.91
+          },
+          "claude": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.28,
+            "rmsFromOriginalLine": 0.91
           }
         }
       },
@@ -244,6 +319,21 @@
             "pointsOnEdge": 32,
             "wobbleRms": 0.4,
             "rmsFromOriginalLine": 0.75
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.64,
+            "rmsFromOriginalLine": 0.7
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.39,
+            "rmsFromOriginalLine": 2.54
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.4,
+            "rmsFromOriginalLine": 0.6
           }
         }
       },
@@ -285,6 +375,21 @@
             "pointsOnEdge": 13,
             "wobbleRms": 0.36,
             "rmsFromOriginalLine": 0.68
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.67,
+            "rmsFromOriginalLine": 0.79
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": null,
+            "rmsFromOriginalLine": null
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.34,
+            "rmsFromOriginalLine": 1.71
           }
         }
       },
@@ -326,6 +431,21 @@
             "pointsOnEdge": 39,
             "wobbleRms": 0.24,
             "rmsFromOriginalLine": 1.16
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.37,
+            "rmsFromOriginalLine": 1.02
+          },
+          "claude-draft": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.23,
+            "rmsFromOriginalLine": 0.7
+          },
+          "claude": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.22,
+            "rmsFromOriginalLine": 2.06
           }
         }
       },
@@ -367,6 +487,21 @@
             "pointsOnEdge": 12,
             "wobbleRms": 0.33,
             "rmsFromOriginalLine": 0.44
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 1,
+            "wobbleRms": 0.25,
+            "rmsFromOriginalLine": 0.3
+          },
+          "claude-draft": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.14,
+            "rmsFromOriginalLine": 0.19
+          },
+          "claude": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.15,
+            "rmsFromOriginalLine": 0.2
           }
         }
       },
@@ -406,6 +541,21 @@
           },
           "sketch": {
             "pointsOnEdge": 30,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.61
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 1,
+            "wobbleRms": 0.36,
+            "rmsFromOriginalLine": 1.31
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.61
+          },
+          "claude": {
+            "pointsOnEdge": 0,
             "wobbleRms": 0,
             "rmsFromOriginalLine": 1.61
           }
@@ -632,6 +782,21 @@
         "elements": 7,
         "specksUnder30px": 0,
         "seamPixels": 0
+      },
+      "sketch-simplified": {
+        "elements": 7,
+        "specksUnder30px": 0,
+        "seamPixels": 1262
+      },
+      "claude-draft": {
+        "elements": 6,
+        "specksUnder30px": 0,
+        "seamPixels": 1285
+      },
+      "claude": {
+        "elements": 6,
+        "specksUnder30px": 0,
+        "seamPixels": 552
       }
     },
     "smallSizes": {
@@ -688,9 +853,9 @@
       ],
       "blobs": {
         "original": {
-          "16": 3,
-          "32": 4,
-          "64": 5
+          "16": 1,
+          "32": 1,
+          "64": 1
         },
         "quantized": {
           "16": 1,
@@ -713,6 +878,21 @@
           "64": 1
         },
         "sketch": {
+          "16": 1,
+          "32": 1,
+          "64": 1
+        },
+        "sketch-simplified": {
+          "16": 1,
+          "32": 1,
+          "64": 1
+        },
+        "claude-draft": {
+          "16": 1,
+          "32": 1,
+          "64": 1
+        },
+        "claude": {
           "16": 1,
           "32": 1,
           "64": 1
@@ -760,6 +940,21 @@
             "pointsOnEdge": 38,
             "wobbleRms": 0.42,
             "rmsFromOriginalLine": 0.88
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.45,
+            "rmsFromOriginalLine": 0.8
+          },
+          "claude-draft": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.69,
+            "rmsFromOriginalLine": 1.69
+          },
+          "claude": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.69,
+            "rmsFromOriginalLine": 1.69
           }
         }
       },
@@ -801,6 +996,21 @@
             "pointsOnEdge": 24,
             "wobbleRms": 0.41,
             "rmsFromOriginalLine": 1.29
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 5,
+            "wobbleRms": 0.55,
+            "rmsFromOriginalLine": 0.85
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.89,
+            "rmsFromOriginalLine": 1.63
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.89,
+            "rmsFromOriginalLine": 1.63
           }
         }
       },
@@ -842,6 +1052,21 @@
             "pointsOnEdge": 43,
             "wobbleRms": 0.33,
             "rmsFromOriginalLine": 1.38
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.46,
+            "rmsFromOriginalLine": 0.99
+          },
+          "claude-draft": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.63,
+            "rmsFromOriginalLine": 1.18
+          },
+          "claude": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.63,
+            "rmsFromOriginalLine": 1.18
           }
         }
       },
@@ -883,6 +1108,21 @@
             "pointsOnEdge": 75,
             "wobbleRms": 0.35,
             "rmsFromOriginalLine": 1.4
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.52,
+            "rmsFromOriginalLine": 1.02
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.2,
+            "rmsFromOriginalLine": 3.05
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.2,
+            "rmsFromOriginalLine": 3.05
           }
         }
       },
@@ -924,6 +1164,21 @@
             "pointsOnEdge": 58,
             "wobbleRms": 0.59,
             "rmsFromOriginalLine": 1.09
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.73,
+            "rmsFromOriginalLine": 1.15
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.55,
+            "rmsFromOriginalLine": 3.07
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.55,
+            "rmsFromOriginalLine": 3.07
           }
         }
       },
@@ -965,6 +1220,21 @@
             "pointsOnEdge": 53,
             "wobbleRms": 0.33,
             "rmsFromOriginalLine": 0.53
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.19,
+            "rmsFromOriginalLine": 0.57
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.21,
+            "rmsFromOriginalLine": 1.26
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.21,
+            "rmsFromOriginalLine": 1.26
           }
         }
       },
@@ -1006,6 +1276,21 @@
             "pointsOnEdge": 34,
             "wobbleRms": 0.45,
             "rmsFromOriginalLine": 0.83
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 1,
+            "wobbleRms": 0.43,
+            "rmsFromOriginalLine": 1.09
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 0.66
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 0.66
           }
         }
       },
@@ -1047,6 +1332,21 @@
             "pointsOnEdge": 45,
             "wobbleRms": 0.43,
             "rmsFromOriginalLine": 0.83
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 3,
+            "wobbleRms": 0.53,
+            "rmsFromOriginalLine": 0.75
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 0.89
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 0.89
           }
         }
       },
@@ -1088,6 +1388,21 @@
             "pointsOnEdge": 38,
             "wobbleRms": 0.52,
             "rmsFromOriginalLine": 1.3
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.64,
+            "rmsFromOriginalLine": 0.78
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.4,
+            "rmsFromOriginalLine": 1.55
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.4,
+            "rmsFromOriginalLine": 1.55
           }
         }
       },
@@ -1129,6 +1444,21 @@
             "pointsOnEdge": 30,
             "wobbleRms": 0.41,
             "rmsFromOriginalLine": 0.77
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 0.71
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 0.56
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 0.56
           }
         }
       }
@@ -1540,6 +1870,21 @@
         "elements": 9,
         "specksUnder30px": 0,
         "seamPixels": 1
+      },
+      "sketch-simplified": {
+        "elements": 9,
+        "specksUnder30px": 0,
+        "seamPixels": 483
+      },
+      "claude-draft": {
+        "elements": 16,
+        "specksUnder30px": 0,
+        "seamPixels": 3385
+      },
+      "claude": {
+        "elements": 16,
+        "specksUnder30px": 0,
+        "seamPixels": 2903
       }
     },
     "smallSizes": {
@@ -1617,8 +1962,8 @@
       "blobs": {
         "original": {
           "16": 6,
-          "32": 11,
-          "64": 30
+          "32": 2,
+          "64": 2
         },
         "quantized": {
           "16": 5,
@@ -1642,6 +1987,21 @@
         },
         "sketch": {
           "16": 3,
+          "32": 2,
+          "64": 2
+        },
+        "sketch-simplified": {
+          "16": 9,
+          "32": 2,
+          "64": 2
+        },
+        "claude-draft": {
+          "16": 2,
+          "32": 2,
+          "64": 2
+        },
+        "claude": {
+          "16": 2,
           "32": 2,
           "64": 2
         }
@@ -1688,6 +2048,21 @@
             "pointsOnEdge": 15,
             "wobbleRms": 0.48,
             "rmsFromOriginalLine": 1.4
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.34,
+            "rmsFromOriginalLine": 1.34
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.05
+          },
+          "claude": {
+            "pointsOnEdge": 1,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.05
           }
         }
       },
@@ -1729,6 +2104,21 @@
             "pointsOnEdge": 24,
             "wobbleRms": 0.46,
             "rmsFromOriginalLine": 1.03
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 1,
+            "wobbleRms": 0.79,
+            "rmsFromOriginalLine": 1
+          },
+          "claude-draft": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.6,
+            "rmsFromOriginalLine": 0.63
+          },
+          "claude": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.6,
+            "rmsFromOriginalLine": 0.63
           }
         }
       },
@@ -1768,6 +2158,21 @@
           },
           "sketch": {
             "pointsOnEdge": 13,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 1,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1
+          },
+          "claude": {
+            "pointsOnEdge": 0,
             "wobbleRms": 0,
             "rmsFromOriginalLine": 1
           }
@@ -1811,6 +2216,21 @@
             "pointsOnEdge": 6,
             "wobbleRms": 0.14,
             "rmsFromOriginalLine": 0.18
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 1,
+            "wobbleRms": 0.34,
+            "rmsFromOriginalLine": 0.54
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.93
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.93
           }
         }
       },
@@ -1852,6 +2272,21 @@
             "pointsOnEdge": 8,
             "wobbleRms": 0.4,
             "rmsFromOriginalLine": 0.76
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 4,
+            "wobbleRms": 0.5,
+            "rmsFromOriginalLine": 0.59
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 1.34
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.41,
+            "rmsFromOriginalLine": 1.34
           }
         }
       },
@@ -1893,6 +2328,21 @@
             "pointsOnEdge": 21,
             "wobbleRms": 0.37,
             "rmsFromOriginalLine": 1.21
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 2,
+            "wobbleRms": 0.3,
+            "rmsFromOriginalLine": 0.85
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.19,
+            "rmsFromOriginalLine": 1.11
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.19,
+            "rmsFromOriginalLine": 1.11
           }
         }
       },
@@ -1934,6 +2384,21 @@
             "pointsOnEdge": 13,
             "wobbleRms": 0,
             "rmsFromOriginalLine": 1.02
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.24,
+            "rmsFromOriginalLine": 1.81
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 0.03
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 0.03
           }
         }
       },
@@ -1975,6 +2440,21 @@
             "pointsOnEdge": 13,
             "wobbleRms": 0,
             "rmsFromOriginalLine": 0.01
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.28,
+            "rmsFromOriginalLine": 1.05
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 0.99
+          },
+          "claude": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 0.99
           }
         }
       },
@@ -2013,6 +2493,21 @@
             "rmsFromOriginalLine": 1
           },
           "sketch": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 0
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 0
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 0
+          },
+          "claude": {
             "pointsOnEdge": 0,
             "wobbleRms": 0,
             "rmsFromOriginalLine": 0
@@ -2055,6 +2550,21 @@
           },
           "sketch": {
             "pointsOnEdge": 12,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.02
+          },
+          "sketch-simplified": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0.22,
+            "rmsFromOriginalLine": 1.85
+          },
+          "claude-draft": {
+            "pointsOnEdge": 0,
+            "wobbleRms": 0,
+            "rmsFromOriginalLine": 1.02
+          },
+          "claude": {
+            "pointsOnEdge": 0,
             "wobbleRms": 0,
             "rmsFromOriginalLine": 1.02
           }
@@ -2100,6 +2610,24 @@
               "path"
             ],
             "anchorsOnShape": 13
+          },
+          "sketch-simplified": {
+            "elements": [
+              "path"
+            ],
+            "anchorsOnShape": 8
+          },
+          "claude-draft": {
+            "elements": [
+              "circle"
+            ],
+            "anchorsOnShape": 4
+          },
+          "claude": {
+            "elements": [
+              "circle"
+            ],
+            "anchorsOnShape": 4
           }
         }
       }
@@ -2494,6 +3022,21 @@
         "elements": 14,
         "specksUnder30px": 0,
         "seamPixels": 0
+      },
+      "sketch-simplified": {
+        "elements": 14,
+        "specksUnder30px": 0,
+        "seamPixels": 24
+      },
+      "claude-draft": {
+        "elements": 11,
+        "specksUnder30px": 0,
+        "seamPixels": 1197
+      },
+      "claude": {
+        "elements": 11,
+        "specksUnder30px": 0,
+        "seamPixels": 1077
       }
     },
     "smallSizes": {
@@ -2631,8 +3174,8 @@
       "blobs": {
         "original": {
           "16": 5,
-          "32": 6,
-          "64": 7
+          "32": 8,
+          "64": 8
         },
         "quantized": {
           "16": 5,
@@ -2657,6 +3200,21 @@
         "sketch": {
           "16": 9,
           "32": 11,
+          "64": 10
+        },
+        "sketch-simplified": {
+          "16": 3,
+          "32": 30,
+          "64": 10
+        },
+        "claude-draft": {
+          "16": 9,
+          "32": 17,
+          "64": 10
+        },
+        "claude": {
+          "16": 9,
+          "32": 19,
           "64": 10
         }
       }
