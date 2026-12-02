@@ -1,0 +1,101 @@
+{
+  "id": "concept-e-kansei-orbit",
+  "k": 4,
+  "elbowK": 5,
+  "droppedEdgeBlends": [
+    "#a7b4c6"
+  ],
+  "sliverPixelsReassigned": 14689,
+  "palette": [
+    {
+      "index": 0,
+      "hex": "#fefefe",
+      "share": 0.8495
+    },
+    {
+      "index": 1,
+      "hex": "#092a59",
+      "share": 0.1261
+    },
+    {
+      "index": 2,
+      "hex": "#1ab9b5",
+      "share": 0.0242
+    },
+    {
+      "index": 3,
+      "hex": "#485e83",
+      "share": 0.0002
+    }
+  ],
+  "meanDeltaEToOriginal": 0.67,
+  "errorCurve": [
+    {
+      "k": 2,
+      "meanDeltaE": 2.58,
+      "logoDeltaE": 6.9
+    },
+    {
+      "k": 3,
+      "meanDeltaE": 0.74,
+      "logoDeltaE": 2.56
+    },
+    {
+      "k": 4,
+      "meanDeltaE": 0.6,
+      "logoDeltaE": 1.9
+    },
+    {
+      "k": 5,
+      "meanDeltaE": 0.54,
+      "logoDeltaE": 1.56
+    },
+    {
+      "k": 6,
+      "meanDeltaE": 0.51,
+      "logoDeltaE": 1.45
+    },
+    {
+      "k": 7,
+      "meanDeltaE": 0.5,
+      "logoDeltaE": 1.33
+    },
+    {
+      "k": 8,
+      "meanDeltaE": 0.47,
+      "logoDeltaE": 1.23
+    },
+    {
+      "k": 9,
+      "meanDeltaE": 0.47,
+      "logoDeltaE": 1.19
+    },
+    {
+      "k": 10,
+      "meanDeltaE": 0.45,
+      "logoDeltaE": 1.12
+    },
+    {
+      "k": 11,
+      "meanDeltaE": 0.44,
+      "logoDeltaE": 1.11
+    },
+    {
+      "k": 12,
+      "meanDeltaE": 0.43,
+      "logoDeltaE": 1.06
+    }
+  ],
+  "settings": {
+    "SAMPLE_STRIDE": 3,
+    "ITERATIONS": 40,
+    "SEED": 20261202,
+    "PRE_BLUR_SIGMA": 0.8,
+    "MODE_FILTER_PASSES": 1,
+    "ELBOW": 0.1,
+    "BLEND_DELTA_E": 5,
+    "BLEND_CORE": 0.2,
+    "BLEND_ERODE": 1.5,
+    "SLIVER_RADIUS": 1.5
+  }
+}

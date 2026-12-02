@@ -152,6 +152,342 @@
     "fades"
   ],
   "smallSizeProblems": {
-    "notes": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-c-kansei"
+    "svg": "experiments/phase-0/fixtures/vtracer/concept-c-kansei.svg",
+    "from": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-c-kansei",
+    "problems": [
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            290,
+            227
+          ],
+          [
+            288,
+            305
+          ],
+          [
+            335,
+            265
+          ]
+        ],
+        "note": "The narrow gaps between the mark's three pieces close, so it becomes one dark shape with only a light notch where the pieces meet."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "gap"
+        ],
+        "shapes": [
+          "letter-K",
+          "letter-a",
+          "letter-n",
+          "letter-s",
+          "letter-e",
+          "letter-i-stem"
+        ],
+        "note": "The lettering is an unreadable grey smear: its strokes are under a pixel and the gaps between letters close."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "letter-i-dot"
+        ],
+        "note": "The i's dot is one faint violet pixel off to the side."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "points": [
+          [
+            241,
+            356
+          ],
+          [
+            357,
+            355
+          ]
+        ],
+        "note": "The mark's flat bottom falls between pixel rows, so it ends in a row of grey, not a crisp edge."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "points": [
+          [
+            390,
+            168
+          ]
+        ],
+        "note": "The leaf's flat top falls between pixel rows, so it starts with a row of pale violet, not a crisp edge."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "mark-stem",
+          "mark-arm-lower",
+          "letter-K",
+          "letter-a",
+          "letter-n",
+          "letter-s",
+          "letter-e",
+          "letter-i-stem"
+        ],
+        "note": "The charcoal mark and the lettering almost disappear against near-black; only the leaf and the i's dot are visible."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            290,
+            227
+          ],
+          [
+            288,
+            305
+          ],
+          [
+            335,
+            265
+          ]
+        ],
+        "note": "The gaps between the mark's pieces show only as faint light lines."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            280,
+            412
+          ],
+          [
+            354,
+            461
+          ],
+          [
+            416,
+            451
+          ],
+          [
+            491,
+            438
+          ]
+        ],
+        "note": "Kansei is readable with effort: the gaps between the a, n, s, e and i close to grey columns, so those letters run together. Only the K stands apart."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            440,
+            431
+          ],
+          [
+            448,
+            453
+          ]
+        ],
+        "note": "The e's counter and its opening nearly close."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            499,
+            406
+          ]
+        ],
+        "note": "The i's dot touches its stem."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "points": [
+          [
+            216,
+            260
+          ]
+        ],
+        "note": "The mark's straight left edge falls between pixel columns, so it is a grey column, not a crisp edge."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "points": [
+          [
+            393,
+            168
+          ]
+        ],
+        "note": "The leaf's flat top falls between pixel rows: a row of pale violet along it."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "points": [
+          [
+            262,
+            176
+          ]
+        ],
+        "note": "The mark's flat top falls between pixel rows: a row of grey along it."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "shapes": [
+          "letter-n",
+          "letter-i-stem"
+        ],
+        "note": "The stems of the n and the i fall between pixel columns, so they are mid-grey, not black: the letters look soft and heavy."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "mark-arm-upper"
+        ],
+        "note": "The leaf's smooth blue-to-violet fade has become two flat tones with a visible step across its middle."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "mark-stem",
+          "mark-arm-lower",
+          "letter-K",
+          "letter-a",
+          "letter-n",
+          "letter-s",
+          "letter-e",
+          "letter-i-stem"
+        ],
+        "note": "The mark and the lettering are close to invisible; the leaf and the i's dot float on their own."
+      }
+    ]
   }
 }

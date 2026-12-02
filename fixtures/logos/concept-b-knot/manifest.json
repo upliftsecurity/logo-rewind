@@ -110,6 +110,271 @@
     "complex-shading"
   ],
   "smallSizeProblems": {
-    "notes": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-b-knot"
+    "svg": "experiments/phase-0/fixtures/vtracer/concept-b-knot.svg",
+    "from": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-b-knot",
+    "problems": [
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "loop-top-left",
+          "hook-right",
+          "loop-bottom-right",
+          "loop-bottom-left",
+          "star"
+        ],
+        "note": "The pale silver bands nearly vanish on white. What is left is scattered grey marks at the crossings and band edges, not a continuous loop, and the centre star can't be seen."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "points": [
+          [
+            1201,
+            894
+          ],
+          [
+            839,
+            1147
+          ],
+          [
+            935,
+            809
+          ],
+          [
+            663,
+            977
+          ],
+          [
+            1392,
+            1084
+          ],
+          [
+            993,
+            716
+          ],
+          [
+            1527,
+            876
+          ],
+          [
+            1075,
+            679
+          ]
+        ],
+        "note": "The loop reads as a pale ring, but the crossings are blobs: the dark shading where bands pass under sinks into the background, so over/under can't be told."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "star"
+        ],
+        "note": "The star is a single grey block: its four points are under a pixel."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "loop-top-left",
+          "hook-right",
+          "loop-bottom-right",
+          "loop-bottom-left",
+          "star"
+        ],
+        "note": "The outer arcs wash out against white and the loop shows gaps; the star is barely visible."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "points": [
+          [
+            1201,
+            894
+          ],
+          [
+            839,
+            1147
+          ],
+          [
+            935,
+            809
+          ],
+          [
+            663,
+            977
+          ],
+          [
+            1392,
+            1084
+          ],
+          [
+            993,
+            716
+          ],
+          [
+            1527,
+            876
+          ],
+          [
+            1075,
+            679
+          ]
+        ],
+        "note": "The shading at each crossing and band end is a hard-edged dark grey block where the original's is soft, so it stands out more."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "points": [
+          [
+            806,
+            841
+          ],
+          [
+            1207,
+            1242
+          ]
+        ],
+        "note": "The faint lavender sheen on the two long diagonal bands has turned grey."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "loop-top-left",
+          "hook-right",
+          "loop-bottom-right",
+          "loop-bottom-left"
+        ],
+        "note": "The metallic shading has become two or three flat grey steps along each band, with visible hard steps."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "points": [
+          [
+            806,
+            841
+          ],
+          [
+            1207,
+            1242
+          ]
+        ],
+        "note": "The diagonal bands' lavender sheen is gone."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "points": [
+          [
+            1458,
+            1297
+          ],
+          [
+            791,
+            1433
+          ],
+          [
+            1201,
+            894
+          ],
+          [
+            839,
+            1147
+          ],
+          [
+            935,
+            809
+          ],
+          [
+            663,
+            977
+          ],
+          [
+            1392,
+            1084
+          ],
+          [
+            993,
+            716
+          ],
+          [
+            1527,
+            876
+          ],
+          [
+            1075,
+            679
+          ]
+        ],
+        "note": "Where bands pass under, and along the bottom of the two lower loops, the dark shading sinks into the background, so those bands seem to stop short. Over/under still reads, from the light bands passing over."
+      }
+    ]
   }
 }

@@ -150,5 +150,7 @@
     "mirror-symmetry",
     "transparent"
   ],
-  "smallSizeProblems": null
+  "smallSizeProblems": {
+    "sameAs": "concept-d-kansei-eye"
+  }
 }

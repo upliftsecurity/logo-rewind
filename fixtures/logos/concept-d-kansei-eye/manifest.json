@@ -145,5 +145,355 @@
     "circles",
     "mirror-symmetry"
   ],
-  "smallSizeProblems": null
+  "smallSizeProblems": {
+    "svg": "experiments/phase-0/fixtures/vtracer/concept-d-kansei-eye.svg",
+    "problems": [
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "k-outline"
+        ],
+        "note": "The K's outline is a pale blur: its lines are under half a pixel, so the K shows only as light grey-blue smudges."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "contrast"
+        ],
+        "shapes": [
+          "eye"
+        ],
+        "note": "The eye is a pale teal smudge across the middle: its line is under half a pixel, and light against white."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "gap"
+        ],
+        "shapes": [
+          "iris"
+        ],
+        "points": [
+          [
+            620,
+            483
+          ],
+          [
+            620,
+            617
+          ]
+        ],
+        "note": "The iris is a purple dot touching the lids: its ring is under half a pixel, and the white around it closes."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "gap"
+        ],
+        "shapes": [
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The wordmark is a row of grey blocks: its strokes are under half a pixel, and the spaces in and between its letters close."
+      },
+      {
+        "sizes": [
+          16,
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "k-outline"
+        ],
+        "note": "The K's outline is tinted teal-blue, not navy: the trace draws one teal shape under the whole mark, and the K's thin lines don't cover it at this size."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The navy wordmark almost disappears against near-black."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "k-outline"
+        ],
+        "note": "The K's outline is dim against near-black, though it reads."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "iris"
+        ],
+        "note": "The purple iris is a dark smudge inside the eye."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "eye"
+        ],
+        "note": "The eye is a thin dim teal ring: its line is under half a pixel."
+      },
+      {
+        "sizes": [
+          16,
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "k-outline"
+        ],
+        "note": "The K's lines show teal-blue, not navy: the teal the trace draws under the mark shows through them. In the original they nearly disappear."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "k-outline"
+        ],
+        "note": "The K's outline lines are about half a pixel: each is a pale grey-blue line, solid only where it happens to fall on a pixel column."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "contrast"
+        ],
+        "shapes": [
+          "eye"
+        ],
+        "note": "The eye's teal line is about half a pixel, and pale against white."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "iris"
+        ],
+        "note": "The iris is a pale lilac ring."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            620,
+            483
+          ],
+          [
+            620,
+            617
+          ]
+        ],
+        "note": "The iris touches both lids: the white between them closes."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The wordmark's strokes are under a pixel, so its letters are thin and grey, not navy, though they read."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The navy wordmark is close to invisible."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "k-outline"
+        ],
+        "note": "The K's outline is dim against near-black, though it reads."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast",
+          "thin"
+        ],
+        "shapes": [
+          "iris"
+        ],
+        "note": "The iris is a thin, dim purple ring."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "eye"
+        ],
+        "note": "The eye's teal line is under a pixel: it reads, as a thin line of half-tone teal."
+      }
+    ]
+  }
 }

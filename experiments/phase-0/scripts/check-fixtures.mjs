@@ -3,7 +3,7 @@
 // JSON by value, SVG by text. Exits non-zero on any difference.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { INPUTS, p } from '../config.mjs';
+import { INPUTS, SMALL_SIZE_INPUTS, p } from '../config.mjs';
 import { readPng } from '../lib/image.mjs';
 import { prepare } from './prepare.mjs';
 import { quantize } from './quantize.mjs';
@@ -36,6 +36,17 @@ for (const input of INPUTS) {
   check(`separation/${id}.json`, () => sameJson(`fixtures/separation/${id}.json`, s.meta));
   check(`vtracer/${id}.labels.svg`, () => sameText(`fixtures/vtracer/${id}.labels.svg`, s.traced));
   check(`vtracer/${id}.labels-cutout-simplify.svg`, () => sameText(`fixtures/vtracer/${id}.labels-cutout-simplify.svg`, s.tracedSimplified));
+  check(`vtracer/${id}.svg`, () => sameText(`fixtures/vtracer/${id}.svg`, traceVtracer(loadQuantized(id))));
+}
+// The logos added for phase 7: crop, quantize and VTracer only.
+for (const input of SMALL_SIZE_INPUTS) {
+  const id = input.id;
+  const prep = prepare(input);
+  check(`prepared/${id}.png`, () => samePixels(`fixtures/prepared/${id}.png`, prep.img));
+  check(`prepared/${id}.json`, () => sameJson(`fixtures/prepared/${id}.json`, prep.meta));
+  const q = quantize(readPng(p('fixtures/prepared', `${id}.png`)), prep.meta.background, input.paletteSize);
+  check(`quantized/${id}.png`, () => samePixels(`fixtures/quantized/${id}.png`, q.img));
+  check(`quantized/${id}.json`, () => sameJson(`fixtures/quantized/${id}.json`, { id, ...q.meta }));
   check(`vtracer/${id}.svg`, () => sameText(`fixtures/vtracer/${id}.svg`, traceVtracer(loadQuantized(id))));
 }
 if (failures) { console.log(`${failures} fixture(s) differ`); process.exit(1); }

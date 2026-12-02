@@ -155,5 +155,287 @@
     "solid-colours-only",
     "thin-strokes"
   ],
-  "smallSizeProblems": null
+  "smallSizeProblems": {
+    "svg": "experiments/phase-0/fixtures/vtracer/concept-e-kansei-orbit.svg",
+    "problems": [
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "circle"
+        ],
+        "note": "The circle is a broken ring of pale grey pixels: its line is under half a pixel."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "contrast"
+        ],
+        "shapes": [
+          "orbit"
+        ],
+        "note": "The orbit is pale teal smudges: its line is under half a pixel, and light against white."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            378,
+            692
+          ],
+          [
+            873,
+            352
+          ]
+        ],
+        "note": "The two rings are teal dots: their holes close."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "gap"
+        ],
+        "shapes": [
+          "k"
+        ],
+        "points": [
+          [
+            496,
+            664
+          ],
+          [
+            700,
+            625
+          ]
+        ],
+        "note": "The K is a thin grey-navy mark, its strokes under a pixel, and it runs into the orbit where they cross."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "gap"
+        ],
+        "shapes": [
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The wordmark is a row of grey blocks: its strokes are under a pixel, and the spaces inside its letters close."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "circle",
+          "k",
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The navy circle, K and wordmark are dim against near-black, barely there; only the teal orbit stands out."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "orbit"
+        ],
+        "note": "The orbit is a thin dim teal line: under half a pixel."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "circle"
+        ],
+        "note": "The circle is a thin grey-blue line, about half a pixel, solid only where it falls on a pixel."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin",
+          "contrast"
+        ],
+        "shapes": [
+          "orbit"
+        ],
+        "note": "The orbit is a thin pale teal line."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            496,
+            664
+          ],
+          [
+            700,
+            625
+          ]
+        ],
+        "note": "Where the orbit crosses the K's stem and leg, the white gaps beside it close, so the orbit runs into the K."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "points": [
+          [
+            480,
+            450
+          ]
+        ],
+        "note": "The K's stem falls between pixel columns: a dark column with a grey one beside it, so its left side is soft."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The wordmark's strokes are under a pixel, so its letters are grey-navy and thin, though they read."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "circle",
+          "k",
+          "letter-K",
+          "letter-A",
+          "letter-N",
+          "letter-S",
+          "letter-E",
+          "letter-I"
+        ],
+        "note": "The navy circle, K and wordmark are dim, barely there; the teal orbit and its rings stand out on their own."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "shapes": [
+          "orbit"
+        ],
+        "note": "The orbit is a thin teal line, under a pixel, though it reads."
+      }
+    ]
+  }
 }

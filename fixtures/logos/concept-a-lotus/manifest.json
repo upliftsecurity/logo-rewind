@@ -105,6 +105,303 @@
     "glow"
   ],
   "smallSizeProblems": {
-    "notes": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-a-lotus"
+    "svg": "experiments/phase-0/fixtures/vtracer/concept-a-lotus.svg",
+    "from": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-a-lotus",
+    "problems": [
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "points": [
+          [
+            512,
+            640
+          ]
+        ],
+        "note": "The pink glow at the bottom of the flame is gone, so the centre is flat violet where the original has its brightest spot."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "points": [
+          [
+            512,
+            460
+          ],
+          [
+            467,
+            660
+          ],
+          [
+            557,
+            660
+          ]
+        ],
+        "note": "A dark navy bar runs across the middle, where the flame's upper part and the sides of the keel turn into solid dark fills; in the original that area is lighter and soft."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "gap"
+        ],
+        "points": [
+          [
+            427,
+            443
+          ],
+          [
+            597,
+            443
+          ]
+        ],
+        "note": "The light notches between the flame's top and the two upright petals close, so the flame's top merges with the petals."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "thin"
+        ],
+        "points": [
+          [
+            466,
+            215
+          ],
+          [
+            558,
+            215
+          ]
+        ],
+        "note": "The upright petals' pointed tops thin to under a pixel and fade out."
+      },
+      {
+        "sizes": [
+          16,
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "shapes": [
+          "petal-left",
+          "petal-right",
+          "wing-left",
+          "wing-right",
+          "keel"
+        ],
+        "note": "The lavender of the petals and wings and the mauve of the keel are pale against white, so the flower's outline is weak; its dark centre carries it."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "points": [
+          [
+            512,
+            460
+          ],
+          [
+            467,
+            660
+          ],
+          [
+            557,
+            660
+          ]
+        ],
+        "note": "The flame's dark upper half and the shadows beside the keel sink into the background, so the petals look detached from the rest."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "points": [
+          [
+            512,
+            640
+          ]
+        ],
+        "note": "The glow is gone."
+      },
+      {
+        "sizes": [
+          16
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "wing-left",
+          "wing-right"
+        ],
+        "note": "The wings are two flat lavender triangles, where the original's fade to peach towards the centre."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "petal-left",
+          "petal-right",
+          "wing-left",
+          "wing-right",
+          "keel"
+        ],
+        "note": "Every fade has turned into bands with hard steps: each upright petal is lavender above and violet below, each wing has a lavender outer band and a mauve inner band, and the keel is flat mauve."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "flame"
+        ],
+        "note": "The flame is flat violet, with no pink glow and no highlight at its tip."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "points": [
+          [
+            512,
+            460
+          ],
+          [
+            467,
+            660
+          ],
+          [
+            557,
+            660
+          ]
+        ],
+        "note": "A dark crescent across the flame's upper part and dark wedges on both sides of the keel show as hard-edged blotches on white, where the original fades."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "tracing",
+        "warnings": [],
+        "shapes": [
+          "petal-left",
+          "petal-right",
+          "wing-left",
+          "wing-right",
+          "keel",
+          "flame"
+        ],
+        "note": "The same bands and the same missing glow."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [
+          "contrast"
+        ],
+        "points": [
+          [
+            512,
+            460
+          ],
+          [
+            467,
+            660
+          ],
+          [
+            557,
+            660
+          ]
+        ],
+        "note": "The dark fills merge with the background, so the flame's top reads as a dark hole between the petals and the keel's sides look cut away, not shaded. Mostly also in the original; harder-edged in the trace."
+      },
+      {
+        "sizes": [
+          32
+        ],
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "origin": "design",
+        "warnings": [],
+        "points": [
+          [
+            474,
+            270
+          ],
+          [
+            552,
+            270
+          ]
+        ],
+        "note": "The upright petals' straight inner edges fall between pixel columns, so each is a column of half-tone lavender, not a crisp edge."
+      }
+    ]
   }
 }

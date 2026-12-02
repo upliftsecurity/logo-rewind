@@ -18,7 +18,8 @@
     "all": "npm run crop && npm run quantize && npm run separate && npm run trace && npm run measure && npm run defects && npm run summary && npm run page",
     "test": "node --test 'test/*.test.mjs'",
     "check-fixtures": "node scripts/check-fixtures.mjs",
-    "summary": "node scripts/summary.mjs"
+    "summary": "node scripts/summary.mjs",
+    "small-size": "node scripts/small-size-traces.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",

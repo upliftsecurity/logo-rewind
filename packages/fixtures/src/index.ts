@@ -2,6 +2,10 @@
 // fixtures/logos. Node code reads them with @logo-rewind/fixtures/node.
 export {
   PAINT_KINDS,
+  SMALL_SIZE_NOTE_BACKGROUNDS,
+  SMALL_SIZE_NOTE_SIZES,
+  SMALL_SIZE_ORIGINS,
+  SMALL_SIZE_WARNINGS,
   TRAITS,
   InvalidManifestError,
   colorJudgedShapes,
@@ -14,6 +18,12 @@ export {
   type Lettering,
   type PaintKind,
   type Point,
+  type SmallSizeNoteBackground,
+  type SmallSizeNoteSize,
   type SmallSizeNotes,
+  type SmallSizeOrigin,
+  type SmallSizeProblem,
+  type SmallSizeSameAs,
+  type SmallSizeWarning,
   type Trait,
 } from './manifest.ts';
