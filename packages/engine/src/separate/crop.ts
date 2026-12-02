@@ -1,7 +1,10 @@
 // Cropping an opened image to its logo, at the measuring scale: the logo's
 // longer side becomes SEPARATE_FRAME.LOGO_SIZE px, with SEPARATE_FRAME.MARGIN
 // px of background around it, so separation's pixel settings mean the same on
-// every image. Phase 0's crop (experiments/phase-0/scripts/prepare.mjs).
+// every image. Hard edges are the exception: a step is about one opened-image
+// px wide however large the logo is, so on a much enlarged image separation
+// looks for them at a coarser scale (splitShapes). Phase 0's crop
+// (experiments/phase-0/scripts/prepare.mjs).
 import type { Color, RgbaImage } from '../model/types.ts';
 import { createImage } from '../image/image.ts';
 import { deltaE76, rgbToLab } from '../measure/color-math.ts';

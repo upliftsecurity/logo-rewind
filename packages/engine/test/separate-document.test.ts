@@ -25,7 +25,7 @@ import {
   type LogoDocument,
   type RgbaImage,
 } from '../src/index.ts';
-import { CROSS_BG, crossingImages } from './separate-helpers.ts';
+import { CROSS_BG, SQUARES, crossingImages, touchingSquares } from './separate-helpers.ts';
 
 /** The band-cuts-bar synthetic in the middle of a wide empty border. */
 function bordered(): RgbaImage {
@@ -104,6 +104,40 @@ describe('the separate step', { timeout: 300_000 }, () => {
     const { document, warnings } = svgToDocument(svg);
     expect(warnings).toEqual([]);
     expect(document).toStrictEqual(doc);
+  });
+});
+
+describe('a small logo, enlarged onto the frame', { timeout: 300_000 }, () => {
+  // Enlarged more than SEGMENT.EDGE_ENLARGEMENT times, a step in the opened
+  // image spreads over more frame pixels than a hard edge's few; the blend
+  // along an edge then came out as a shape of its own, or the edge between
+  // the squares was missed and they came out as one shape.
+  test.each([
+    ['300 × 200, enlarged about 5.7 times', 300, 0],
+    ['300 × 200 with anti-aliased edges', 300, 0.5],
+    ['180 × 120, enlarged about 9.5 times', 180, 0],
+  ])('%s: the two squares, and nothing else', (_name, width, shift) => {
+    const { image, red, blue } = touchingSquares(width, shift);
+    const doc = separateStep.run(createDocument(image, 'v'), {});
+    const source = doc.layers.find((l) => l.id === SOURCE_LAYER_ID) as ImageLayer;
+    const labels = doc.layers.find((l) => l.id === SEPARATION_LAYERS.labels) as LabelLayer;
+    const scale = source.bounds.width / image.width;
+    expect(scale).toBeGreaterThanOrEqual(5);
+    expect(labels.paints!.map((p) => p.kind)).toEqual(['solid', 'solid']);
+    const area = new Map<number, number>();
+    for (const l of labels.data) if (l) area.set(l, (area.get(l) ?? 0) + 1);
+    for (const [box, colour] of [
+      [red, SQUARES.red],
+      [blue, SQUARES.blue],
+    ] as const) {
+      // The shape at the square's middle has the square's colour and, within 2%, its area.
+      const x = Math.floor(source.bounds.x + (box.x + box.width / 2) * scale);
+      const y = Math.floor(source.bounds.y + (box.y + box.height / 2) * scale);
+      const l = labels.data[y * labels.width + x]!;
+      const { r, g, b } = labels.paints![l - 1]!.flat.color;
+      [r, g, b].forEach((v, c) => expect(Math.abs(v - colour[c]!)).toBeLessThanOrEqual(4));
+      expect(Math.abs(area.get(l)! / (box.width * box.height * scale ** 2) - 1)).toBeLessThan(0.02);
+    }
   });
 });
 

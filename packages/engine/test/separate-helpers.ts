@@ -112,6 +112,41 @@ export function transparentCrossing(): RgbaImage {
 }
 
 // ---------------------------------------------------------------------------
+// Two touching squares, red and blue, on white, as a canvas draws them: at
+// 300 × 200 each is 90 × 100 px and they meet at x = 150. `width` scales the
+// whole picture (3:2), and `shift` moves both squares right and down by a
+// fraction of a pixel, which anti-aliases every edge.
+
+export const SQUARES = { red: [224, 48, 48] as RGB, blue: [48, 80, 224] as RGB };
+
+export interface InputBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function touchingSquares(width: number, shift = 0): { image: RgbaImage; red: InputBox; blue: InputBox } {
+  const height = Math.round((width * 2) / 3);
+  const k = width / 300;
+  const red = { x: 60 * k + shift, y: 50 * k + shift, width: 90 * k, height: 100 * k };
+  const blue = { ...red, x: 150 * k + shift };
+  const c = createCanvas(width, height);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  for (const [box, colour] of [
+    [red, SQUARES.red],
+    [blue, SQUARES.blue],
+  ] as const) {
+    ctx.fillStyle = `rgb(${colour.join(',')})`;
+    ctx.fillRect(box.x, box.y, box.width, box.height);
+  }
+  const { data } = ctx.getImageData(0, 0, width, height);
+  return { image: { width, height, data: Uint8ClampedArray.from(data) }, red, blue };
+}
+
+// ---------------------------------------------------------------------------
 // A glow fading into the background (600 × 600, near-black background, noise
 // sigma 1): a disc of radius 60, opaque, whose opacity falls off outside it
 // as a Gaussian of the distance from its edge.

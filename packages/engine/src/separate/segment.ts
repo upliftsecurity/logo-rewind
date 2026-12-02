@@ -41,6 +41,8 @@ export const SEGMENT = {
    * value for splitting shapes; the measuring tools use a stricter one.
    */
   EDGE_SHARPNESS: 1.5,
+  /** Hard edges are looked for at the frame's own scale up to this enlargement, and at a coarser scale above it. */
+  EDGE_ENLARGEMENT: 2,
   /** Leak split: the openings, in px, in order. */
   LEAK_RADII: [1, 2, 3],
   /** Leak split: a colour jump (CIEDE2000) over this splits a seed; the same-colour limit. */
