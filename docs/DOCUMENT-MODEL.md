@@ -143,7 +143,8 @@ pixels across the logo's longer side (the label contract in
 [MEASURING.md](MEASURING.md)). The measuring tools shrink a map with 1024 or
 more and enlarge a smaller one by at most 2.4%.
 
-A separated document holds four layers, all but `source` on the frame:
+A separated document holds four layers, and one more per glow, all but
+`source` on the frame:
 
 - `source`: the opened image, placed by its bounds.
 - `paint-samples` (role `paint`): each shape's own colours with the
@@ -156,6 +157,29 @@ A separated document holds four layers, all but `source` on the frame:
   warnings.
 - `outlines`: an `edges` layer marking each shape's outline pixels hard (within
   2 px of a hard edge) or fade.
+- `glow-1`, `glow-2`, ... (role `glow`): one per glow, paint that runs
+  smoothly across several shapes. Each pixel is the glow's one colour, and
+  its alpha is how strongly the glow lies over the shapes there; pixels off
+  those shapes are transparent. The layer covers the box around them. A
+  `glow` region with the same id names the layer in `layerIds` and the
+  shapes' labels in `labelIds`.
+
+A glow is one colour laid over its shapes at an opacity that varies
+smoothly across them: one field over all of them, so it runs on across their
+shared edges. The field is one or more elliptical Gaussians laid over one
+another. Separation looks for a glow between every two shapes that lie within
+3 px of each other, fitting one Gaussian over both with each shape's own paint
+under it a plane. The two share a glow when that takes out at least a fifth
+of what the planes alone leave, and at least 40% of what a Gaussian over each
+shape apart takes out (two shapes with a highlight each are not one glow);
+when it lies over both shapes; when its colour is far from the background's
+and from the colours either shape shows where the glow is faint, so a
+shape's own fade toward a lighter colour is not taken for one; and when it
+is a bump, at most 95% opaque at its strongest, not a stripe. The pair that
+shares a glow most clearly sets its colour, and the glow spreads to each
+neighbouring shape that shares it with that colour held. Its layer is then
+fitted over all of its shapes, one Gaussian per pair, with every shape's own
+colour under it kept a colour a screen can show.
 
 An image with transparency gives a document with no `background`.
 
@@ -167,10 +191,10 @@ the shape the label marks before the shape has an outline:
 | Field | What |
 |-------|------|
 | `labelId` | The label it describes. |
-| `flat` | The one flat colour used at small sizes: the median colour of the shape's inside where it is at least 90% opaque (all of its inside when no part is). |
+| `flat` | The one flat colour used at small sizes: the median colour of the shape's inside where it is at least 90% opaque (all of its inside when no part is). Under a glow it is the shape's own colour, with the glow taken out, from where the glow is at most 50% opaque. |
 | `kind` | `solid` (one colour), `fade` (a 2- or 3-colour straight, circular or oval gradient matches it) or `complex` (none does). |
 | `fit` | The kept fit, in logo coordinates: the flat colour for a solid shape, otherwise the gradient that matches best. An oval fade is a radial gradient with a `transform`. |
-| `fitMean`, `fitP95` | The CIEDE2000 colour difference between the fit and the original inside the shape, 2 px in from its edge: its mean and 95th percentile. The fit is drawn at the shape's opacity over the background first, so a shape that fades out is judged as it looks. |
+| `fitMean`, `fitP95` | The CIEDE2000 colour difference between the fit and the original inside the shape, 2 px in from its edge: its mean and 95th percentile. The fit is drawn at the shape's opacity over the background first, so a shape that fades out is judged as it looks. Under a glow, the fit is the shape's own paint and is judged with the glow laid back over it. |
 
 ### Separation warnings
 

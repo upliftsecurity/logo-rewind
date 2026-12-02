@@ -8,14 +8,17 @@
 //    the shape on top (join.ts).
 // 5. How see-through each shape is, and each outline marked hard or fade
 //    (matte.ts).
-// 6. Per shape: its flat colour, and its paint fit and kind (paint.ts).
-// 7. Warnings: where shading decides which shape is on top (order.ts), and
+// 6. Glows: paint that runs smoothly across several shapes, kept as a layer
+//    of its own (glow.ts).
+// 7. Per shape: its flat colour, and its paint fit and kind, under any glow
+//    (paint.ts).
+// 8. Warnings: where shading decides which shape is on top (order.ts), and
 //    texture or sparkles (effects.ts).
 //
 // The result is a document cropped to the logo: logo coordinates are the
 // separation frame's pixels. The opened image stays as the source layer,
 // placed where it falls in the frame, which records the crop.
-import type { Color, EdgesLayer, ImageLayer, LabelLayer, LabelPaint, LogoDocument, RgbaImage } from '../model/types.ts';
+import type { Color, EdgesLayer, ImageLayer, LabelLayer, LabelPaint, LogoDocument, Region, RgbaImage } from '../model/types.ts';
 import type { StepKind } from '../model/step.ts';
 import { hasTransparency } from '../image/image.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
@@ -26,10 +29,11 @@ import { cleanUp } from './cleanup.ts';
 import { labToRgb } from './color.ts';
 import { boxesInFrame, cropToLogo, cropTransparent, standInBackground, type Crop } from './crop.ts';
 import { findEffects } from './effects.ts';
+import { findGlows, glowField, glowLayer, type Glow } from './glow.ts';
 import { flatColours, joinPieces } from './join.ts';
 import { matteShapes, nearHardEdges, outlineMarks } from './matte.ts';
 import { shadingOrder } from './order.ts';
-import { fitPaint, type PaintMatte } from './paint.ts';
+import { fitPaint, type PaintGlow, type PaintMatte } from './paint.ts';
 import { SEGMENT, renumberByArea, segmentRegions } from './segment.ts';
 
 /** Layer ids in a separated document. */
@@ -40,10 +44,14 @@ export const SEPARATION_LAYERS = {
   paintSamples: 'paint-samples',
   /** Each shape's outline, marked hard edge or fade. */
   edges: 'outlines',
+  /** Glow k's own layer (role 'glow') and the region grouping the shapes it lies over: glow-1, glow-2, ... */
+  glow: (k: number) => `glow-${k}`,
 };
 
 /** The flat colour comes from a shape's inside at least this opaque, when it has one. */
 export const FLAT_MIN_OPACITY = 0.9;
+/** ... and, under a glow, where the glow is at most this strong, so taking it out at most doubles a pixel's error. */
+export const FLAT_MAX_GLOW = 0.5;
 
 /**
  * Splits an opaque frame (already cropped and scaled) into shapes: labels
@@ -64,20 +72,41 @@ export function splitShapes(frame: RgbaImage, background: Color): { labels: Int3
 /**
  * Each label's flat colour, paint kind and kept fit. With a matte, the flat
  * colour comes from the shape's opaque inside, and fits are judged drawn at
- * the shape's opacity.
+ * the shape's opacity. Under a glow, the flat colour and fit are the shape's
+ * own, with the glow taken out (the flat colour from where the glow is at
+ * most FLAT_MAX_GLOW strong), and the fit is judged with the glow on top.
  */
-export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number, matte?: PaintMatte): LabelPaint[] {
+export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number, matte?: PaintMatte, glows: Glow[] = []): LabelPaint[] {
+  const { width: w, height: h } = frame;
   const ids = Array.from({ length: count }, (_, k) => k + 1);
   let opaque: Uint8Array | undefined;
-  if (matte) {
+  if (matte || glows.length) {
     opaque = new Uint8Array(labels.length);
-    for (let i = 0; i < labels.length; i++) opaque[i] = matte.alpha[i]! >= FLAT_MIN_OPACITY ? 1 : 0;
+    for (let i = 0; i < labels.length; i++) opaque[i] = !matte || matte.alpha[i]! >= FLAT_MIN_OPACITY ? 1 : 0;
   }
-  const flats = flatColours(imageToLab(frame), labels, frame.width, frame.height, ids, opaque);
+  const glowOf = new Map<number, PaintGlow>();
+  let own = frame;
+  if (glows.length) {
+    own = { width: w, height: h, data: new Uint8ClampedArray(frame.data) };
+    for (const g of glows) {
+      const opacity = glowField(g, labels, w, h);
+      for (const l of g.labelIds) glowOf.set(l, { opacity, color: g.color });
+      const G = [g.color.r, g.color.g, g.color.b];
+      for (let i = 0; i < w * h; i++) {
+        const o = opacity[i]!;
+        if (o <= 0) continue;
+        for (let c = 0; c < 3; c++) own.data[i * 4 + c] = (frame.data[i * 4 + c]! - o * G[c]!) / (1 - o);
+        if (o > FLAT_MAX_GLOW) opaque![i] = 0;
+      }
+    }
+  }
+  const flats = flatColours(imageToLab(own), labels, w, h, ids, opaque);
+  const base: PaintMatte = matte ?? { alpha: new Float32Array(w * h).fill(1), background: { r: 0, g: 0, b: 0 } };
   return ids.map((l) => {
     const c = flats.get(l)!;
     const flat = labToRgb(c[0], c[1], c[2]);
-    const f = fitPaint(frame, labels, l, flat, matte);
+    const glow = glowOf.get(l);
+    const f = fitPaint(frame, labels, l, flat, glow ? { ...base, glow } : matte);
     return {
       labelId: l,
       flat: { kind: 'solid', color: flat, opacity: 1 },
@@ -100,10 +129,11 @@ export class SeparateError extends Error {
  * Separates a document's source image into shapes and their paint. Returns a
  * new document (same version id: a step gives it its own) cropped to the
  * logo, holding the source image, the paint samples, the shape-label map
- * with each label's paint and separation's warnings, and the outlines marked
- * hard or fade; it has no
- * shapes yet (tracing makes them). An image with transparency keeps it: the
- * document has no background colour, and the paint samples keep its alpha.
+ * with each label's paint and separation's warnings, the outlines marked
+ * hard or fade, and each glow's own layer with a region naming the shapes it
+ * lies over; it has no shapes yet (tracing makes them). An image with
+ * transparency keeps it: the document has no background colour, and the
+ * paint samples keep its alpha.
  */
 export function separate(doc: LogoDocument): LogoDocument {
   const source = doc.layers.find((l): l is ImageLayer => l.id === SOURCE_LAYER_ID && l.kind === 'image');
@@ -133,7 +163,8 @@ export function separate(doc: LogoDocument): LogoDocument {
   if (count > 65535) throw new SeparateError(`The image split into ${count} shapes, more than a label map holds`);
   const nearHard = nearHardEdges(band, w, h);
   const alpha = matteShapes(frame, background, labels, count, nearHard, given);
-  const paints = labelPaints(frame, labels, count, { alpha, background });
+  const glows = findGlows(frame, labels, alpha, background);
+  const paints = labelPaints(frame, labels, count, { alpha, background }, glows);
   const samples = paintSamples(colours, background, labels, alpha, transparent);
   const edges = outlineMarks(labels, w, h, nearHard);
   const edgesLayer: EdgesLayer = { kind: 'edges', id: SEPARATION_LAYERS.edges, bounds: { x: 0, y: 0, width: w, height: h }, width: w, height: h, data: edges };
@@ -158,10 +189,14 @@ export function separate(doc: LogoDocument): LogoDocument {
       { kind: 'image', id: SEPARATION_LAYERS.paintSamples, role: 'paint', bounds: { x: 0, y: 0, width: w, height: h }, image: samples },
       labelLayer,
       edgesLayer,
+      ...glows.map((g, k) => glowLayer(g, labels, w, h, SEPARATION_LAYERS.glow(k + 1))),
     ],
     gradients: [],
     shapes: [],
-    regions: [],
+    regions: glows.map((g, k): Region => {
+      const id = SEPARATION_LAYERS.glow(k + 1);
+      return { id, flags: ['glow'], shapeIds: [], labelIds: g.labelIds, layerIds: [id] };
+    }),
   };
 }
 

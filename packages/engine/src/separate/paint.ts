@@ -41,6 +41,17 @@ export const PAINT = {
 export interface PaintMatte {
   alpha: Float32Array;
   background: Color;
+  /**
+   * A glow over the shape: its opacity at each pixel and its colour. A fit is
+   * made to the colour under the glow, and judged with the glow laid back on
+   * top.
+   */
+  glow?: PaintGlow;
+}
+
+export interface PaintGlow {
+  opacity: Float32Array;
+  color: Color;
 }
 
 /** The paint kept for a shape: its flat colour when it is solid, otherwise the best gradient, in logo coordinates. */
@@ -66,13 +77,22 @@ interface Samples {
   /** Opacity per pixel and the background it is drawn over, when the shape has a matte. */
   alpha: Float64Array | null;
   background: [number, number, number];
+  /** The glow's opacity per pixel and its colour, when a glow lies over the shape. */
+  glow: Float64Array | null;
+  glowColor: [number, number, number];
+  /**
+   * Least-squares weight per pixel, when a glow lies over the shape: (1 − its
+   * opacity)², as taking a glow out multiplies a pixel's error by 1 / (1 − opacity).
+   */
+  w: Float64Array | null;
   n: number;
 }
 
 /**
  * Every `stride`th pixel of `inner` at least `minAlpha` opaque. `cs` holds
  * each one's colour with the background taken out (the original colour where
- * the pixel is opaque); `labs` the original's colour.
+ * the pixel is opaque), then any glow (not clamped, and weighted by how much
+ * of the shape shows through it); `labs` the original's colour.
  */
 function samples(
   img: { width: number; data: Uint8ClampedArray },
@@ -87,7 +107,9 @@ function samples(
   const cs: number[] = [];
   const labs: number[] = [];
   const alpha: number[] = [];
+  const glow: number[] = [];
   const bg: [number, number, number] = matte ? [matte.background.r, matte.background.g, matte.background.b] : [0, 0, 0];
+  const G: [number, number, number] = matte?.glow ? [matte.glow.color.r, matte.glow.color.g, matte.glow.color.b] : [0, 0, 0];
   for (let y = 0; y < h; y += stride) {
     for (let x = 0; x < w; x += stride) {
       const i = y * w + x;
@@ -98,10 +120,13 @@ function samples(
       const g = img.data[i * 4 + 1]!;
       const b = img.data[i * 4 + 2]!;
       px.push(x, y);
-      if (a < 1 && a > 0) cs.push(...[r, g, b].map((v, k) => Math.max(0, Math.min(255, bg[k]! + (v - bg[k]!) / a))));
-      else cs.push(r, g, b);
+      let c = a < 1 && a > 0 ? [r, g, b].map((v, k) => Math.max(0, Math.min(255, bg[k]! + (v - bg[k]!) / a))) : [r, g, b];
+      const o = matte?.glow ? matte.glow.opacity[i]! : 0;
+      if (o > 0) c = c.map((v, k) => (v - o * G[k]!) / (1 - o));
+      cs.push(...c);
       labs.push(...rgbToLab(r, g, b));
       alpha.push(a);
+      glow.push(o);
     }
   }
   return {
@@ -110,6 +135,9 @@ function samples(
     labs: Float64Array.from(labs),
     alpha: matte ? Float64Array.from(alpha) : null,
     background: bg,
+    glow: matte?.glow ? Float64Array.from(glow) : null,
+    glowColor: G,
+    w: matte?.glow ? Float64Array.from(glow, (o) => (1 - o) ** 2) : null,
     n: px.length / 2,
   };
 }
@@ -141,11 +169,15 @@ function solve(Ain: ArrayLike<number>, bin: ArrayLike<number>, k: number): numbe
   return x;
 }
 
+/** Colours to fit (r, g, b per pixel), each with a weight when they have one. */
+type Targets = { cs: Float64Array; w: Float64Array | null };
+
 /**
  * Least squares of each colour channel against [1, t] (no `tm`) or the hinge
  * [1, t, max(0, t − tm)]: the coefficients per channel and the summed squared error.
  */
-function fitLine(ts: Float64Array, cs: Float64Array, tm?: number): { coef: number[][]; sse: number } {
+function fitLine(ts: Float64Array, X: Targets, tm?: number): { coef: number[][]; sse: number } {
+  const { cs, w } = X;
   const k = tm === undefined ? 2 : 3;
   const A = new Float64Array(9);
   const B = new Float64Array(9);
@@ -154,18 +186,19 @@ function fitLine(ts: Float64Array, cs: Float64Array, tm?: number): { coef: numbe
   for (let i = 0; i < n; i++) {
     const t = ts[i]!;
     const f2 = k === 3 ? Math.max(0, t - tm!) : 0;
-    A[0]! += 1;
-    A[1]! += t;
-    A[2]! += f2;
-    A[4]! += t * t;
-    A[5]! += t * f2;
-    A[8]! += f2 * f2;
+    const wi = w ? w[i]! : 1;
+    A[0]! += wi;
+    A[1]! += wi * t;
+    A[2]! += wi * f2;
+    A[4]! += wi * t * t;
+    A[5]! += wi * t * f2;
+    A[8]! += wi * f2 * f2;
     for (let c = 0; c < 3; c++) {
       const v = cs[i * 3 + c]!;
-      B[c]! += v;
-      B[3 + c]! += t * v;
-      B[6 + c]! += f2 * v;
-      cc += v * v;
+      B[c]! += wi * v;
+      B[3 + c]! += wi * t * v;
+      B[6 + c]! += wi * f2 * v;
+      cc += wi * v * v;
     }
   }
   A[3] = A[1]!;
@@ -191,22 +224,22 @@ function quantileOf(sorted: Float64Array, q: number): number {
 }
 
 /** The best 3-colour fit along `ts`: its hinge and error. */
-function bestHinge(ts: Float64Array, cs: Float64Array): { tm: number; sse: number; coef: number[][] } {
+function bestHinge(ts: Float64Array, X: Targets): { tm: number; sse: number; coef: number[][] } {
   const sorted = Float64Array.from(ts).sort();
   let best: { tm: number; sse: number; coef: number[][] } | null = null;
   for (const q of HINGES) {
     const tm = quantileOf(sorted, q);
-    const r = fitLine(ts, cs, tm);
+    const r = fitLine(ts, X, tm);
     if (!best || r.sse < best.sse) best = { tm, ...r };
   }
   return best!;
 }
 
-const sse2 = (ts: Float64Array, cs: Float64Array) => fitLine(ts, cs).sse;
-const sse3 = (ts: Float64Array, cs: Float64Array) => bestHinge(ts, cs).sse;
+const sse2 = (ts: Float64Array, X: Targets) => fitLine(ts, X).sse;
+const sse3 = (ts: Float64Array, X: Targets) => bestHinge(ts, X).sse;
 
 /** A small Nelder–Mead minimiser. */
-function nelderMead(f: (x: number[]) => number, x0: number[], steps: number[], iterations = 160): number[] {
+export function nelderMead(f: (x: number[]) => number, x0: number[], steps: number[], iterations = 160): number[] {
   const n = x0.length;
   let pts = [x0.slice()];
   for (let i = 0; i < n; i++) {
@@ -292,7 +325,10 @@ export function gradientAt(g: Gradient, x: number, y: number, inverse?: Matrix):
   return rgb(s[s.length - 1]!.color);
 }
 
-/** Mean and 95th percentile of CIEDE2000 between a paint, drawn at the samples' opacity, and the samples. */
+/**
+ * Mean and 95th percentile of CIEDE2000 between a paint, with any glow laid
+ * over it and drawn at the samples' opacity, and the samples.
+ */
 function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
   const d = new Float64Array(S.n);
   const inverse = fit.kind !== 'solid' && fit.transform ? invert(fit.transform) : undefined;
@@ -300,6 +336,8 @@ function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
   let sum = 0;
   for (let i = 0; i < S.n; i++) {
     let c = fit.kind === 'solid' ? [fit.color.r, fit.color.g, fit.color.b] : gradientAt(fit, S.px[i * 2]!, S.px[i * 2 + 1]!, inverse);
+    const o = S.glow ? S.glow[i]! : 0;
+    if (o > 0) c = c.map((v, k) => v + o * (S.glowColor[k]! - v));
     const a = S.alpha ? S.alpha[i]! : 1;
     if (a < 1) c = c.map((v, k) => bg[k]! + a * (v - bg[k]!));
     c = c.map(Math.round);
@@ -328,7 +366,8 @@ const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, ov
  * otherwise solid when no gradient lowers the mean from the flat colour's by
  * FADE_MEAN_GAIN or more, else a fade. A solid shape keeps its flat colour.
  * With a matte, each fit is drawn at the shape's opacity over the background
- * before it is judged.
+ * before it is judged, under any glow the matte gives: then `flat` is the
+ * shape's own colour, with the glow taken out.
  */
 export function fitPaint(
   img: { width: number; height: number; data: Uint8ClampedArray },
@@ -384,17 +423,17 @@ export function fitPaint(
     const st = Math.sin(th);
     for (let i = 0; i < X.n; i++) ts[i] = X.px[i * 2]! * ct + X.px[i * 2 + 1]! * st;
   };
-  const searchAngle = (sse: (ts: Float64Array, cs: Float64Array) => number) => {
+  const searchAngle = (sse: (ts: Float64Array, X: Targets) => number) => {
     let best = { deg: 0, v: Infinity };
     for (let deg = 0; deg < 180; deg += PAINT.ANGLE_STEP) {
       setLinear(T, S, deg);
-      const v = sse(T, S.cs);
+      const v = sse(T, S);
       if (v < best.v) best = { deg, v };
     }
     const c = best.deg;
     for (let deg = c - PAINT.ANGLE_STEP; deg <= c + PAINT.ANGLE_STEP; deg += 0.5) {
       setLinear(T, S, deg);
-      const v = sse(T, S.cs);
+      const v = sse(T, S);
       if (v < best.v) best = { deg, v };
     }
     return best.deg;
@@ -414,7 +453,7 @@ export function fitPaint(
     const st = Math.sin(th);
     const proj = cx * ct + cy * st;
     setLinear(TF, fitSet, deg);
-    const fit = three ? bestHinge(TF, fitSet.cs) : { ...fitLine(TF, fitSet.cs), tm: undefined };
+    const fit = three ? bestHinge(TF, fitSet) : { ...fitLine(TF, fitSet), tm: undefined };
     const span = t1 - t0 || 1;
     add(name, {
       kind: 'linear',
@@ -445,7 +484,7 @@ export function fitPaint(
   let centre = { x: cx, y: cy, v: Infinity };
   const tryCentre = (x: number, y: number) => {
     setRadial(T, S, x, y);
-    const v = sse2(T, S.cs);
+    const v = sse2(T, S);
     if (v < centre.v) centre = { x, y, v };
   };
   for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(x0 - bw / 2 + (2 * bw * a) / (G - 1), y0 - bh / 2 + (2 * bh * b) / (G - 1));
@@ -456,7 +495,7 @@ export function fitPaint(
   const centre3 = nelderMead(
     ([x, y]) => {
       setRadial(T, S, x!, y!);
-      return sse3(T, S.cs);
+      return sse3(T, S);
     },
     [centre.x, centre.y],
     [bw / 8 + 1, bh / 8 + 1],
@@ -471,7 +510,7 @@ export function fitPaint(
     }
     if (!(d1 > 0)) return;
     setTs(TF, fitSet);
-    const fit = three ? bestHinge(TF, fitSet.cs) : { ...fitLine(TF, fitSet.cs), tm: undefined };
+    const fit = three ? bestHinge(TF, fitSet) : { ...fitLine(TF, fitSet), tm: undefined };
     const g: Gradient = { kind: 'radial', cx: ccx, cy: ccy, r: d1, stops: stopsFrom(fit.coef, d0, d1, fit.tm, (t) => t / d1) };
     if (transform) g.transform = transform;
     add(name, g);
@@ -492,7 +531,7 @@ export function fitPaint(
   const steps = [bw / 8 + 1, bh / 8 + 1, 0.4, 0.4];
   const f2 = (g: number[]) => {
     setOval(T, S, g);
-    return sse2(T, S.cs);
+    return sse2(T, S);
   };
   let g2: number[] | null = null;
   let g2v = Infinity;
@@ -507,7 +546,7 @@ export function fitPaint(
   const g3 = nelderMead(
     (g) => {
       setOval(T, S, g);
-      return sse3(T, S.cs);
+      return sse3(T, S);
     },
     g2!.slice(),
     steps.map((s) => s / 2),
