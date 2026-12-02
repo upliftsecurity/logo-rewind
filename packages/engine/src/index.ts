@@ -103,6 +103,7 @@ export {
   type Tracer,
 } from './trace/trace.ts';
 export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
+export { FIT, FitError, fitShapes, fitStep } from './fit/fit.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
 export { ExportError, SVG_EXPORT, exportSvg, type SvgExportOptions, type SvgVersion } from './export/svg.ts';

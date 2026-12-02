@@ -273,6 +273,53 @@ Shapes that share a boundary show a hairline seam where they meet when
 drawn, as each edge is anti-aliased on its own. Phase 4 removes the seams
 by stacking.
 
+### Fitting
+
+The `fit` step, with params `{}`, puts exact geometry in place of a traced
+version's outlines (phase 4). It fits the label map tracing traced
+(separation's, or else the first), not the traced outlines: in the map, a
+boundary two shapes share is one line of pixel edges, where tracing smooths
+each side of it apart. Sizes here are in the map's pixels.
+
+- **Boundaries.** The map's outlines are split into boundaries, each between
+  two regions (two shapes, or a shape and the background), ending where
+  three or more regions meet. Each boundary is fitted once, so two shapes
+  that touch draw the same curve, and boundaries that meet at a point end
+  exactly there. Pieces of a shape, and holes in one, of 16 px or less are
+  left out, as tracing leaves them out; a shape's largest piece always stays.
+- **Lines and circles.** Every straight run and every whole circle the
+  real-geometry check finds ([MEASURING.md](MEASURING.md), "Real geometry")
+  is drawn as one line, or as arcs of one circle. A straight run that passes
+  where another shape's corner meets it stays one line in its own shape's
+  outline. A stretch between two corners that a line fits, or a circle fits
+  as closely as the check's circles must, is one line or one arc, and a
+  shape's arcs round one of its whole circles share that circle's centre (a
+  ring's outer edge round its hole).
+- **Curves.** The rest is drawn with the fewest cubic Béziers that stay
+  within 1 px of the midpoints of the pixel edges, each leaving where the
+  last arrived and in its direction, so they join smoothly. Corners are
+  sharp only where the outline turns one. A boundary with no corners that an
+  ellipse fits is two elliptical arcs.
+- **Fades.** Where the `outlines` layer marks a fade, the outline may lie
+  2 px off, and turns no sharp corner, except where two straight runs meet:
+  a curve between them would lie along each for over half its length, which
+  the check counts as a curve drawing the run.
+- **Whole shapes.** A shape whose one outline is arcs of one circle or one
+  ellipse all the way round becomes a `circle` or an `ellipse`. One that
+  touches no other shape, and whose outline lies within a straight run's
+  2 px of a rectangle or a rounded rectangle, with its sides drawn as four
+  lines at right angles, becomes a `rect` or `roundedRect`.
+
+Every shape keeps its `id`, `order`, `labelId`, `flat` colour and `paint`;
+an own gradient is re-expressed in the new outline's box
+(`ownGradientFromLogoSpace` of where it drew), so it draws where it drew. A
+shape with no label, or whose label the map has lost, keeps its geometry.
+Layers, shared gradients and regions stay as they are. The step stops,
+saying why, when there is no label map or no traced shape. Its tolerances
+are `FIT` in `packages/engine/src/fit/params.ts`.
+
+Fitted shapes still meet edge to edge, with the same seams as traced ones.
+
 ## Steps and versions
 
 Every document is one **version**, named by its `version` id. A **step**

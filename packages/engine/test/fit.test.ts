@@ -1,0 +1,332 @@
+// Fitting (#6) on hand-made label maps: typed shapes, boundaries shared
+// exactly, straight edges past junctions, holes, specks, fades, and the step.
+import { describe, expect, it } from 'vitest';
+import {
+  FitError,
+  StepRegistry,
+  arcToCenter,
+  checkRealGeometry,
+  countPoints,
+  documentToSvg,
+  fitShapes,
+  fitStep,
+  ownGradientFromLogoSpace,
+  ownGradientToLogoSpace,
+  svgToDocument,
+  validateDocument,
+  type Contour,
+  type EdgesLayer,
+  type Geometry,
+  type Gradient,
+  type LabelLayer,
+  type LogoDocument,
+  type Point,
+  type Segment,
+  type Shape,
+} from '../src/index.ts';
+import { rasterizer } from './measure-helpers.ts';
+
+/** Label maps 1100 px square: the label contract wants at least 1000 px across the logo. */
+const SIZE = 1100;
+
+/** A label map from a function of each pixel's centre. */
+function labelMap(at: (x: number, y: number) => number, size = SIZE): LabelLayer {
+  const data = new Uint16Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) data[y * size + x] = at(x + 0.5, y + 0.5);
+  return { kind: 'labels', id: 'shapes', bounds: { x: 0, y: 0, width: size, height: size }, width: size, height: size, data };
+}
+
+const black = { kind: 'solid' as const, color: { r: 0, g: 0, b: 0 }, opacity: 1 };
+
+/** A traced document over the map: one shape per label, each a placeholder square the fit replaces. */
+function traced(layer: LabelLayer, extra: Partial<LogoDocument> = {}): LogoDocument {
+  const labels = [...new Set(layer.data)].filter((l) => l !== 0).sort((a, b) => a - b);
+  const shapes: Shape[] = labels.map((l) => ({
+    id: `shape-${l}`,
+    order: l,
+    geometry: { kind: 'rect', x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    paint: black,
+    flat: black,
+    labelId: l,
+  }));
+  return { version: 'traced', width: layer.width, height: layer.height, background: { r: 255, g: 255, b: 255 }, layers: [layer], gradients: [], shapes, regions: [], ...extra };
+}
+
+const shapeOf = (doc: LogoDocument, label: number) => doc.shapes.find((s) => s.labelId === label)!;
+
+/** Every anchor point of a geometry's contours. */
+function anchors(g: Geometry): Point[] {
+  if (g.kind !== 'path') return [];
+  return g.contours.flatMap((c) => [c.start, ...c.segments.map((s) => s.to)]);
+}
+
+/** The direction a segment leaves its start and arrives at its end. */
+function ends(from: Point, s: Segment): { out: Point; into: Point } {
+  const unit = (v: Point) => {
+    const l = Math.hypot(v.x, v.y);
+    return { x: v.x / l, y: v.y / l };
+  };
+  if (s.kind === 'line') {
+    const d = unit({ x: s.to.x - from.x, y: s.to.y - from.y });
+    return { out: d, into: d };
+  }
+  if (s.kind === 'cubic') {
+    const a = Math.hypot(s.c1.x - from.x, s.c1.y - from.y) > 1e-9 ? s.c1 : s.c2;
+    const b = Math.hypot(s.to.x - s.c2.x, s.to.y - s.c2.y) > 1e-9 ? s.c2 : s.c1;
+    return { out: unit({ x: a.x - from.x, y: a.y - from.y }), into: unit({ x: s.to.x - b.x, y: s.to.y - b.y }) };
+  }
+  const c = arcToCenter(from, s)!;
+  const tangent = (angle: number) => {
+    const sign = Math.sign(c.sweepAngle);
+    return { x: -Math.sin(angle) * sign, y: Math.cos(angle) * sign };
+  };
+  return { out: tangent(c.startAngle), into: tangent(c.startAngle + c.sweepAngle) };
+}
+
+/** The largest turn (degrees) at any anchor of a closed contour. */
+function sharpestTurn(c: Contour): number {
+  let at = c.start;
+  const dirs = c.segments.map((s) => {
+    const e = ends(at, s);
+    at = s.to;
+    return e;
+  });
+  let worst = 0;
+  dirs.forEach((d, i) => {
+    const next = dirs[(i + 1) % dirs.length]!;
+    worst = Math.max(worst, (Math.acos(Math.max(-1, Math.min(1, d.into.x * next.out.x + d.into.y * next.out.y))) * 180) / Math.PI);
+  });
+  return worst;
+}
+
+/** The share of a shape's label pixels it covers, and of its drawing its label covers (IoU), drawn at the map's size. */
+async function iou(doc: LogoDocument, label: number): Promise<number> {
+  const layer = doc.layers[0] as LabelLayer;
+  const one: LogoDocument = { ...doc, layers: [], regions: [], shapes: [{ ...shapeOf(doc, label), paint: black }] };
+  const img = await rasterizer.rasterize(documentToSvg(one), layer.width, layer.height);
+  let both = 0;
+  let either = 0;
+  for (let i = 0; i < layer.data.length; i++) {
+    const a = img.data[i * 4 + 3]! >= 128;
+    const b = layer.data[i] === label;
+    if (a && b) both++;
+    if (a || b) either++;
+  }
+  return both / either;
+}
+
+describe('fitting whole shapes', { timeout: 60_000 }, () => {
+  it('fits a disc as a circle', () => {
+    const doc = fitShapes(traced(labelMap((x, y) => (Math.hypot(x - 550, y - 550) <= 500 ? 1 : 0))));
+    const g = shapeOf(doc, 1).geometry;
+    expect(g.kind).toBe('circle');
+    if (g.kind !== 'circle') return;
+    expect(Math.hypot(g.cx - 550, g.cy - 550)).toBeLessThan(0.5);
+    expect(Math.abs(g.r - 500)).toBeLessThan(0.5);
+  });
+
+  it('fits a turned ellipse as an ellipse', () => {
+    const t = (30 * Math.PI) / 180;
+    const inside = (x: number, y: number) => {
+      const u = (x - 550) * Math.cos(t) + (y - 550) * Math.sin(t);
+      const v = -(x - 550) * Math.sin(t) + (y - 550) * Math.cos(t);
+      return (u / 520) ** 2 + (v / 260) ** 2 <= 1;
+    };
+    const doc = fitShapes(traced(labelMap((x, y) => (inside(x, y) ? 1 : 0))));
+    const g = shapeOf(doc, 1).geometry;
+    expect(g.kind).toBe('ellipse');
+    if (g.kind !== 'ellipse') return;
+    expect(Math.hypot(g.cx - 550, g.cy - 550)).toBeLessThan(0.5);
+    expect(Math.abs(g.rx - 520)).toBeLessThan(0.5);
+    expect(Math.abs(g.ry - 260)).toBeLessThan(0.5);
+    expect(Math.abs(g.rotation - 30)).toBeLessThan(0.2);
+  });
+
+  it('fits a rectangle, square or turned, as a rectangle', () => {
+    const square = fitShapes(traced(labelMap((x, y) => (x >= 40 && x <= 1060 && y >= 250 && y <= 850 ? 1 : 0))));
+    expect(shapeOf(square, 1).geometry).toEqual({ kind: 'rect', x: expect.closeTo(40, 0), y: expect.closeTo(250, 0), width: expect.closeTo(1020, 0), height: expect.closeTo(600, 0), rotation: 0 });
+    const t = (15 * Math.PI) / 180;
+    const turned = fitShapes(
+      traced(
+        labelMap((x, y) => {
+          const u = (x - 550) * Math.cos(t) + (y - 550) * Math.sin(t);
+          const v = -(x - 550) * Math.sin(t) + (y - 550) * Math.cos(t);
+          return Math.abs(u) <= 480 && Math.abs(v) <= 250 ? 1 : 0;
+        }),
+      ),
+    );
+    const g = shapeOf(turned, 1).geometry;
+    expect(g.kind).toBe('rect');
+    if (g.kind !== 'rect') return;
+    expect(Math.abs(g.rotation - 15)).toBeLessThan(0.1);
+    expect(Math.abs(g.width - 960)).toBeLessThan(1);
+    expect(Math.abs(g.height - 500)).toBeLessThan(1);
+    expect(Math.hypot(g.x + g.width / 2 - 550, g.y + g.height / 2 - 550)).toBeLessThan(0.5);
+  });
+
+  it('fits a rounded rectangle as one', () => {
+    const r = 90;
+    const doc = fitShapes(
+      traced(
+        labelMap((x, y) => {
+          const qx = Math.abs(x - 550) - (510 - r);
+          const qy = Math.abs(y - 550) - (300 - r);
+          return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) <= r ? 1 : 0;
+        }),
+      ),
+    );
+    const g = shapeOf(doc, 1).geometry;
+    expect(g.kind).toBe('roundedRect');
+    if (g.kind !== 'roundedRect') return;
+    expect(Math.abs(g.width - 1020)).toBeLessThan(1);
+    expect(Math.abs(g.height - 600)).toBeLessThan(1);
+    expect(Math.abs(g.rx - r)).toBeLessThan(2);
+    expect(g.rx).toBe(g.ry);
+  });
+
+  it('fits a polygon with one point per corner, each side one line', () => {
+    // A triangle, base 1000 px.
+    const inside = (x: number, y: number) => y <= 1000 && y >= 1000 - (1000 - Math.abs(x - 550) * 2) * 0.8;
+    const doc = fitShapes(traced(labelMap((x, y) => (inside(x, y) ? 1 : 0))));
+    const g = shapeOf(doc, 1).geometry;
+    expect(g.kind).toBe('path');
+    if (g.kind !== 'path') return;
+    expect(g.contours).toHaveLength(1);
+    expect(g.contours[0]!.segments.every((s) => s.kind === 'line')).toBe(true);
+    expect(countPoints(doc).total).toBe(3);
+  });
+});
+
+describe('fitting boundaries', { timeout: 60_000 }, () => {
+  it('gives two shapes that touch one boundary, drawn the same in both', () => {
+    // A wavy boundary between two shapes.
+    const wave = (y: number) => 550 + 60 * Math.sin(y / 90);
+    const doc = fitShapes(traced(labelMap((x, y) => (y < 50 || y > 1050 || x < 50 || x > 1050 ? 0 : x < wave(y) ? 1 : 2))));
+    const near = (p: Point) => p.y > 60 && p.y < 1040 && Math.abs(p.x - wave(p.y)) < 3;
+    const key = (p: Point) => `${p.x},${p.y}`;
+    const a = anchors(shapeOf(doc, 1).geometry).filter(near).map(key).sort();
+    const b = anchors(shapeOf(doc, 2).geometry).filter(near).map(key).sort();
+    expect(a.length).toBeGreaterThan(0);
+    expect(a).toEqual(b);
+  });
+
+  it("draws a straight edge as one line past where another shape's corner meets it", () => {
+    // A wide bar with a block standing on its top edge.
+    const layer = labelMap((x, y) => (x >= 50 && x <= 1050 && y >= 400 && y <= 800 ? 1 : x >= 400 && x <= 650 && y >= 200 && y < 400 ? 2 : 0));
+    const doc = fitShapes(traced(layer));
+    const bar = shapeOf(doc, 1).geometry;
+    expect(bar.kind).toBe('path');
+    // The bar's top edge has no anchor where the block stands on it.
+    const onTop = anchors(bar).filter((p) => Math.abs(p.y - 400) < 2 && p.x > 60 && p.x < 1040);
+    expect(onTop).toEqual([]);
+    const report = checkRealGeometry(doc, layer);
+    expect(report.pass).toBe(true);
+    const top = report.straightRuns.find((r) => Math.abs(r.from.y - r.to.y) < 2 && r.length > 900 && r.from.y < 460)!;
+    expect(top.anchorsInside).toBe(0);
+    expect(top.cornersTouching).toBe(2);
+  });
+
+  it("keeps a shape's hole, filled the right way round", async () => {
+    const layer = labelMap((x, y) => {
+      const d = Math.hypot(x - 550, y - 550);
+      return d <= 500 && d > 250 ? 1 : 0;
+    });
+    const doc = fitShapes(traced(layer));
+    const g = shapeOf(doc, 1).geometry;
+    expect(g.kind).toBe('path');
+    if (g.kind !== 'path') return;
+    expect(g.contours).toHaveLength(2);
+    expect(g.contours.every((c) => c.segments.every((s) => s.kind === 'arc'))).toBe(true);
+    expect(await iou(doc, 1)).toBeGreaterThan(0.995);
+  });
+
+  it('leaves out specks: a pinhole in a shape and a crumb beside it', () => {
+    const layer = labelMap((x, y) => {
+      if (x >= 600 && x < 603 && y >= 600 && y < 602) return 0;
+      if (x >= 20 && x < 22 && y >= 20 && y < 22) return 1;
+      return x >= 50 && x <= 1050 && y >= 300 && y <= 800 ? 1 : 0;
+    });
+    const doc = fitShapes(traced(layer));
+    expect(shapeOf(doc, 1).geometry.kind).toBe('rect');
+  });
+
+  it('fits a fading outline smoothly, with no corners', () => {
+    // A small square, its sides too short to be straight runs, beside a disc that makes the logo 1020 px wide.
+    const square = (x: number, y: number) => x >= 30 && x <= 90 && y >= 520 && y <= 580;
+    const layer = labelMap((x, y) => (square(x, y) ? 1 : Math.hypot(x - 650, y - 550) <= 400 ? 2 : 0));
+    const outline = new Uint8Array(SIZE * SIZE);
+    for (let y = 1; y < SIZE - 1; y++) {
+      for (let x = 1; x < SIZE - 1; x++) {
+        const i = y * SIZE + x;
+        if (layer.data[i] !== 1) continue;
+        if (layer.data[i - 1] !== 1 || layer.data[i + 1] !== 1 || layer.data[i - SIZE] !== 1 || layer.data[i + SIZE] !== 1) outline[i] = 2;
+      }
+    }
+    const edges: EdgesLayer = { kind: 'edges', id: 'outlines', bounds: layer.bounds, width: SIZE, height: SIZE, data: outline };
+    expect(shapeOf(fitShapes(traced(layer)), 1).geometry.kind).toBe('rect');
+    const fading = shapeOf(fitShapes(traced(layer, { layers: [layer, edges] })), 1).geometry;
+    expect(fading.kind).toBe('path');
+    if (fading.kind !== 'path') return;
+    expect(sharpestTurn(fading.contours[0]!)).toBeLessThan(1);
+  });
+});
+
+describe('the fit step', { timeout: 60_000 }, () => {
+  const layer = labelMap((x, y) => (Math.hypot(x - 300, y - 550) <= 250 ? 1 : x >= 600 && x <= 1050 && y >= 300 && y <= 800 ? 2 : 0));
+  const gradient: Gradient = {
+    kind: 'linear',
+    x1: 100,
+    y1: 0,
+    x2: 500,
+    y2: 0,
+    stops: [
+      { offset: 0, color: { r: 255, g: 0, b: 0 }, opacity: 1 },
+      { offset: 1, color: { r: 0, g: 0, b: 255 }, opacity: 1 },
+    ],
+  };
+  const input = (): LogoDocument => {
+    const doc = traced(layer, { regions: [{ id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-2'], labelIds: [2] }] });
+    const s = doc.shapes[0]!;
+    doc.shapes[0] = { ...s, paint: { kind: 'gradient', gradient: ownGradientFromLogoSpace(s.geometry, gradient) } };
+    return doc;
+  };
+
+  it('labels itself with the shapes fitted, and leaves its input alone', () => {
+    const doc = input();
+    const before = JSON.stringify(documentToSvg(doc));
+    const { document } = new StepRegistry().register(fitStep).apply('fit', {}, doc, 'fitted');
+    expect(JSON.stringify(documentToSvg(doc))).toBe(before);
+    expect(new StepRegistry().register(fitStep).label('fit', {}, document)).toBe('Fitted 2 shapes');
+    expect(validateDocument(document)).toEqual([]);
+  });
+
+  it('keeps every shape’s id, order, label, flat colour and paint, and the layers and regions', () => {
+    const doc = input();
+    const out = fitShapes(doc);
+    expect(out.shapes.map((s) => [s.id, s.order, s.labelId, s.flat])).toEqual(doc.shapes.map((s) => [s.id, s.order, s.labelId, s.flat]));
+    expect(out.layers).toEqual(doc.layers);
+    expect(out.regions).toEqual(doc.regions);
+    expect(out.gradients).toEqual(doc.gradients);
+    // The own gradient draws where it drew: the same in logo coordinates.
+    const was = doc.shapes[0]!;
+    const now = out.shapes[0]!;
+    if (was.paint.kind !== 'gradient' || now.paint.kind !== 'gradient') throw new Error('expected own gradients');
+    const a = ownGradientToLogoSpace(was.geometry, was.paint.gradient);
+    const b = ownGradientToLogoSpace(now.geometry, now.paint.gradient);
+    expect(b.transform!.map((v) => Number(v.toFixed(9)))).toEqual((a.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(9))));
+  });
+
+  it('gives the same document each time, and one that reads back the same from SVG', () => {
+    const a = fitShapes(input());
+    const b = fitShapes(input());
+    expect(b).toEqual(a);
+    const read = svgToDocument(documentToSvg({ ...a, layers: [] })).document;
+    expect(read.shapes).toEqual(a.shapes);
+  });
+
+  it('needs a label map, and traced shapes', () => {
+    expect(() => fitShapes({ ...input(), layers: [] })).toThrow(FitError);
+    expect(() => fitShapes({ ...input(), layers: [] })).toThrow('Separate the logo into shapes before fitting them.');
+    expect(() => fitShapes({ ...input(), shapes: [] })).toThrow('Trace the logo before fitting its shapes.');
+  });
+});
