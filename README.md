@@ -7,17 +7,19 @@ entirely in the browser.
 The plan, phases and progress are tracked in the umbrella issue,
 [#1](https://github.com/upliftsecurity/logo-rewind/issues/1).
 
-`experiments/phase-0/inputs/` holds the AI-generated logo concepts that phase 0
-starts from.
+`fixtures/logos/` holds the AI-generated logo concepts every phase is tested
+on, each with a manifest of its shapes ([README](fixtures/logos/README.md)).
 
 ## Develop
 
 Needs Node 22 or later.
 
 ```sh
-npm ci          # install
-npm test        # run every test
-npm run check   # licenses, engine boundary, types, tests and build, as CI does
+npm ci                          # install
+npm run dev -w @logo-rewind/web # run the app at http://localhost:5173
+npm test                        # run every test
+npm run test:e2e                # the browser tests (first: npx playwright install chromium)
+npm run check                   # licenses, engine boundary, types, tests and build
 ```
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is laid out, the

@@ -29,11 +29,16 @@ Every measurement is made on one pixel grid, the frame. The logo's extent is
 the box of the label map's labelled pixels. The frame scales that box so its
 longer side is 1024 px and adds a 32 px margin of background.
 
-- **The label contract.** A label map must have at least 1024 pixels across
-  the logo's longer side. It is shrunk onto the frame, each frame pixel taking
-  the label covering most of it, and never enlarged. A coarser map is
-  rejected with a `LabelContractError` that says so. Phase 2 hands its maps
-  over at this resolution or finer.
+- **The label contract.** A label map must have at least 1000 pixels across
+  the logo's longer side, counted over its labelled pixels. It is put on the
+  frame with each frame pixel taking the label covering most of it: shrunk
+  when it has 1024 or more, enlarged by at most 2.4% when it has 1000 to
+  1023, so no label pixel covers more than 2 frame pixels across. The
+  tolerance is there because separating a logo gives its faintest outermost
+  pixels (anti-aliasing, the end of a fade) to the background, so a map made
+  at 1024 pixels comes out a few short. A coarser map is rejected with a
+  `LabelContractError` that says so. Phase 2 makes its maps at 1024 pixels
+  across the logo's longer side or finer.
 - **The original** is placed by its layer's bounds. It is enlarged with the
   Mitchell–Netravali cubic (B = C = 1/3) or shrunk by area averaging, both in
   premultiplied alpha.

@@ -316,6 +316,6 @@ describe('overlay match', { timeout: 60_000 }, () => {
         background: doc.background,
         rasterizer,
       }),
-    ).rejects.toThrow(/750 pixels across the logo's longer side; the label contract needs at least 1024/);
+    ).rejects.toThrow(/750 pixels across the logo's longer side; the label contract needs at least 1000/);
   });
 });

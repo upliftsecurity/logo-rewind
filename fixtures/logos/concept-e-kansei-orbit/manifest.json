@@ -1,0 +1,159 @@
+{
+  "id": "concept-e-kansei-orbit",
+  "width": 1254,
+  "height": 1254,
+  "background": "#fefefe",
+  "shapes": [
+    {
+      "id": "circle",
+      "paint": "solid",
+      "description": "Navy broken circle, in two arcs because the orbit passes through it. The upper arc runs from its left side (about 322,545) over the top to about half past one (about 826,297); the lower arc from its right side (about 931,530) round the bottom to about half past seven (about 410,748).",
+      "points": [
+        [
+          625,
+          215
+        ],
+        [
+          927,
+          544
+        ]
+      ]
+    },
+    {
+      "id": "k",
+      "paint": "solid",
+      "description": "The navy K, in three pieces because the orbit crosses it. The main piece is the stem (x 476-516, from y 343 down to the orbit at about y 660), the upper arm (from the stem at about y 540 up-right to about 790,343) and the top of the leg (from the arm down-right to the orbit at about 640,600); where the orbit crosses, its ends are cut parallel to the orbit, leaving a narrow white gap. The foot of the stem lies below the orbit (x 476-516, about y 680-723); its top edge meets the orbit with no gap. The foot of the leg runs from about (680,630) down-right to its flat foot at about (805,723), with a narrow white gap between it and the orbit.",
+      "points": [
+        [
+          506,
+          560
+        ],
+        [
+          496,
+          703
+        ],
+        [
+          760,
+          711
+        ]
+      ]
+    },
+    {
+      "id": "orbit",
+      "paint": "solid",
+      "description": "Teal open oval stroke with the two small rings on it. From the K stem's left side (about 476,503) it runs left and round the orbit's left end (about 270,650), through the lower-left ring (centre about 375,692), right along the bottom across the front of the K, round the right end (about 985,410), and back left to the upper-right ring (centre about 873,352), where it ends. The rings: outer radius about 36, hole radius about 21, a 15 px stroke. Where it crosses in front of the K's stem, the image paints it dark blue-teal instead of teal: a parallelogram about 40 px wide and 12 px tall (about y 666-680). That patch is part of the orbit, so in the image the orbit is two teal pieces and the patch between them.",
+      "points": [
+        [
+          347,
+          697
+        ],
+        [
+          979,
+          411
+        ],
+        [
+          511,
+          674
+        ]
+      ]
+    },
+    {
+      "id": "letter-K",
+      "paint": "solid",
+      "description": "Wordmark K: a stem and two arms meeting it, as one glyph.",
+      "points": [
+        [
+          185,
+          1004
+        ]
+      ]
+    },
+    {
+      "id": "letter-A",
+      "paint": "solid",
+      "description": "A with a crossbar, so one counter (hole).",
+      "points": [
+        [
+          461,
+          1011
+        ]
+      ]
+    },
+    {
+      "id": "letter-N",
+      "paint": "solid",
+      "description": "N.",
+      "points": [
+        [
+          660,
+          1033
+        ]
+      ]
+    },
+    {
+      "id": "letter-S",
+      "paint": "solid",
+      "description": "S.",
+      "points": [
+        [
+          832,
+          1022
+        ]
+      ]
+    },
+    {
+      "id": "letter-E",
+      "paint": "solid",
+      "description": "E.",
+      "points": [
+        [
+          907,
+          928
+        ]
+      ]
+    },
+    {
+      "id": "letter-I",
+      "paint": "solid",
+      "description": "I: a single vertical stroke.",
+      "points": [
+        [
+          1070,
+          928
+        ]
+      ]
+    }
+  ],
+  "sharedGlows": [],
+  "hasLettering": true,
+  "lettering": {
+    "shapes": [
+      "letter-K",
+      "letter-A",
+      "letter-N",
+      "letter-S",
+      "letter-E",
+      "letter-I"
+    ],
+    "note": "Only the wordmark is lettering. The K in the circle is a graphic mark: rebuild it with geometry, don't flag it."
+  },
+  "relationships": [
+    "The circle's two arcs are arcs of one circle, centred at about (626,530). In the image they form a slightly tall oval, about 600 px wide and 627 px tall: within 2.5 px of that oval, but up to 9 px off its best-fitting circle",
+    "The circle is broken where the orbit passes through it: from about half past one to three o'clock (with the upper-right ring in the gap), and from about half past seven to nine o'clock (with the orbit's left end in the gap). The orbit never touches the circle",
+    "The orbit is one oval (an ellipse), its long axis rising to the right at about 21 degrees, about 758 by 195 px, centred on the circle's centre (within 5 px in the image). Except near its two ends, it stays within 2.5 px of that ellipse",
+    "The two small rings are circles of one size, and their centres lie on the orbit. In the image the lower-left ring's centre is about 6 px off the orbit and the upper-right ring's about 16 px",
+    "The orbit and the rings are one stroke width (15 px)",
+    "The orbit passes behind the K at the upper left: it stops at the stem's left side and does not reappear past it",
+    "The orbit passes in front of the K across the lower stem and the leg, with a narrow white gap on each side, as at the leg. At the stem the image has the upper gap only and paints the crossing dark blue-teal. That is an AI flaw: the intended crossing is the orbit in its own teal, with a gap on both sides",
+    "The K's stem is vertical",
+    "The wordmark is centred under the circle (its centre line is within 1.5 px of the circle's centre)",
+    "The wordmark's letters share one baseline and one cap height, and their strokes are one width"
+  ],
+  "traits": [
+    "lettering",
+    "circles",
+    "solid-colours-only",
+    "thin-strokes"
+  ],
+  "smallSizeProblems": null
+}

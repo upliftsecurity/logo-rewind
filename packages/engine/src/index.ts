@@ -29,6 +29,7 @@ export { XmlError, parseXml, writeXml, type XmlElement, type XmlNode } from './s
 export { FORMAT_VERSION, LR_NAMESPACE } from './svg/namespace.ts';
 
 export type { Rasterizer } from './raster/rasterizer.ts';
+export { sizeSvg } from './raster/size-svg.ts';
 
 export {
   compositeColor,

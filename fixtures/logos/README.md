@@ -1,0 +1,81 @@
+# Test logos
+
+The logos every phase is tested on. Each directory holds one logo:
+
+- `source.png`: the image, as the owner supplied it.
+- `manifest.json`: what the logo is made of, in the form below.
+
+| Fixture | Size | Background | What it covers |
+|---------|------|------------|----------------|
+| `concept-a-lotus` | 1024×1024 | near-black | mirror symmetry, 3+ colours, fades, a glow over four shapes |
+| `concept-b-knot` | 2048×2048 | near-black | arcs of one radius, shading that decides which band is on top |
+| `concept-c-kansei` | 630×630 | off-white | lettering, a circle, fades; small, so measured enlarged |
+| `concept-d-kansei-eye` | 1254×1254 | white | thin strokes, 3 flat colours, lettering, a circle, mirror symmetry |
+| `concept-d-kansei-eye-transparent` | 1254×1254 | transparent | the eye with its background removed |
+| `concept-e-kansei-orbit` | 1254×1254 | white | thin strokes, flat colours, lettering, a broken circle, an ellipse |
+
+The first three are phase 0's inputs (the same files as
+`experiments/phase-0/inputs/`). The eye and the orbit came from the owner on
+2026-12-02. None of them is held out: every phase may look at all of them.
+
+`concept-d-kansei-eye-transparent` is derived, not supplied: the only
+transparent fixture, made because none of the owner's logos has a
+transparent background. `packages/fixtures/scripts/derive.ts` makes it from
+the eye (`npm run derive -w @logo-rewind/fixtures`), and a test checks that
+the stored file still matches what the script makes.
+
+The manifests were written and approved in the owner's place by phase 1's
+peer reviewer on 2026-12-02. The owner may replace any of them.
+
+## Manifest
+
+The TypeScript type is `FixtureManifest` in `@logo-rewind/fixtures`
+(`packages/fixtures/src/manifest.ts`). Node code reads a fixture with
+`loadFixture(id)` from `@logo-rewind/fixtures/node`, which checks the
+manifest and decodes the image.
+
+| Field | What |
+|-------|------|
+| `id` | The directory's name. |
+| `width`, `height` | `source.png`'s size in pixels. |
+| `background` | The background colour as `#rrggbb`, or `null` when it is transparent. |
+| `derivedFrom` | Only on a derived fixture: `{id, how}`, the fixture it was made from and how. |
+| `shapes` | Each shape: `id`, `paint`, `description` and `points`. |
+| `sharedGlows` | Each glow that runs across several shapes: `id`, `spans` (the shapes it lies over), `description` and `points`. |
+| `hasLettering`, `lettering` | Whether the logo has lettering, and if so `{shapes, note}`: which shapes are letters. |
+| `relationships` | What the design intends, in words: symmetry, circles, equal widths, alignments. |
+| `traits` | What the logo covers, from a fixed list: `lettering`, `circles`, `mirror-symmetry`, `thin-strokes`, `3+-colours`, `fades`, `glow`, `complex-shading`, `solid-colours-only`, `transparent`. |
+| `smallSizeProblems` | Where the notes on its problems at 16 and 32 px are, as `{"notes": "<path>#<heading>"}`, or `null` until someone writes them. Phase 7 needs them. |
+
+`paint` is `solid`, `simple-fade` or `complex-shading` (shading v1 is
+expected to flag rather than rebuild). Until phase 4b can tell paint kinds
+apart itself, the measuring tools judge the colour of solid shapes and
+simple fades only: `colorJudgedShapes(manifest)` lists them.
+
+### Shapes
+
+A shape is one object of one colour, as the designer drew it. Pieces of one
+object that another object cuts apart stay one shape: the outlined K in
+`concept-d-kansei-eye`, cut in three by the eye, is one shape. Parts of one
+colour that touch stay one shape. Where the image paints part of an object
+in a colour the designer didn't intend, that part stays in the object's
+shape: the dark blue-teal patch where the orbit in `concept-e-kansei-orbit`
+crosses the K's stem is part of the orbit. Letters follow the same rule, one
+shape per letter, except that a part of a letter in a colour of its own,
+such as the i's dot in `concept-c-kansei`, is a shape of its own.
+
+### Points
+
+`points` are pixels of `source.png`, `[x, y]` with x from the left and y
+from the top, counted from 0. Each lies at least 3 px inside its shape (or,
+for a glow, where the glow is strongest), where the shape is most opaque.
+Every visible piece of a shape has at least one point, and so does each
+part of it painted in another colour: in `concept-e-kansei-orbit`, the K
+has three, because the orbit cuts it in three, and the orbit has three, its
+two teal pieces and the dark patch between them. A shape may have more
+points than pieces, such as the wordmark K in `concept-c-kansei`, whose
+arms meet its stem through a bridge only 1 to 2 px wide.
+
+Points are for matching a separated region to a manifest shape: the region
+that contains a shape's points is that shape. A test checks that every point
+lies on the logo, with at least 3 px of it all round.

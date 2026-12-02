@@ -34,6 +34,35 @@ describe('measurement frame', () => {
     expect(f.originY).toBeCloseTo(20 - FRAME.MARGIN / f.scale, 12);
   });
 
+  it('enlarges a label map a few pixels short of 1024 onto the frame, never into blocks', () => {
+    // 1000 labelled pixels across, one logo unit each, in 10-px stripes of labels 1 and 2.
+    const layer = labelLayer(1000, 1000, { x: 0, y: 0, width: 1000, height: 1000 }, (x) => 1 + (Math.floor(x / 10) % 2));
+    const f = frameFromLabels(layer);
+    expect(f.scale).toBeCloseTo(1.024, 12);
+    expect(f.width).toBe(1024 + 2 * FRAME.MARGIN);
+    const onFrame = labelsOnFrame(f, layer);
+    const row = Array.from(onFrame.subarray(500 * f.width + FRAME.MARGIN, 500 * f.width + FRAME.MARGIN + 1024));
+    expect(row.every((v) => v === 1 || v === 2)).toBe(true);
+    // Each 10-px stripe becomes 10 or 11 frame px: enlarged 2.4%, never more.
+    const runs: number[] = [];
+    for (let i = 0, start = 0; i <= row.length; i++) {
+      if (i === row.length || row[i] !== row[start]) {
+        runs.push(i - start);
+        start = i;
+      }
+    }
+    expect(runs.length).toBe(100);
+    expect(runs.every((n) => n === 10 || n === 11)).toBe(true);
+  });
+
+  it('rejects a label map under 1000 px across the logo', () => {
+    // The map is 1100 px wide, but only 999 of its pixels are labelled across.
+    const layer = labelLayer(1100, 1100, { x: 0, y: 0, width: 1100, height: 1100 }, (x, y) => (x >= 50 && x < 1049 && y >= 50 && y < 500 ? 1 : 0));
+    expect(() => frameFromLabels(layer)).toThrow(/999 pixels across the logo's longer side; the label contract needs at least 1000/);
+    const ok = labelLayer(1100, 1100, { x: 0, y: 0, width: 1100, height: 1100 }, (x, y) => (x >= 50 && x < 1050 && y >= 50 && y < 500 ? 1 : 0));
+    expect(frameFromLabels(ok).scale).toBeCloseTo(1.024, 12);
+  });
+
   it('rejects an empty label map', () => {
     expect(() => frameFromLabels(labelLayer(1100, 1100, { x: 0, y: 0, width: 10, height: 10 }, () => 0))).toThrow(LabelContractError);
   });
@@ -51,8 +80,12 @@ describe('resampling', () => {
     expect(Array.from(resampleLabels(Uint16Array.from([7]), 1, 1, { scale: 0.4, offset: 0.7 }, { scale: 1, offset: 0 }, 1, 1))).toEqual([0]);
   });
 
-  it('refuses to enlarge a label map', () => {
+  it('refuses to enlarge a label map unless allowed, and then only by as much as allowed', () => {
     expect(() => resampleLabels(Uint16Array.from([1]), 1, 1, { scale: 2, offset: 0 }, { scale: 2, offset: 0 }, 2, 2)).toThrow();
+    expect(() => resampleLabels(Uint16Array.from([1]), 1, 1, { scale: 1.03, offset: 0 }, { scale: 1, offset: 0 }, 1, 1, 1.024)).toThrow();
+    // Enlarged 1.024x: the frame pixel at 1–2 covers label 1 for 0.024 and label 2 for 0.976.
+    const out = resampleLabels(Uint16Array.from([1, 2]), 2, 1, { scale: 1.024, offset: 0 }, { scale: 1, offset: 0 }, 2, 1, 1.024);
+    expect(Array.from(out)).toEqual([1, 2]);
   });
 
   it('keeps a flat colour flat when enlarging with the Mitchell cubic, and is transparent outside the image', () => {

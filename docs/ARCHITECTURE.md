@@ -11,6 +11,9 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 |------|------|
 | `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, and the measuring tools. No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
 | `packages/raster-node` | `@logo-rewind/raster-node`: the engine's rasterizer for Node, used by tests and, later, command-line tools. |
+| `packages/fixtures` | `@logo-rewind/fixtures`: the test logos' manifest format and its checks, and a Node reader for them. |
+| `apps/web` | `@logo-rewind/web`: the browser app, with its browser tests in `e2e/`. |
+| `fixtures/logos/` | The test logos: each logo's image and manifest ([README](../fixtures/logos/README.md)). |
 | `scripts/` | Repository checks: the engine's import boundary and the license allowlist, with their own tests. |
 | `docs/` | This page, the document model, and how results are measured. |
 | `experiments/` | Experiments (phase 0). Each has its own `package.json` and CI workflow and is not part of the product's build. |
@@ -22,6 +25,8 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 | Language | TypeScript 7, strict | Types catch model mistakes early. `tsc` only typechecks; Vite and Vitest run the TypeScript directly, so there is no separate compile step. Only syntax that can be erased is allowed (`erasableSyntaxOnly`), so Node 24 can also run the engine's files as they are. |
 | Build tool | Vite 7 | Builds the browser app as static files. Vite 8 isn't used because it requires lightningcss, which is MPL-2.0 (see Licenses). |
 | Test runner | Vitest 4 | Runs the engine's tests in Node with no DOM, as the engine must run. |
+| UI library | Preact 10 | Components and hooks like React's, at a tenth of the size. The app is small and mostly canvases. |
+| Browser tests | Playwright | Drives a real Chromium against the built app: opening files, the test logos, and the privacy checks. |
 | Package manager | npm workspaces | One lockfile for every package; the license check reads it. |
 | Node | 22 or later (CI uses 24) | |
 
@@ -68,14 +73,62 @@ connector) gets the same results.
 The engine's tests run in Vitest's Node environment, and one test checks that
 no DOM or canvas globals exist while the engine works.
 
+## The app
+
+`apps/web` is a static site: `npm run build` writes it to `apps/web/dist`.
+
+- **The engine runs in a Web Worker.** The page reads the file's bytes and
+  hands them to the worker, which decodes them, makes the working copy with
+  `prepareImage()` and keeps the document; the page gets the working image
+  back to show. Later phases run their steps in the same worker. The worker
+  is built into the page's script and started from a `blob:` URL so that the
+  page's Content Security Policy covers it (see Privacy).
+- **Opening images.** Drag and drop, the file picker, or paste. The format is
+  read from the file's first bytes, not its name: PNG, JPEG and WebP open,
+  anything else gets a message saying so. PNGs are decoded by the engine
+  (`decodePng`), which keeps the colours of transparent pixels exactly; JPEG
+  and WebP by the browser (`createImageBitmap`, in the worker). Images over
+  50 million pixels are refused rather than risk running out of memory.
+- **Rasterizing.** `CanvasRasterizer` draws SVG through an `<img>` and a
+  canvas. It sizes the SVG with the engine's `sizeSvg()`, as the Node
+  rasterizer does, so both draw vectors at the target size; a browser test
+  checks that the two give near-identical pixels.
+- **Comparing with an SVG.** The opened image can show any SVG drawn over it,
+  at an adjustable opacity or as a difference, for checking a result by eye.
+- **Test logos.** The dev server (`npm run dev -w @logo-rewind/web`) and the
+  fixtures build (`vite build --mode fixtures`, used by the browser tests)
+  offer the logos in `fixtures/logos` from a menu. The production build
+  leaves them out, so the owner's logos are not published with the site.
+
+## Privacy
+
+Images never leave the visitor's computer. Two things make sure of it:
+
+1. **A Content Security Policy** in a `<meta>` tag in every build, so it
+   holds wherever the site is hosted:
+   `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'`.
+   The page can load from and connect to its own origin only. A worker
+   loaded from its own URL would follow only a policy sent in its HTTP
+   headers, which a `<meta>` tag can't set, so it could reach any site; the
+   engine's worker is started from a `blob:` URL, which inherits the page's
+   policy. The dev server runs without the policy (its live reloading needs
+   inline styles).
+2. **Browser tests** (`apps/web/e2e/privacy.spec.ts`) record every request
+   while the app opens images in each format, by each route, every test
+   logo, and an SVG that tries to load from elsewhere: each must be a `GET`
+   to the site's own origin, with no body and no query. A trap server on
+   another origin then checks that `fetch`, `XMLHttpRequest`, images and
+   WebSockets from the page, and `fetch` from the engine's worker, are all
+   refused, and that the trap receives nothing.
+
 ## Licenses
 
 Every dependency, direct or indirect, dev or not, must carry a license that
 is MIT or compatible with distributing this project under MIT. The allowed
 licenses are listed in [`license-allowlist.json`](../license-allowlist.json):
 MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, CC0-1.0,
-Unlicense and BlueOak-1.0.0. Apache-2.0 is there for TypeScript (and, later,
-Playwright).
+Unlicense and BlueOak-1.0.0. Apache-2.0 is there for TypeScript and
+Playwright.
 
 `scripts/check-licenses.mjs` reads the license npm records for each package in
 `package-lock.json`, so it also checks optional platform packages that aren't
@@ -96,11 +149,14 @@ npm test                # every test (Vitest)
 npm run typecheck       # TypeScript, package by package
 npm run build           # engine import check + typecheck + package builds
 npm run check:licenses  # the license allowlist
-npm run check           # all of the above, as CI runs it
+npm run check           # all of the above, as CI's first job runs it
+npm run test:e2e        # the browser tests, as CI's second job runs them (first: npx playwright install chromium)
+npm run dev -w @logo-rewind/web   # the app, with the test logos, at http://localhost:5173
 ```
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`:
-`npm ci`, the license check, the engine import check, typechecking, the tests,
-and the build.
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
+One job runs `npm ci`, the license check, the engine import check,
+typechecking, the tests and the build; another installs Chromium and runs the
+browser tests.

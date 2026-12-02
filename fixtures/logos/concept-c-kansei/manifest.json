@@ -1,0 +1,157 @@
+{
+  "id": "concept-c-kansei",
+  "width": 630,
+  "height": 630,
+  "background": "#faf8f9",
+  "shapes": [
+    {
+      "id": "mark-stem",
+      "paint": "solid",
+      "description": "Left part of the K mark: a tall near-black block with a straight vertical left edge, a flat top and bottom, and a rounded top-left corner. Its right side has two rounded lobes separated by a V-shaped slit that narrows to a point inside the block.",
+      "points": [
+        [
+          241,
+          209
+        ]
+      ]
+    },
+    {
+      "id": "mark-arm-upper",
+      "paint": "simple-fade",
+      "description": "Upper arm of the K mark: a leaf shape with a flat top edge, pointed at the top right and rounded at the lower left. A narrow gap separates it from the stem. Royal blue at the lower left, fading to lavender-violet at the top right.",
+      "points": [
+        [
+          347,
+          220
+        ]
+      ]
+    },
+    {
+      "id": "mark-arm-lower",
+      "paint": "solid",
+      "description": "Lower arm of the K mark: near-black, with a rounded top-left, a flat bottom edge and a pointed bottom-right corner (the K's leg). Narrow gaps separate it from the stem and from the upper arm.",
+      "points": [
+        [
+          357,
+          315
+        ]
+      ]
+    },
+    {
+      "id": "letter-K",
+      "paint": "solid",
+      "description": "The wordmark's K: the stem and both arms as one glyph. In the image the arms meet the stem through a soft bridge only 1 to 2 px wide, which phase 0 found ambiguous; in the design they are joined.",
+      "points": [
+        [
+          126,
+          392
+        ],
+        [
+          183,
+          390
+        ],
+        [
+          151,
+          436
+        ]
+      ]
+    },
+    {
+      "id": "letter-a",
+      "paint": "solid",
+      "description": "Single-storey a, with one counter (hole).",
+      "points": [
+        [
+          266,
+          427
+        ]
+      ]
+    },
+    {
+      "id": "letter-n",
+      "paint": "solid",
+      "description": "n.",
+      "points": [
+        [
+          293,
+          418
+        ]
+      ]
+    },
+    {
+      "id": "letter-s",
+      "paint": "solid",
+      "description": "s.",
+      "points": [
+        [
+          368,
+          424
+        ]
+      ]
+    },
+    {
+      "id": "letter-e",
+      "paint": "solid",
+      "description": "e, with one counter (hole).",
+      "points": [
+        [
+          426,
+          441
+        ]
+      ]
+    },
+    {
+      "id": "letter-i-stem",
+      "paint": "solid",
+      "description": "The i's stem.",
+      "points": [
+        [
+          502,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "letter-i-dot",
+      "paint": "simple-fade",
+      "description": "The i's dot: a circle, blue at the lower left fading to violet at the top right.",
+      "points": [
+        [
+          502,
+          391
+        ]
+      ]
+    }
+  ],
+  "sharedGlows": [],
+  "hasLettering": true,
+  "lettering": {
+    "shapes": [
+      "letter-K",
+      "letter-a",
+      "letter-n",
+      "letter-s",
+      "letter-e",
+      "letter-i-stem",
+      "letter-i-dot"
+    ],
+    "note": "Only the wordmark is lettering. The K mark is a graphic symbol: rebuild it with geometry, don't flag it."
+  },
+  "relationships": [
+    "letter-i-dot is a circle",
+    "The K mark's top edge is one horizontal line, shared by mark-stem and mark-arm-upper; its bottom edge is one horizontal line, shared by mark-stem and mark-arm-lower",
+    "mark-stem's left edge is vertical, and its top-left corner is a circular arc",
+    "The gaps that separate the three mark pieces all have one width (phase 0: 8 to 9 px at the 1024 scale)",
+    "The mark is centred horizontally over the wordmark (in the image it sits about 14 px right of centre at the 1024 scale)",
+    "The letters sit on one baseline. The x-height letters (a, n, s, e) and the top of the i's stem share one x-height; round letters overshoot it slightly",
+    "The vertical stems of K, n and i have one width (phase 0: 38 to 40 px at the 1024 scale)"
+  ],
+  "traits": [
+    "lettering",
+    "circles",
+    "fades"
+  ],
+  "smallSizeProblems": {
+    "notes": "experiments/phase-0/SMALL-SIZE-NOTES.md#concept-c-kansei"
+  }
+}

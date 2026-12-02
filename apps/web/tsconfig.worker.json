@@ -1,0 +1,9 @@
+{
+  // The engine worker: worker globals, no DOM.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": []
+  },
+  "include": ["src/worker", "src/protocol.ts"]
+}

@@ -9,9 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@logo-rewind/engine": "^0.0.0",
     "@napi-rs/canvas": "^1.2.1"
-  },
-  "devDependencies": {
-    "@logo-rewind/engine": "^0.0.0"
   }
 }

@@ -1,6 +1,6 @@
 # The product's CI: licenses, the engine's import boundary, types, tests and
-# the build, on every pull request and on main. Phase 0's experiment has its
-# own workflow (phase-0.yml).
+# the build, and the app's browser tests, on every pull request and on main.
+# Phase 0's experiment has its own workflow (phase-0.yml).
 name: CI
 
 on:
@@ -31,3 +31,19 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  browser:
+    # The app in Chromium, built as visitors get it: opening images in every
+    # format, the test logos, and the privacy checks (apps/web/e2e).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:e2e

@@ -12,12 +12,22 @@ export const FRAME = {
   LOGO_SIZE: 1024,
   /** Background around the logo, in frame pixels. */
   MARGIN: 32,
+  /**
+   * The fewest label pixels the label contract accepts across the logo's
+   * longer side. Separating a logo gives its faintest outermost pixels to the
+   * background, so a map made at LOGO_SIZE comes out a few pixels short.
+   */
+  MIN_LABEL_SIZE: 1000,
 };
+
+/** The most a label map is enlarged onto the frame: 1.024, so no label pixel covers more than 2 frame pixels across. */
+const MAX_LABEL_ENLARGEMENT = FRAME.LOGO_SIZE / FRAME.MIN_LABEL_SIZE;
 
 /**
  * The label contract with phase 2: a shape-label map must have at least
- * FRAME.LOGO_SIZE label pixels across the logo's longer side, so it is only
- * ever shrunk onto the frame (by majority) and never enlarged into blocks.
+ * FRAME.MIN_LABEL_SIZE label pixels across the logo's longer side. A map with
+ * FRAME.LOGO_SIZE or more is shrunk onto the frame (by majority); a slightly
+ * smaller one is enlarged by at most 2.4%, never into blocks.
  */
 export class LabelContractError extends Error {
   constructor(message: string) {
@@ -79,10 +89,10 @@ export function frameFromLabels(layer: LabelLayer): Frame {
   const y0 = layer.bounds.y + v0 * sy;
   const y1 = layer.bounds.y + (v1 + 1) * sy;
   const longerLabelPx = x1 - x0 >= y1 - y0 ? u1 + 1 - u0 : v1 + 1 - v0;
-  if (longerLabelPx < FRAME.LOGO_SIZE - 1e-6) {
+  if (longerLabelPx < FRAME.MIN_LABEL_SIZE - 1e-6) {
     throw new LabelContractError(
       `The shape-label map has ${Math.round(longerLabelPx)} pixels across the logo's longer side; ` +
-        `the label contract needs at least ${FRAME.LOGO_SIZE}, so the map is shrunk, never enlarged, for measuring`,
+        `the label contract needs at least ${FRAME.MIN_LABEL_SIZE}, so the map is enlarged by at most 2.4% for measuring`,
     );
   }
   const scale = FRAME.LOGO_SIZE / Math.max(x1 - x0, y1 - y0);
@@ -98,7 +108,7 @@ export function frameFromLabels(layer: LabelLayer): Frame {
 /** The label map on the frame grid. */
 export function labelsOnFrame(f: Frame, layer: LabelLayer): Uint16Array {
   const { x, y } = axisMaps(f, layer.bounds, layer.width, layer.height);
-  return resampleLabels(layer.data, layer.width, layer.height, x, y, f.width, f.height);
+  return resampleLabels(layer.data, layer.width, layer.height, x, y, f.width, f.height, MAX_LABEL_ENLARGEMENT);
 }
 
 /** The backgrounds an image is measured over: its own, or white and black when it is transparent. */

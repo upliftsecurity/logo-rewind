@@ -130,10 +130,10 @@ Every layer has an `id` and `bounds`: the rectangle it covers, in logo
 coordinates. A layer's pixels need not match the working image's. A label map
 can be finer than the working image, or cover only the logo's area.
 
-A label map that results are measured against must have at least 1024 pixels
-across the logo's longer side (the label contract in
-[MEASURING.md](MEASURING.md)). The measuring tools shrink it and never
-enlarge it.
+A label map that results are measured against must have at least 1000
+pixels across the logo's longer side (the label contract in
+[MEASURING.md](MEASURING.md)). The measuring tools shrink a map with 1024 or
+more and enlarge a smaller one by at most 2.4%.
 
 ## Steps and versions
 
