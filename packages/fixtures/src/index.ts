@@ -31,3 +31,4 @@ export {
 } from './manifest.ts';
 export { SEPARATION_CORRECTIONS, framePoint, labelAt, separationLabels } from './separation.ts';
 export { TRACE_BEHIND, TRACE_MEETS_TARGET, TRACE_TIME_SHARE, measureTrace, pixelShapes } from './trace.ts';
+export { FIT_BEHIND, FIT_TIME_SHARE, circularArcs, fittedShape, wholeCircle, type FittedArc } from './fit.ts';
