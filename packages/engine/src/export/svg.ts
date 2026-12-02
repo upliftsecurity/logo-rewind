@@ -45,7 +45,8 @@ export const SVG_EXPORT = {
   /**
    * Document units: the furthest an exported outline is drawn from the
    * model's. Rounding moves lines, curves and typed shapes less than this;
-   * an arc that would move further gets radii chosen to stay within it.
+   * an arc that would move further gets an end and radii chosen to stay
+   * within it.
    */
   OUTLINE_TOLERANCE: 0.015,
 };
@@ -128,43 +129,16 @@ function arcGap(a: CenterArc, b: CenterArc, samples = 32): number {
 const floorTo = (v: number, places: number) => Math.floor(v * 10 ** places) / 10 ** places;
 
 /**
- * An arc from `pen` (where the rounded path already is) that draws within
- * SVG_EXPORT.OUTLINE_TOLERANCE of the model's arc from `from`, or null when
- * the model's draws next to nothing. Rounding the numbers alone isn't enough:
- * an arc whose radius just fits its ends (about a half ellipse) moves its
- * centre by about √(2·r·Δ) when an end or the radius moves by Δ, a whole
- * unit at r = 50. So the radii are chosen, in this order:
- *
- * 1. Near a half ellipse: radii a hair under fitting the rounded ends. SVG
- *    scales radii too small for their ends up to fit them exactly, so every
- *    viewer draws the exact half ellipse.
- * 2. The model's radii, rounded.
- * 3. The ellipse through the rounded ends whose centre is nearest the
- *    model's, its proportions and turn kept.
- *
- * 1 and 3 get more places, up to 8, until one draws close enough. The first
- * that does is written; if none does, the closest.
+ * Radii to try for an arc from `pen` to `to` meant to draw the model's arc,
+ * in order: (1) near a half ellipse, radii a hair under fitting the ends,
+ * which SVG scales up to fit them exactly, so every viewer draws the exact
+ * half; (2) the model's radii, rounded; (3) those of the ellipse through the
+ * ends whose centre is nearest the model's, its proportions and turn kept.
+ * (1) and (3) come again with more places, up to 8.
  */
-function roundArc(from: Point, pen: Point, s: ArcSegment): ArcSegment | null {
-  const model = arcToCenter(from, s);
-  const rotation = angle(s.rotation);
-  const arc = (rx: number, ry: number, to: Point): ArcSegment => ({ kind: 'arc', rx, ry, rotation, largeArc: s.largeArc, sweep: s.sweep, to });
-  let to = roundPoint(s.to);
-  // A zero radius can't happen in a valid document; equal ends draw nothing.
-  if (!model) return samePoint(pen, to) ? null : arc(Math.max(coord(s.rx), 0.01), Math.max(coord(s.ry), 0.01), to);
-  const tolerance = SVG_EXPORT.OUTLINE_TOLERANCE;
-  if (samePoint(pen, to)) {
-    // Ends that round together: nothing to draw, unless the arc goes nearly
-    // all the way round. Then its end keeps its place beside the start, with
-    // the places it needs, so the circle doesn't swing about it.
-    if (Math.abs(model.sweepAngle) * Math.max(model.rx, model.ry) <= tolerance) return null;
-    const exact = { x: pen.x + s.to.x - from.x, y: pen.y + s.to.y - from.y };
-    for (let places = SVG_EXPORT.COORDINATE_PLACES + 1; places <= 12 && samePoint(pen, to); places++) {
-      to = { x: round(exact.x, places), y: round(exact.y, places) };
-    }
-  }
-
-  // The rounded ends in the frame where the model's ellipse is a circle of radius model.rx.
+function radiiToTry(model: CenterArc, s: ArcSegment, rotation: number, pen: Point, to: Point): ArcSegment[] {
+  const arc = (rx: number, ry: number): ArcSegment => ({ kind: 'arc', rx, ry, rotation, largeArc: s.largeArc, sweep: s.sweep, to });
+  // The ends in the frame where the model's ellipse is a circle of radius model.rx.
   const k = model.ry / model.rx;
   const t = (rotation * Math.PI) / 180;
   const cos = Math.cos(t);
@@ -179,26 +153,53 @@ function roundArc(from: Point, pen: Point, s: ArcSegment): ArcSegment | null {
   const offset = (c.x - (a.x + b.x) / 2) * nx + (c.y - (a.y + b.y) / 2) * ny;
   const fit = Math.hypot(half, offset);
   const under = half * (1 - 1e-6);
-
-  const candidates: ArcSegment[] = [arc(floorTo(under, 2), floorTo(k * under, 2), to), arc(Math.max(coord(s.rx), 0.01), Math.max(coord(s.ry), 0.01), to)];
+  const radii = [arc(floorTo(under, 2), floorTo(k * under, 2)), arc(Math.max(coord(s.rx), 0.01), Math.max(coord(s.ry), 0.01))];
   for (let places = 2; places <= 8; places++) {
     const unit = 10 ** -places;
-    candidates.push(arc(Math.max(round(fit, places), unit), Math.max(round(k * fit, places), unit), to));
-    if (places > 2) candidates.push(arc(floorTo(under, places), floorTo(k * under, places), to));
+    radii.push(arc(Math.max(round(fit, places), unit), Math.max(round(k * fit, places), unit)));
+    if (places > 2) radii.push(arc(floorTo(under, places), floorTo(k * under, places)));
   }
-  let best = candidates[1]!;
-  let bestGap = Infinity;
-  for (const candidate of candidates) {
-    if (!(candidate.rx > 0 && candidate.ry > 0)) continue;
-    const drawn = arcToCenter(pen, candidate);
-    const gap = drawn ? arcGap(drawn, model) : Infinity;
-    if (gap <= tolerance) return candidate;
-    if (gap < bestGap) {
-      best = candidate;
-      bestGap = gap;
+  return radii.filter((r) => r.rx > 0 && r.ry > 0);
+}
+
+/**
+ * An arc from `pen` (where the rounded path already is) that draws within
+ * SVG_EXPORT.OUTLINE_TOLERANCE of the model's arc from `from`, or null when
+ * the model's draws next to nothing. Rounding the numbers alone isn't
+ * enough. An arc whose radius just fits its ends (about a half ellipse)
+ * moves its centre by about √(2·r·Δ) when an end or the radius moves by Δ, a
+ * whole unit at r = 50. And an arc's centre sits on the line square across
+ * the middle of its chord, so when the ends are close (a ring with a small
+ * gap), rounding them turns that line and swings the centre about them.
+ *
+ * So the end is tried rounded, then as the model's end moved as far as
+ * rounding moved the start, which keeps the chord the model's, with 3 places
+ * and up to 12. For each end, the radii from radiiToTry(). The first pair
+ * that draws close enough is written. Failing all, the model's arc itself,
+ * moved with its start: rounding moved the start less than the tolerance, so
+ * that always draws close enough.
+ */
+function roundArc(from: Point, pen: Point, s: ArcSegment): ArcSegment | null {
+  const model = arcToCenter(from, s);
+  const rotation = angle(s.rotation);
+  const rounded = roundPoint(s.to);
+  // A zero radius can't happen in a valid document; equal ends draw nothing.
+  if (!model) return samePoint(pen, rounded) ? null : { ...s, rx: Math.max(coord(s.rx), 0.01), ry: Math.max(coord(s.ry), 0.01), rotation, to: rounded };
+  const tolerance = SVG_EXPORT.OUTLINE_TOLERANCE;
+  if (samePoint(pen, rounded) && Math.abs(model.sweepAngle) * Math.max(model.rx, model.ry) <= tolerance) return null;
+  const moved = { x: pen.x + s.to.x - from.x, y: pen.y + s.to.y - from.y };
+  const ends = [rounded];
+  for (let places = SVG_EXPORT.COORDINATE_PLACES + 1; places <= 12; places++) ends.push({ x: round(moved.x, places), y: round(moved.y, places) });
+  let last: Point | null = null;
+  for (const to of ends) {
+    if (samePoint(pen, to) || (last && samePoint(last, to))) continue;
+    last = to;
+    for (const candidate of radiiToTry(model, s, rotation, pen, to)) {
+      const drawn = arcToCenter(pen, candidate);
+      if (drawn && arcGap(drawn, model) <= tolerance) return candidate;
     }
   }
-  return best;
+  return { ...s, to: moved };
 }
 
 /**

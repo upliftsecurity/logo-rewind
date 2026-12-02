@@ -46,7 +46,8 @@ function arcShape(cx: number, cy: number, rx: number, ry: number, rotation: numb
  * both fill rules; own and shared gradients, including shared gradients over
  * turned shapes; straight, circular and oval fades; fades to transparent; a
  * gradient with a skewing transform; a segment rounding shrinks to nothing;
- * and arcs about a half ellipse, which rounding alone would move. The box
+ * and arcs that rounding their numbers alone would move: about a half
+ * ellipse, and nearly all the way round. The box
  * starts at 37.4, 21.6, so export has to move it.
  */
 export function everyKind(): LogoDocument {
@@ -89,6 +90,8 @@ export function everyKind(): LogoDocument {
     ['dome', path('M300.004 60.0049 A15 15 0 0 1 340.0049 60.0049 Z'), solid('#011e50'), '#011e50'],
     // ...and a turned ellipse arc a little over half way round.
     ['lens', arcShape(650, 455, 40, 20, 20, 0.3, Math.PI + 0.03), shared('sheen'), '#9f82fb'],
+    // A ring with a gap of 0.1°: its ends 0.05 apart, which rounding would turn and swing the circle about.
+    ['gapped-ring', arcShape(200.1234, 120.5678, 30, 30, 0, 0.7, 2 * Math.PI - (0.1 * Math.PI) / 180), solid('#ef476f'), '#ef476f'],
   ];
   return {
     version: 'every-kind',

@@ -71,24 +71,35 @@ const flatSvg = exportSvg(doc, { version: 'flat' });
 - **Rounding.** Coordinates and lengths to 0.01
   (`SVG_EXPORT.COORDINATE_PLACES`); stop offsets and opacities to 0.001
   (`SVG_EXPORT.FINE_PLACES`); angles to 0.0001° (`SVG_EXPORT.ANGLE_PLACES`):
-  rounding one moves a corner 2,000 units from its centre at most 0.002. A rectangle's edges are rounded rather
-  than its width and height, so shapes that share an edge still do. A path
-  segment that rounding shrinks to nothing is dropped, and so is a shape left
-  with nothing to draw. Export adds no points. Every outline is drawn within
-  0.015 of the model's (`SVG_EXPORT.OUTLINE_TOLERANCE`).
+  rounding one moves a corner 2,000 units from its centre at most 0.002. A
+  rectangle's edges are rounded rather than its width and height, so shapes
+  that share an edge still do. A path segment that rounding shrinks to
+  nothing is dropped, and so is a shape left with nothing to draw. Export
+  adds no points. Every outline is drawn within 0.015 of the model's
+  (`SVG_EXPORT.OUTLINE_TOLERANCE`); an arc's end and radii keep more places
+  where that takes them (below).
 - **Arcs.** Rounding an arc's numbers isn't always enough to keep it in
-  place. When its radius just fits its ends, as in a half circle, moving an
-  end or the radius by 0.005 moves its centre by about √(2·r·0.005): 0.7 at
-  r = 50. So an arc's radii are chosen to keep it drawn where the model's is.
-  An arc within reach of a half ellipse gets radii a hair under fitting its
-  rounded ends. SVG scales radii too small for their ends up until they fit,
-  so every viewer draws the exact half (a half circle of radius 87.2 is
-  written with 87.19). Otherwise the model's radii, rounded, are kept if they
-  draw close enough. If they don't, the radii are those of the ellipse
-  through the rounded ends whose centre is nearest the model's, with the
-  places that keep it there, such as `39.997`. An arc that goes nearly all the
-  way round, with ends that round to the same point, keeps its end beside its
-  start with the places it needs.
+  place, in two cases. When its radius just fits its ends, as in a half
+  circle, moving an end or the radius by 0.005 moves its centre by about
+  √(2·r·0.005): 0.7 at r = 50. And an arc's centre lies on the line square
+  across the middle of its chord. When its ends are close, as in a ring with
+  a small gap, rounding them turns that line and swings the centre about
+  them, by tens of units for a 0.01 chord. So each arc is written to draw
+  where the model's does:
+  - Its end is first tried rounded. If no radii below keep the arc in place,
+    the end keeps its offset from where the arc starts, exactly as in the
+    model, with 3 places and then more, up to 12 (`186.1037 118.8499` on a
+    ring whose gap is 0.05 across).
+  - For each end, the radii tried in order are: radii a hair under fitting
+    the ends, for an arc within reach of a half ellipse (SVG scales radii
+    too small for their ends up until they fit, so every viewer draws the
+    exact half, and a half circle of radius 87.2 is written with 87.19); the
+    model's radii, rounded; and those of the ellipse through the ends whose
+    centre is nearest the model's, with up to 8 places (`39.997`).
+  - The first that draws within 0.015 is written. If none does, the model's
+    arc itself is written, moved with its start, with every place its
+    numbers have. Rounding moved the start at most 0.0071 (0.005 on each
+    axis), so that always draws close enough.
 - **Gradients.** Every gradient is in `userSpaceOnUse`, the file's own
   coordinates, with its 2–3 stops, each with its own opacity.
   - A shape's own gradient sits on the shape's box in the model; export

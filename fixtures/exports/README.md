@@ -8,7 +8,7 @@ editable, gradients included. The rules they follow are in
 
 | Files | Made from |
 |-------|-----------|
-| `every-kind.svg`, `every-kind-flat.svg` | A hand-made document with every shape and paint kind: ellipses and rectangles, turned and not, a rounded rectangle, paths with lines, arcs and curves under both fill rules, the shapes' own gradients and shared ones (also on turned shapes), straight, circular and oval fades, and fades to transparent. |
+| `every-kind.svg`, `every-kind-flat.svg` | A hand-made document with every shape and paint kind: ellipses and rectangles, turned and not, a rounded rectangle, paths with lines, arcs and curves under both fill rules, the shapes' own gradients and shared ones (also on turned shapes), straight, circular and oval fades, fades to transparent, and arcs about a half circle and nearly all the way round. |
 | `concept-a-lotus.svg`, `concept-a-lotus-flat.svg` | Phase 0's Claude redraw of the lotus, read into the model, its backdrop rectangle taken out. |
 | `concept-c-kansei.svg`, `concept-c-kansei-flat.svg` | Phase 0's Claude redraw of Kansei, the same way. |
 

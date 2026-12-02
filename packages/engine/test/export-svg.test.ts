@@ -252,7 +252,7 @@ describe('exportSvg: fixtures', () => {
     }
   });
 
-  it.each(cases)('%s, %s: coordinates to 0.01, offsets and opacities to 0.001, angles to 0.0001', (_name, version, doc) => {
+  it.each(cases)('%s, %s: coordinates to 0.01 (an arc\'s end and radii as they need), offsets and opacities to 0.001, angles to 0.0001', (_name, version, doc) => {
     const { all } = exported(doc, version);
     const COORDS = ['x', 'y', 'width', 'height', 'cx', 'cy', 'r', 'rx', 'ry', 'x1', 'y1', 'x2', 'y2'];
     const FINE = ['offset', 'stop-opacity', 'fill-opacity'];
@@ -265,10 +265,9 @@ describe('exportSvg: fixtures', () => {
       const d = attr(e, 'd');
       if (d === undefined) continue;
       for (const c of parsePathData(d)) {
-        for (const s of c.segments) {
-          const pts = s.kind === 'cubic' ? [c.start, s.c1, s.c2, s.to] : [c.start, s.to];
-          for (const p of pts) for (const v of [p.x, p.y]) expect(decimals(String(v))).toBeLessThanOrEqual(2);
-        }
+        // An arc's end may keep more places, to keep a short chord where the model has it (docs/EXPORT.md, "Arcs").
+        const pts = [c.start, ...c.segments.flatMap((s) => (s.kind === 'cubic' ? [s.c1, s.c2, s.to] : s.kind === 'line' ? [s.to] : []))];
+        for (const p of pts) for (const v of [p.x, p.y]) expect(decimals(String(v)), d).toBeLessThanOrEqual(2);
       }
       expect(d).toMatch(/^M[^a-zHVSQT]*$/);
     }
@@ -440,6 +439,18 @@ describe('exportSvg: edge cases', () => {
     expect(outlineGap(drawnOutline(doc.shapes[0]!.geometry, -box.x, -box.y), drawnOutline(exportedOutlines(exportSvg(doc)).get('card')!, 0, 0))).toBeLessThanOrEqual(REACH);
   });
 
+  it("an arc whose ends are close but round apart keeps its chord, so the circle doesn't swing about them", () => {
+    // Rounded, the 0.011-long chord would turn 26° and draw the circle 26 units off.
+    const doc = arcDoc('M100.004 50.0049 A50 50 0 1 1 100.0151 50.0051 Z');
+    doc.shapes.push({ ...doc.shapes[0]!, id: 'anchor', order: 1, geometry: { kind: 'rect', x: 0, y: 0, width: 1, height: 1, rotation: 0 } });
+    const { contour } = writtenArc(doc);
+    const to = contour.segments[0]!.to;
+    expect(to.x - contour.start.x).toBeCloseTo(0.0111, 9);
+    expect(to.y - contour.start.y).toBeCloseTo(0.0002, 9);
+    const box = logoBounds(doc)!;
+    expect(outlineGap(drawnOutline(doc.shapes[0]!.geometry, -box.x, -box.y), drawnOutline(exportedOutlines(exportSvg(doc)).get('card')!, 0, 0))).toBeLessThanOrEqual(REACH);
+  });
+
   it('an arc that goes nearly all the way round keeps its end beside its start', () => {
     // Its ends round to the same point, which would draw nothing.
     const doc = arcDoc('M150 100 A50 50 0 1 1 150.003 100.001 Z');
@@ -466,6 +477,52 @@ describe('exportSvg: edge cases', () => {
     const doc = card({ kind: 'rect', x: 0, y: 0, width: 100, height: 50, rotation: 0 }, { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 });
     doc.shapes.push({ ...doc.shapes[0]!, id: 'speck', order: 1, geometry: { kind: 'circle', cx: 20, cy: 20, r: 0.004 } });
     expect(exported(doc, 'gradient').drawn.map((e) => attr(e, 'id'))).toEqual(['card']);
+  });
+});
+
+describe('exportSvg: arcs', () => {
+  // A fixed sequence of numbers in [0, 1), so the arcs are the same on every run.
+  let seed = 12345;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const black = { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 } as const;
+  const degrees = (d: number) => (d * Math.PI) / 180;
+  const SWEEPS = [10, 45, 90, 179.9, 180, 180.1, 270, 300, 330, 350, 359, 359.9, 359.99].map(degrees);
+  const arcs = SWEEPS.flatMap((sweep) =>
+    [3, 20, 50, 200].flatMap((r) =>
+      [1, 0.6].map((ratio) => {
+        const arc = {
+          cx: 300 + 400 * next(),
+          cy: 300 + 400 * next(),
+          rx: r * (1 + next() * 1e-3),
+          ry: r * ratio,
+          rotation: ratio === 1 ? 0 : 360 * next(),
+          startAngle: 2 * Math.PI * next(),
+          sweepAngle: next() < 0.5 ? sweep : -sweep,
+        };
+        const to = pointOnCenterArc(arc, arc.startAngle + arc.sweepAngle);
+        const segment: ArcSegment = { kind: 'arc', rx: arc.rx, ry: arc.ry, rotation: arc.rotation, largeArc: sweep > Math.PI, sweep: arc.sweepAngle > 0, to };
+        return [`${((sweep * 180) / Math.PI).toFixed(2)}° r ${r} ratio ${ratio}`, pointOnCenterArc(arc, arc.startAngle), segment] as const;
+      }),
+    ),
+  );
+
+  it.each(arcs)('%s: drawn within 0.015 of the model, wherever it sits off the grid', (_name, start, segment) => {
+    const doc: LogoDocument = {
+      version: 'v',
+      width: 1000,
+      height: 1000,
+      background: null,
+      layers: [],
+      gradients: [],
+      regions: [],
+      shapes: [
+        // Holds the box at 0 0, so the arc's numbers are rounded where they are.
+        { id: 'anchor', order: 0, geometry: { kind: 'rect', x: 0, y: 0, width: 1, height: 1, rotation: 0 }, paint: black, flat: black },
+        { id: 'arc', order: 1, geometry: { kind: 'path', fillRule: 'nonzero', contours: [{ start, segments: [segment], closed: false }] }, paint: black, flat: black },
+      ],
+    };
+    const written = exportedOutlines(exportSvg(doc)).get('arc')!;
+    expect(outlineGap(drawnOutline(doc.shapes[1]!.geometry, 0, 0), drawnOutline(written, 0, 0))).toBeLessThanOrEqual(REACH);
   });
 });
 
