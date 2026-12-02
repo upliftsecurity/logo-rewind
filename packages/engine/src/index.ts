@@ -1,7 +1,7 @@
 // @logo-rewind/engine: the document model, SVG reading and writing, image
-// input, measurements, and separating an image into shapes and their paint.
-// No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the model
-// or SVG.
+// input, measurements, separating an image into shapes and their paint, and
+// the timeline of versions. No UI, no DOM, no Canvas: it takes RGBA pixel
+// buffers and returns the model or SVG.
 
 export type * from './model/types.ts';
 export { colorToHex, colorsEqual, isValidColor, parseCssColor, type ParsedColor } from './model/color.ts';
@@ -16,7 +16,7 @@ export {
   ownGradientElementId,
   validateDocument,
 } from './model/validate.ts';
-export { StepRegistry, type JsonValue, type Step, type StepKind } from './model/step.ts';
+export { StepRegistry, labelFromKind, type JsonValue, type Step, type StepKind } from './model/step.ts';
 
 export { createImage, hasTransparency, resizeArea } from './image/image.ts';
 export { SOURCE_LAYER_ID, WORKING_SIZE, createDocument, prepareImage, type PreparedImage } from './image/prepare.ts';
@@ -77,3 +77,16 @@ export { JOIN } from './separate/join.ts';
 export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit } from './separate/paint.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
+
+export { OPEN_STEP, Timeline, type OpenedImage, type TimelineOptions } from './timeline/timeline.ts';
+export {
+  MemoryStore,
+  TimelineStoreError,
+  type TimelineRecord,
+  type TimelineStore,
+  type TimelineSummary,
+  type VersionEntry,
+  type VersionRecord,
+} from './timeline/store.ts';
+export { PixelIds, type PixelArray, type PixelRef, type StoredDocument, type StoredPixels, type StoredValue } from './timeline/snapshot.ts';
+export { labelColor, shapeMap, sourcePlacement, versionPicture, type PictureContent, type VersionPicture } from './timeline/picture.ts';

@@ -168,16 +168,73 @@ records how one version was made from another:
 ```
 
 `params` must be plain JSON, so a timeline can be saved and loaded. A step
-whose `input` is `null` starts a timeline (opening an image). A `StepRegistry`
-holds the code for each step kind:
+whose `input` is `null` starts a timeline: its kind is `open`, the opening of
+an image, which nothing runs again. A `StepRegistry` holds the code for each
+step kind:
 
 - `apply(kind, params, input, outputVersion)` runs a step and returns the
   step and the new document.
+- `label(kind, params, output)` gives the line the timeline shows for a step
+  that has run (below).
 - `replay(step, input)` runs a recorded step again on its input version.
 
-Running a step on an older version is how a timeline branches. Step code must
-not change its input. The timeline itself (storing versions, comparing them)
-is phase 6's.
+### What a step kind must do
+
+Every phase's steps follow these rules, so the timeline can keep every
+version:
+
+- **Leave its input alone.** `run(input, params)` returns a new document and
+  changes nothing in `input`. It is synchronous.
+- **Reuse the pixels it keeps.** A layer whose pixels the step doesn't change
+  keeps the same typed array (it may still get new bounds, as `source` does
+  in separation). Pixels it changes go in a new array; an array is never
+  edited once a version holds it. The timeline tells arrays apart by
+  identity, so one kept array is stored once for every version that keeps
+  it, and a copied one is stored again.
+- **Keep the `source` layer.** Every version keeps the opened image as the
+  `source` layer, and its bounds place that image in the version's logo
+  coordinates. That is how versions whose coordinates differ, such as before
+  and after separation crops the logo, are lined up to compare.
+- **Hold plain data.** Apart from typed arrays, a document holds only plain
+  objects, arrays, strings, numbers, booleans, `null` and `undefined`.
+- **Optionally, label itself.** A kind's `label(params, output)` gives a
+  short line such as "Merged shapes 3 and 4" or "Separated into 11 shapes",
+  made once the step has run so it can use the version made. A kind without
+  one is shown by its name: `merge-shapes` as "Merge shapes".
+
+The timeline gives each version its id, and a step's own `version` is
+replaced. A step that throws, or makes a document `validateDocument()`
+rejects or that holds more than plain data, adds no version: its error's
+message is shown to the user as it is.
+
+### The timeline
+
+A `Timeline` keeps every version of one opened image as a tree. Opening the
+image makes the first version; `apply(kind, params)` runs a step on the
+current version and makes the result current. Running a step on a version
+that already has later ones starts a branch, and the later ones stay on
+theirs. `goTo(version)` makes any version current; `back()` goes to the
+version the current one was made from, and `forward()` to the child last
+current under it (or its newest).
+
+Every version is **stored whole**: going back loads it, and never runs a
+step again, so a step doesn't have to give the same result twice. A version
+is stored as its plain data, with each typed array replaced by a reference
+(`{ $pixels: id }`), and the arrays are stored apart, once per timeline. A
+`TimelineStore` keeps them: `MemoryStore` in memory, or the app's IndexedDB
+store. A store saves a version, the arrays it adds and the timeline's record
+all at once, and refuses a version whose parent or arrays it doesn't hold.
+
+If the store refuses a save (the disk is full, say), the step still
+succeeds, and the timeline stops saving: that version and every later one
+stay in memory only, and `notSaving` holds the store's error. What was saved
+before stays, so a reload comes back at the last version saved.
+
+`versionPicture(document)` says what a version shows: its shapes if it has
+any; otherwise its shape-label map, each label in its flat colour and the
+background in the document's background colour; otherwise the opened image.
+`sourcePlacement(document)` is the matrix from the version's logo
+coordinates to the opened image's pixels.
 
 ## Validity
 

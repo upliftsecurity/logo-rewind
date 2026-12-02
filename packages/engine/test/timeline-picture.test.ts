@@ -1,0 +1,144 @@
+import { describe, expect, test } from 'vitest';
+import {
+  SEPARATION_LAYERS,
+  StepRegistry,
+  applyToPoint,
+  createDocument,
+  createImage,
+  labelColor,
+  separateStep,
+  shapeMap,
+  sourcePlacement,
+  versionPicture,
+  type LabelLayer,
+  type LogoDocument,
+  type Shape,
+} from '../src/index.ts';
+
+const opened = (): LogoDocument => createDocument(createImage(8, 6, [10, 20, 30, 255]), 'v0');
+
+const circle: Shape = {
+  id: 'dot',
+  order: 0,
+  geometry: { kind: 'circle', cx: 4, cy: 3, r: 2 },
+  paint: { kind: 'solid', color: { r: 255, g: 0, b: 0 }, opacity: 1 },
+  flat: { kind: 'solid', color: { r: 255, g: 0, b: 0 }, opacity: 1 },
+};
+
+function labels(data: number[], paints?: LabelLayer['paints']): LabelLayer {
+  const layer: LabelLayer = { kind: 'labels', id: 'shapes', bounds: { x: 1, y: 1, width: 2, height: 2 }, width: 2, height: 2, data: new Uint16Array(data) };
+  if (paints) layer.paints = paints;
+  return layer;
+}
+
+const pixel = (data: Uint8ClampedArray, i: number) => [...data.subarray(i * 4, i * 4 + 4)];
+
+describe('what a version shows', () => {
+  test('the opened image, as it is, before there are shapes or a label map', () => {
+    const doc = opened();
+    const picture = versionPicture(doc);
+    expect(picture).toMatchObject({ width: 8, height: 6, background: null, placement: [1, 0, 0, 1, 0, 0] });
+    expect(picture.content.kind).toBe('image');
+    if (picture.content.kind !== 'image') return;
+    expect(picture.content.image).toBe((doc.layers[0] as { image: unknown }).image);
+    expect(picture.content.bounds).toEqual({ x: 0, y: 0, width: 8, height: 6 });
+  });
+
+  test('the shape map once there is one: flat colours, and label 0 in the background colour', () => {
+    const doc: LogoDocument = {
+      ...opened(),
+      background: { r: 250, g: 250, b: 250 },
+      layers: [
+        ...opened().layers,
+        labels(
+          [0, 1, 2, 3],
+          [1, 2].map((labelId) => ({
+            labelId,
+            flat: { kind: 'solid' as const, color: { r: labelId, g: 100, b: 200 }, opacity: labelId === 2 ? 0.5 : 1 },
+            kind: 'solid' as const,
+            fit: { kind: 'solid' as const, color: { r: labelId, g: 100, b: 200 }, opacity: 1 },
+            fitMean: 0,
+            fitP95: 0,
+          })),
+        ),
+      ],
+    };
+    const picture = versionPicture(doc);
+    expect(picture.background).toEqual({ r: 250, g: 250, b: 250 });
+    expect(picture.content.kind).toBe('shape-map');
+    if (picture.content.kind !== 'shape-map') return;
+    expect(picture.content.bounds).toEqual({ x: 1, y: 1, width: 2, height: 2 });
+    const { data } = picture.content.image;
+    expect(pixel(data, 0)).toEqual([250, 250, 250, 255]);
+    expect(pixel(data, 1)).toEqual([1, 100, 200, 255]);
+    expect(pixel(data, 2)).toEqual([2, 100, 200, 128]);
+    // Label 3 has no paint: a colour of its own.
+    const c = labelColor(3);
+    expect(pixel(data, 3)).toEqual([c.r, c.g, c.b, 255]);
+  });
+
+  test('a shape map without paints or a background: distinct colours, the background transparent', () => {
+    const image = shapeMap(labels([0, 1, 2, 2]), null);
+    expect(pixel(image.data, 0)).toEqual([0, 0, 0, 0]);
+    expect(pixel(image.data, 1)).not.toEqual(pixel(image.data, 2));
+    expect(pixel(image.data, 2)).toEqual(pixel(image.data, 3));
+    // Neighbouring labels' colours differ clearly.
+    for (let l = 1; l < 50; l++) {
+      const [a, b] = [labelColor(l), labelColor(l + 1)];
+      expect(Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b)).toBeGreaterThan(60);
+    }
+  });
+
+  test('its shapes once it has any, as SVG without the raster layers', () => {
+    const doc: LogoDocument = { ...opened(), layers: [...opened().layers, labels([0, 1, 1, 0])], shapes: [circle] };
+    const picture = versionPicture(doc);
+    expect(picture.content.kind).toBe('shapes');
+    if (picture.content.kind !== 'shapes') return;
+    expect(picture.content.svg).toContain('<circle');
+    expect(picture.content.svg).not.toContain('lr:layer');
+    expect(picture.content.svg).toContain('viewBox="0 0 8 6"');
+  });
+
+  test('nothing to show for a document with no shapes, label map or opened image', () => {
+    expect(versionPicture({ ...opened(), layers: [] })).toMatchObject({ placement: null, content: { kind: 'empty' } });
+  });
+});
+
+describe('lining versions up on the opened image', () => {
+  test('a cropped and scaled version maps back to where it came from', () => {
+    // The opened image (8 × 6) cropped to x 2–6, y 1–5 and scaled up 3 times:
+    // the source layer now sits at (-6, -3), 24 × 18.
+    const doc = opened();
+    const cropped: LogoDocument = {
+      ...doc,
+      width: 12,
+      height: 12,
+      layers: [{ ...(doc.layers[0] as LogoDocument['layers'][0]), bounds: { x: -6, y: -3, width: 24, height: 18 } }],
+    };
+    const m = sourcePlacement(cropped)!;
+    expect(applyToPoint(m, { x: 0, y: 0 })).toEqual({ x: 2, y: 1 });
+    expect(applyToPoint(m, { x: 12, y: 12 })).toEqual({ x: 6, y: 5 });
+  });
+
+  test("phase 2's separation: the shape map lines up with the shape in the opened image to within 1 px", { timeout: 120_000 }, () => {
+    // A red square at x 150–349, y 80–279 on white, in a 600 × 400 image.
+    const image = createImage(600, 400, [255, 255, 255, 255]);
+    for (let y = 80; y < 280; y++) for (let x = 150; x < 350; x++) image.data.set([220, 30, 30, 255], (y * 600 + x) * 4);
+    const { document } = new StepRegistry().register(separateStep).apply('separate', {}, createDocument(image, 'v0'), 'v1');
+    const map = document.layers.find((l): l is LabelLayer => l.kind === 'labels' && l.id === SEPARATION_LAYERS.labels)!;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        if (!map.data[y * map.width + x]) continue;
+        [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x + 1), Math.max(y1, y + 1)];
+      }
+    }
+    const m = sourcePlacement(document)!;
+    const toOpened = (x: number, y: number) => applyToPoint(m, { x: map.bounds.x + (x * map.bounds.width) / map.width, y: map.bounds.y + (y * map.bounds.height) / map.height });
+    const a = toOpened(x0, y0);
+    const b = toOpened(x1, y1);
+    for (const [got, want] of [[a.x, 150], [a.y, 80], [b.x, 350], [b.y, 280]] as const) expect(Math.abs(got - want)).toBeLessThanOrEqual(1);
+    // Separation cropped and scaled, so this test is about something.
+    expect(document.width).not.toBe(600);
+  });
+});
