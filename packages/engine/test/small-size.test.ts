@@ -293,6 +293,49 @@ describe('what does not warn', () => {
     expect(warningsIn(view!, { x: 0, y: 0, width: 32, height: 32 })).toEqual([]);
   });
 
+  // Features on the top edge of a 6 by 7 px body, each in a cell 12 target px
+  // across: stubs and notches as wide at their end as where they start warn
+  // once they are longer than a bump; tapering tips and wedges within 2 px of
+  // the body don't.
+  type Feature = (p: (x: number, y: number) => [number, number]) => Array<[number, number]>;
+  const turn = (pts: Array<[number, number]>, deg: number): Array<[number, number]> => {
+    const a = (deg * Math.PI) / 180;
+    return pts.map(([x, y]) => [6 + (x - 6) * Math.cos(a) - (y - 4) * Math.sin(a), 4 + (x - 6) * Math.sin(a) + (y - 4) * Math.cos(a)]);
+  };
+  const body: Array<[number, number]> = [[9, 4], [9, 11], [3, 11], [3, 4]];
+  /** The body with `top` (points left to right along y = 4, cell px) in its top edge. */
+  const withTop = (top: Array<[number, number]>) => [[3, 4], ...top, ...body] as Array<[number, number]>;
+  const half = (deg: number, h: number) => h * Math.tan(((deg / 2) * Math.PI) / 180);
+  const features: Array<[string, 'thin' | 'gap' | null, Array<Array<[number, number]>>]> = [
+    ['a stub 0.5 px wide and 1.5 px long', 'thin', [body, [[5.75, 2.5], [6.25, 2.5], [6.25, 4.1], [5.75, 4.1]]]],
+    ['a stub 0.5 px wide and 0.9 px long, turned 45°', 'thin', [body, turn([[5.75, 3.1], [6.25, 3.1], [6.25, 4.1], [5.75, 4.1]], 45)]],
+    ['a notch 0.5 px wide and 1.5 px deep', 'gap', [withTop([[5.75, 4], [5.75, 5.5], [6.25, 5.5], [6.25, 4]])]],
+    ['a notch 0.3 px wide and 1 px deep', 'gap', [withTop([[5.85, 4], [5.85, 5], [6.15, 5], [6.15, 4]])]],
+    ['a spike of 25°', null, [withTop([[6 - half(25, 3.5), 4], [6, 0.5], [6 + half(25, 3.5), 4]])]],
+    ['a V cut of 25°', null, [withTop([[6 - half(25, 3.5), 4], [6, 7.5], [6 + half(25, 3.5), 4]])]],
+    ['a bump 0.8 px wide and 0.4 px high', null, [body, [[5.6, 3.6], [6.4, 3.6], [6.4, 4.1], [5.6, 4.1]]]],
+    ['a dent 0.8 px wide and 0.4 px deep', null, [withTop([[5.6, 4], [5.6, 4.4], [6.4, 4.4], [6.4, 4]])]],
+  ];
+  for (const side of [16, 32, 128, 512]) {
+    it(`at ${side} px: stubs and notches longer than a bump warn, but not tapering tips, wedges, bumps or dents`, { timeout: 120_000 }, async () => {
+      const perRow = Math.floor(side / 12);
+      for (let first = 0; first < features.length; first += perRow * perRow) {
+        const L = new Layout(side);
+        const batch = features.slice(first, first + perRow * perRow);
+        batch.forEach(([, , polygons], i) => {
+          const x = (i % perRow) * 12;
+          const y = Math.floor(i / perRow) * 12;
+          for (const pts of polygons) L.polygon([pts.map(([px, py]) => [x + px, y + py] as [number, number])]);
+        });
+        const [view] = await check(L.document(), side);
+        batch.forEach(([name, want], i) => {
+          const area = { x: (i % perRow) * 12, y: Math.floor(i / perRow) * 12, width: 12, height: 12 };
+          expect(warningsIn(view!, area).map((w) => w.kind), `${name} at ${side} px`).toEqual(want ? [want] : []);
+        });
+      }
+    });
+  }
+
   it('a thin part drawn under 2:1, or a gap beside one; they warn as low contrast instead', async () => {
     const L = new Layout(32);
     L.rect(4, 4, 0.5, 6, solidPaint(grey(235))); // a pale thin bar: 1.2:1 on white

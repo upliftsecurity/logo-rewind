@@ -41,21 +41,24 @@ export const SMALL_SIZE = {
   FAINT: 2,
   /**
    * Tapering tips. A thin part meeting thick logo in one place is a tip when
-   * it reaches no further than TIP_SHORT from it along itself, or no further than
+   * it tapers (it fills no more than TAPER of its reach by its width) and
+   * reaches no further than TIP_SHORT from it along itself, or no further than
    * TIP_REACH where the logo is at least TIP_BODY thick within TIP_LOOK of
    * where they meet: then it ends a part big enough to show, and a longer
    * tip of a smaller part is most of it. All in target px. A gap meeting wide
-   * background in one place is a wedge by the same numbers.
+   * background in one place is a wedge by the same numbers. A stub or notch
+   * as wide at its end as where it starts fills all of it, and counts.
    */
   TIP_SHORT: 1,
   TIP_REACH: 2,
   TIP_BODY: 2.3,
   TIP_LOOK: 3,
+  TAPER: 0.8,
   /**
-   * A thin part (gap) meeting thick logo (wide background) in two or more
-   * places, shorter than this along its length (its area over its width,
-   * target px), is a narrowing that falls within a pixel or two: it doesn't
-   * count.
+   * A thin part (gap) meeting thick logo (wide background) shorter than this
+   * along its length (its area over its width, target px) falls within a pixel
+   * or two: it doesn't count. In two or more places it is a narrowing; in one
+   * place, a bump or a dent, within the tip's reach.
    */
   NARROWING: 0.7,
   /** Thick spots (wide spots of background) under this many target px² join the thin parts (gaps) around them. */
@@ -268,12 +271,15 @@ function partPixels(a: SideAnalysis, keys: readonly number[]): number[] {
   return [...out].sort((p, q) => p - q);
 }
 
-/** Whether a part warns at all, before the background is known: specks, tapering tips and short narrowings don't. */
+/** Whether a part warns at all, before the background is known: specks, tapering tips, and short bumps, dents and narrowings don't. */
 export function partCounts(part: Part): boolean {
   const S = SMALL_SIZE;
   if (part.area < S.SPECK_AREA) return false;
-  if (part.contacts === 1 && (part.reach <= S.TIP_SHORT || (part.reach <= S.TIP_REACH && part.big))) return false;
-  if (part.contacts >= 2 && part.width > 0 && part.area / part.width <= S.NARROWING) return false;
+  const short = part.width > 0 && part.area / part.width <= S.NARROWING;
+  if (part.contacts === 1 && (part.reach <= S.TIP_SHORT || (part.reach <= S.TIP_REACH && part.big))) {
+    if (short || part.area <= S.TAPER * part.reach * part.width) return false;
+  }
+  if (part.contacts >= 2 && short) return false;
   return true;
 }
 
