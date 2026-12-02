@@ -16,7 +16,7 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 | `fixtures/logos/` | The test logos: each logo's image and manifest ([README](../fixtures/logos/README.md)). |
 | `fixtures/exports/` | The clean SVGs and favicon sets exported from the model fixtures, for the owner's check in Figma, Inkscape and browser tabs ([README](../fixtures/exports/README.md)). |
 | `scripts/` | Repository checks: the engine's import boundary and the license allowlist, with their own tests. |
-| `docs/` | This page, the document model, and how results are measured. |
+| `docs/` | This page, the document model, how results are measured, exporting, and the small-size check. |
 | `experiments/` | Experiments (phase 0). Each has its own `package.json` and CI workflow and is not part of the product's build. |
 
 ## Tools
@@ -76,6 +76,11 @@ connector) gets the same results.
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark
   colours and its zip. [EXPORT.md](EXPORT.md) gives the rules.
+- **Small sizes.** `checkSmallSizes()` (code in `packages/engine/src/small/`)
+  draws the logo without its background at icon sizes, densities,
+  backgrounds and versions, and warns about thin parts, gaps that close and
+  low contrast there. [SMALL-SIZES.md](SMALL-SIZES.md) gives the rules and
+  their numbers.
 - **The timeline.** `Timeline` (code in `packages/engine/src/timeline/`)
   keeps every version of a logo as a tree of steps, each version stored
   whole, with the pixel arrays versions share stored once. Where it stores

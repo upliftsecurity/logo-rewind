@@ -9,6 +9,7 @@ export { IDENTITY, applyToPoint, determinant, invert, isIdentity, multiply, rota
 export { arcToCenter, geometryTransform, localBounds, pointOnCenterArc, rotationCenter, type CenterArc } from './model/geometry.ts';
 export { transformEllipse, transformGeometry, typedToPath } from './model/transform-geometry.ts';
 export { boxToLogo, gradientInShapeSpace, ownGradientFromLogoSpace, ownGradientToLogoSpace } from './model/gradient.ts';
+export { flatVersion } from './model/flat.ts';
 export {
   ID_PATTERN,
   InvalidDocumentError,
@@ -111,6 +112,22 @@ export {
 } from './export/favicon.ts';
 export { encodeIco, type IcoImage } from './export/ico.ts';
 export { crc32, encodeZip, type ZipEntry } from './export/zip.ts';
+
+export {
+  SMALL_SIZE,
+  SMALL_SIZES,
+  SMALL_SIZE_DENSITIES,
+  checkSmallSizes,
+  tabBackgrounds,
+  type Refinement,
+  type SmallSizeOptions,
+  type SmallSizeReport,
+  type SmallSizeVersion,
+  type SmallSizeView,
+  type SmallSizeWarning,
+  type SmallSizeWarningKind,
+} from './small/check.ts';
+export { BACKGROUND_DELTA_E, backgroundColor } from './small/backdrop.ts';
 
 export { OPEN_STEP, Timeline, type OpenedImage, type TimelineOptions } from './timeline/timeline.ts';
 export {
