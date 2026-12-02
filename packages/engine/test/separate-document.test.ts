@@ -46,6 +46,7 @@ describe('the separate step', { timeout: 300_000 }, () => {
 
   test('records itself as a step and writes a valid document', () => {
     expect(step).toEqual({ kind: 'separate', params: {}, input: 'opened', output: 'separated' });
+    expect(new StepRegistry().register(separateStep).label('separate', {}, doc)).toBe('Separated into 2 shapes');
     expect(doc.version).toBe('separated');
     expect(validateDocument(doc)).toEqual([]);
     expect(doc.background).toEqual({ r: 254, g: 254, b: 254 });

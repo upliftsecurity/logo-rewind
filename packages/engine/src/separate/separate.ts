@@ -199,4 +199,9 @@ function sourceBounds(image: RgbaImage, crop: Crop): ImageLayer['bounds'] {
 export const separateStep: StepKind<Record<string, never>> = {
   kind: 'separate',
   run: (input) => separate(input),
+  label: (_params, output) => {
+    const labels = output.layers.find((l): l is LabelLayer => l.kind === 'labels' && l.id === SEPARATION_LAYERS.labels);
+    const n = labels?.paints?.length ?? 0;
+    return `Separated into ${n} ${n === 1 ? 'shape' : 'shapes'}`;
+  },
 };
