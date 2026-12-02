@@ -16,10 +16,25 @@ export interface Step<P extends JsonValue = JsonValue> {
   output: VersionId;
 }
 
-/** How to run one kind of step. `run` must not change its input. */
+/**
+ * How to run one kind of step. `run` must not change its input: it reuses the
+ * pixel arrays it leaves unchanged and puts any it changes in new arrays (see
+ * docs/DOCUMENT-MODEL.md, "Steps and versions").
+ */
 export interface StepKind<P extends JsonValue = JsonValue> {
   kind: string;
   run(input: LogoDocument, params: P): LogoDocument;
+  /**
+   * A short line for the timeline, such as "Merged shapes 3 and 4", made once
+   * the step has run, so it can use the params, the version made, or both.
+   */
+  label?(params: P, output: LogoDocument): string;
+}
+
+/** A label made from a kind's name, for a kind that gives none: "merge-shapes" is "Merge shapes". */
+export function labelFromKind(kind: string): string {
+  const words = kind.replace(/[-_.]+/g, ' ').trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : kind;
 }
 
 /** The step kinds a timeline can replay, by name. */
@@ -49,6 +64,16 @@ export class StepRegistry {
   ): { step: Step<P>; document: LogoDocument } {
     const document = this.run(kind, params, input, output);
     return { step: { kind, params: structuredJson(params), input: input.version, output }, document };
+  }
+
+  /**
+   * The timeline's label for a step that has run: its kind's own label, or
+   * one made from the kind's name when the kind gives none or isn't
+   * registered.
+   */
+  label(kind: string, params: JsonValue, output: LogoDocument): string {
+    const k = this.kinds.get(kind);
+    return k?.label ? k.label(params, output) : labelFromKind(kind);
   }
 
   /** Runs a recorded step again on its input version, producing its output version. */

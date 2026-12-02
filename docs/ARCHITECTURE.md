@@ -9,7 +9,7 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 
 | Path | What |
 |------|------|
-| `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, the measuring tools, and separation (splitting an image into shapes and their paint). No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
+| `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, the measuring tools, separation (splitting an image into shapes and their paint), and the timeline of versions. No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
 | `packages/raster-node` | `@logo-rewind/raster-node`: the engine's rasterizer for Node, used by tests and, later, command-line tools. |
 | `packages/fixtures` | `@logo-rewind/fixtures`: the test logos' manifest format and its checks, and a Node reader for them. |
 | `apps/web` | `@logo-rewind/web`: the browser app, with its browser tests in `e2e/`. |
@@ -66,6 +66,13 @@ connector) gets the same results.
   tests check that it still gives phase 0's results on phase 0's fixtures.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set. [EXPORT.md](EXPORT.md) gives the rules.
+- **The timeline.** `Timeline` (code in `packages/engine/src/timeline/`)
+  keeps every version of a logo as a tree of steps, each version stored
+  whole, with the pixel arrays versions share stored once. Where it stores
+  them sits behind an interface, `TimelineStore`: the engine has one in
+  memory, and the app keeps history in IndexedDB. The rules every step kind
+  follows so the timeline can keep its versions are in
+  [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Steps and versions".
 
 ### How the boundary is enforced
 

@@ -1,0 +1,112 @@
+// What a version looks like, for the timeline and for comparing versions:
+// its shapes once it has any; before that, its shape-label map with each
+// shape in its flat colour; before that, the opened image.
+import type { Bounds, Color, ImageLayer, LabelLayer, LogoDocument, Matrix, RgbaImage } from '../model/types.ts';
+import { SOURCE_LAYER_ID } from '../image/prepare.ts';
+import { SEPARATION_LAYERS } from '../separate/separate.ts';
+import { documentToSvg } from '../svg/write.ts';
+
+export type PictureContent =
+  /** The shapes as SVG with no raster layers or regions, drawn to fill the logo's coordinate space. */
+  | { kind: 'shapes'; svg: string }
+  /** The shape-label map: each shape in its flat colour, the background in the document's background colour. */
+  | { kind: 'shape-map'; image: RgbaImage; bounds: Bounds }
+  /** The opened image. */
+  | { kind: 'image'; image: RgbaImage; bounds: Bounds }
+  /** Nothing to show: no shapes, label map or source image. */
+  | { kind: 'empty' };
+
+export interface VersionPicture {
+  /** The size of the version's logo coordinate space. */
+  width: number;
+  height: number;
+  /** What to draw behind the content: the document's background colour, or null for none. */
+  background: Color | null;
+  /**
+   * From the version's logo coordinates to the opened image's pixels, read
+   * from where the `source` layer is placed; null if it has no source layer.
+   * Drawing two versions through their placements lines them up.
+   */
+  placement: Matrix | null;
+  /** What to draw, and where in logo coordinates; `shapes` fill the whole space. */
+  content: PictureContent;
+}
+
+/** What a version shows; see the module comment. */
+export function versionPicture(doc: LogoDocument): VersionPicture {
+  const base = { width: doc.width, height: doc.height, background: doc.background, placement: sourcePlacement(doc) };
+  if (doc.shapes.length > 0) {
+    return { ...base, content: { kind: 'shapes', svg: documentToSvg({ ...doc, layers: [], regions: [] }) } };
+  }
+  const labels = shapeMapLayer(doc);
+  if (labels) return { ...base, content: { kind: 'shape-map', image: shapeMap(labels, doc.background), bounds: labels.bounds } };
+  const source = sourceLayer(doc);
+  if (source) return { ...base, content: { kind: 'image', image: source.image, bounds: source.bounds } };
+  return { ...base, content: { kind: 'empty' } };
+}
+
+function sourceLayer(doc: LogoDocument): ImageLayer | undefined {
+  return doc.layers.find((l): l is ImageLayer => l.kind === 'image' && l.id === SOURCE_LAYER_ID);
+}
+
+/** Separation's label map if there is one, otherwise the first label map. */
+function shapeMapLayer(doc: LogoDocument): LabelLayer | undefined {
+  const maps = doc.layers.filter((l): l is LabelLayer => l.kind === 'labels');
+  return maps.find((l) => l.id === SEPARATION_LAYERS.labels) ?? maps[0];
+}
+
+/**
+ * The matrix from a version's logo coordinates to the opened image's
+ * pixels. The `source` layer holds the opened image at its bounds, so a
+ * point (x, y) is at ((x - bx) · W / bw, (y - by) · H / bh) in an image of
+ * W × H pixels placed at bx, by, bw, bh. Null without a source layer.
+ */
+export function sourcePlacement(doc: LogoDocument): Matrix | null {
+  const source = sourceLayer(doc);
+  if (!source) return null;
+  const { x, y, width, height } = source.bounds;
+  const sx = source.image.width / width;
+  const sy = source.image.height / height;
+  return [sx, 0, 0, sy, 0 - x * sx, 0 - y * sy];
+}
+
+/**
+ * A distinct colour for a label with no flat colour of its own: hues spread
+ * by the golden angle, so neighbouring labels differ.
+ */
+export function labelColor(label: number): Color {
+  const h = (label * 137.508) % 360;
+  const s = 0.65;
+  const l = 0.55;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return { r: f(0), g: f(8), b: f(4) };
+}
+
+/**
+ * A label map as RGBA: each label in its paint's flat colour (a distinct
+ * colour for a label without one), label 0 in the background colour, or
+ * transparent when there is none.
+ */
+export function shapeMap(layer: LabelLayer, background: Color | null): RgbaImage {
+  const { width, height, data } = layer;
+  let max = 0;
+  for (const label of data) if (label > max) max = label;
+  const table = new Uint8ClampedArray((max + 1) * 4);
+  const set = (label: number, c: Color, opacity: number) => table.set([c.r, c.g, c.b, Math.round(opacity * 255)], label * 4);
+  if (background) set(0, background, 1);
+  for (let label = 1; label <= max; label++) set(label, labelColor(label), 1);
+  for (const p of layer.paints ?? []) if (p.labelId <= max) set(p.labelId, p.flat.color, p.flat.opacity);
+  const out = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i++) {
+    const t = data[i]! * 4;
+    out[i * 4] = table[t]!;
+    out[i * 4 + 1] = table[t + 1]!;
+    out[i * 4 + 2] = table[t + 2]!;
+    out[i * 4 + 3] = table[t + 3]!;
+  }
+  return { width, height, data: out };
+}

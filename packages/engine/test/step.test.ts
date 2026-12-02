@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StepRegistry, createDocument, createImage, type LogoDocument, type Step } from '../src/index.ts';
+import { StepRegistry, createDocument, createImage, labelFromKind, type LogoDocument, type Step } from '../src/index.ts';
 
 // A toy step kind: sets the background colour.
 const setBackground = {
@@ -42,6 +42,18 @@ describe('steps', () => {
     expect(() => registry.apply('nope', null, start, 'v2')).toThrow(/Unknown step kind/);
     expect(() => registry.apply('set-background', { hex: '#000000' }, start, 'v0')).toThrow(/new version id/);
     expect(() => registry.register(setBackground)).toThrow(/already registered/);
+  });
+
+  it('labels a step: the kind’s own label from its params and output, or one from its name', () => {
+    const labelled = new StepRegistry()
+      .register({ ...setBackground, kind: 'own', label: (p: { hex: string }, out: LogoDocument) => `Set ${p.hex} on ${out.version}` })
+      .register({ ...setBackground, kind: 'merge-shapes' });
+    const { step, document } = labelled.apply('own', { hex: '#010203' }, start, 'v1');
+    expect(labelled.label('own', step.params, document)).toBe('Set #010203 on v1');
+    expect(labelled.label('merge-shapes', { hex: '#000000' }, document)).toBe('Merge shapes');
+    expect(labelled.label('no_longer.here', null, document)).toBe('No longer here');
+    expect(labelFromKind('separate')).toBe('Separate');
+    expect(labelFromKind('---')).toBe('---');
   });
 
   it('keeps its own copy of the params', () => {
