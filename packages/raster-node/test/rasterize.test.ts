@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NodeRasterizer, sizeSvg } from '../src/index.ts';
+import { NodeRasterizer } from '../src/index.ts';
 
 const svg = (body: string, size = 'width="10" height="10"') =>
   `<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 10 10">${body}</svg>`;
@@ -38,14 +38,5 @@ describe('NodeRasterizer', () => {
   it('rejects bad sizes and broken SVG', async () => {
     await expect(r.rasterize(svg(''), 0, 10)).rejects.toThrow(/positive integers/);
     await expect(r.rasterize('<svg', 10, 10)).rejects.toThrow();
-  });
-});
-
-describe('sizeSvg', () => {
-  it('replaces or adds the root size, and nothing else', () => {
-    expect(sizeSvg('<svg width="1" viewBox="0 0 1 1" height=\'2\'><rect width="3"/></svg>', 7, 8)).toBe(
-      '<svg width="7" height="8" viewBox="0 0 1 1"><rect width="3"/></svg>',
-    );
-    expect(sizeSvg('<?xml version="1.0"?><svg viewBox="0 0 1 1"/>', 3, 4)).toBe('<?xml version="1.0"?><svg width="3" height="4" viewBox="0 0 1 1"/>');
   });
 });

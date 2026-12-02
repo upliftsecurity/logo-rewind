@@ -1,20 +1,7 @@
 // The engine's Rasterizer for Node, on @napi-rs/canvas (Skia, the library
 // Chrome draws with, so results stay close to the browser app's).
 import { createCanvas, Image } from '@napi-rs/canvas';
-import type { Rasterizer, RgbaImage } from '@logo-rewind/engine';
-
-/**
- * Gives the root <svg> element the target size, so the SVG is drawn as
- * vectors at that size rather than drawn small and scaled up.
- */
-export function sizeSvg(svg: string, width: number, height: number): string {
-  const open = /<svg\b[^>]*>/.exec(svg);
-  if (!open) throw new Error('No <svg> element');
-  const tag = open[0]
-    .replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/g, '')
-    .replace(/^<svg\b/, `<svg width="${width}" height="${height}"`);
-  return svg.slice(0, open.index) + tag + svg.slice(open.index + open[0].length);
-}
+import { sizeSvg, type Rasterizer, type RgbaImage } from '@logo-rewind/engine';
 
 export class NodeRasterizer implements Rasterizer {
   async rasterize(svg: string, width: number, height: number): Promise<RgbaImage> {

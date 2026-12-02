@@ -5,4 +5,7 @@
 node_modules/
 .DS_Store
 dist/
+dist-fixtures/
+test-results/
+playwright-report/
 coverage/

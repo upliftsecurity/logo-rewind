@@ -1,0 +1,63 @@
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * The Content Security Policy every build carries, as a <meta> tag so it
+ * holds wherever the site is hosted. The page may load and connect only to
+ * its own origin, so nothing the app does can send an image anywhere else.
+ * blob: images are the SVGs the app draws; the blob: worker is the engine's,
+ * built into the page so this policy covers it (see src/engine-client.ts).
+ * The dev server runs without it: its live reloading needs inline styles.
+ */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' blob: data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+function contentSecurityPolicy(): Plugin {
+  const marker = '<!-- content-security-policy -->';
+  return {
+    name: 'logo-rewind:content-security-policy',
+    apply: 'build',
+    transformIndexHtml(html) {
+      if (!html.includes(marker)) throw new Error(`index.html must hold ${marker} where the policy goes`);
+      return html.replace(marker, `<meta http-equiv="Content-Security-Policy" content="${CSP}" />`);
+    },
+  };
+}
+
+/**
+ * `virtual:test-logos`: the test logos (src/fixtures.ts) in the dev server and
+ * the fixtures build (`--mode fixtures`), which the browser tests use; an
+ * empty list in production, so the owner's logos are not published with the
+ * site.
+ */
+function testLogos(include: boolean): Plugin {
+  const id = 'virtual:test-logos';
+  const fixtures = fileURLToPath(new URL('./src/fixtures.ts', import.meta.url));
+  return {
+    name: 'logo-rewind:test-logos',
+    resolveId: (source) => (source === id ? `\0${id}` : null),
+    load: (resolved) =>
+      resolved !== `\0${id}` ? null : include ? `export { TEST_LOGOS } from ${JSON.stringify(fixtures)};` : 'export const TEST_LOGOS = [];',
+  };
+}
+
+export default defineConfig(({ command, mode }) => ({
+  plugins: [contentSecurityPolicy(), testLogos(command === 'serve' || mode === 'fixtures')],
+  esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
+  worker: { format: 'es' },
+  build: {
+    // The fixtures build (for the browser tests) goes beside the production one.
+    outDir: process.env.LR_OUT_DIR ?? 'dist',
+    emptyOutDir: true,
+  },
+}));
