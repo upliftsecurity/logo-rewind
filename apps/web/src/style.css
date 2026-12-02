@@ -97,6 +97,47 @@ header p {
   height: 100%;
 }
 
+.stage canvas.shapes {
+  cursor: pointer;
+  touch-action: none;
+}
+
+.stage canvas.shapes.cutting {
+  cursor: crosshair;
+}
+
+.shape-tools {
+  margin-bottom: 1.5rem;
+}
+
+.shape-tools h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.shape-tools p {
+  margin: 0 0 0.5rem;
+}
+
+.shape-tools .hint {
+  color: #6b6b7b;
+  font-size: 0.9rem;
+}
+
+.shape-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.shape-tools .warnings {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem 0.5rem 1.75rem;
+  border-radius: 0.5rem;
+  background: #fff4d6;
+  font-size: 0.9rem;
+}
+
 .compare {
   display: flex;
   flex-wrap: wrap;

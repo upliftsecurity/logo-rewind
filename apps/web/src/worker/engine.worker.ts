@@ -274,11 +274,15 @@ async function remove(id: string): Promise<void> {
   throw new UserError('This logo is open in another tab. Close it there, then delete it here.');
 }
 
-/** A picture for the page, whose pixels move to it: the opened image's are the document's own, so the page gets a copy. */
+/**
+ * A picture for the page, whose pixels move to it: the opened image's, and a
+ * shape map's numbers, are the document's own, so the page gets a copy.
+ */
 function pageCopy(picture: VersionPicture): VersionPicture {
   const { content } = picture;
-  if (content.kind !== 'image') return picture;
-  return { ...picture, content: { ...content, image: { ...content.image, data: content.image.data.slice() } } };
+  if (content.kind === 'image') return { ...picture, content: { ...content, image: { ...content.image, data: content.image.data.slice() } } };
+  if (content.kind === 'shape-map') return { ...picture, content: { ...content, labels: { ...content.labels, data: content.labels.data.slice() } } };
+  return picture;
 }
 
 async function handle(req: WorkerRequest): Promise<WorkerResponse> {
@@ -420,6 +424,7 @@ async function answer(req: WorkerRequest): Promise<void> {
   }
   const picture = res.type === 'history' ? res.history.picture : res.type === 'picture' ? res.picture : null;
   if (picture?.content.kind === 'image' || picture?.content.kind === 'shape-map') transfer.push(picture.content.image.data.buffer);
+  if (picture?.content.kind === 'shape-map') transfer.push(picture.content.labels.data.buffer);
   post(res, transfer);
 }
 

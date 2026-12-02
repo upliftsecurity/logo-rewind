@@ -55,7 +55,7 @@ export function pictureLayer(p: VersionPicture, rasterizer: CanvasRasterizer, sc
 }
 
 /** A canvas holding an image's pixels, to draw from. */
-function pixelCanvas(image: RgbaImage): HTMLCanvasElement {
+export function pixelCanvas(image: RgbaImage): HTMLCanvasElement {
   const pixels = document.createElement('canvas');
   pixels.width = image.width;
   pixels.height = image.height;

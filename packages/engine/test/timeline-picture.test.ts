@@ -68,6 +68,10 @@ describe('what a version shows', () => {
     expect(picture.content.kind).toBe('shape-map');
     if (picture.content.kind !== 'shape-map') return;
     expect(picture.content.bounds).toEqual({ x: 1, y: 1, width: 2, height: 2 });
+    // The map itself comes with it, so a viewer can tell the shapes apart, and separation's warnings (none here).
+    const map = doc.layers.find((l) => l.kind === 'labels') as { width: number; height: number; data: Uint16Array };
+    expect(picture.content.labels).toEqual({ width: map.width, height: map.height, data: map.data });
+    expect(picture.content.warnings).toEqual([]);
     const { data } = picture.content.image;
     expect(pixel(data, 0)).toEqual([250, 250, 250, 255]);
     expect(pixel(data, 1)).toEqual([1, 100, 200, 255]);

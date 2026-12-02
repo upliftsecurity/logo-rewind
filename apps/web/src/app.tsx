@@ -10,6 +10,7 @@ import { LogoList } from './logo-list.tsx';
 import { drawPicture, pictureLayer } from './picture.ts';
 import { HISTORY_CAP, type History, type ImageFormat, type ImageInfo, type Logos } from './protocol.ts';
 import { capSize } from './saving-note.ts';
+import { ShapeMapOverlay, ShapeTools } from './shape-tools.tsx';
 import { SmallSizePanel } from './small-size-panel.tsx';
 import { TestStepsMenu } from './test-steps-menu.tsx';
 
@@ -51,6 +52,9 @@ export function App() {
   const [removed, setRemoved] = useState<string[]>([]);
   /** Versions marked to compare, in the order marked; they belong to `history`'s timeline. */
   const [marked, setMarked] = useState<VersionId[]>([]);
+  /** Shapes selected on the current version's shape map, in the order chosen, and whether a cut is being drawn across the one selected. */
+  const [selected, setSelected] = useState<number[]>([]);
+  const [cutting, setCutting] = useState(false);
   // The latest history, for the keyboard listener; how many requests are out.
   const latest = useRef<History | null>(null);
   latest.current = history;
@@ -62,11 +66,29 @@ export function App() {
 
   const refreshLogos = () => engine.logos().then(setLogos, () => undefined);
 
-  /** Shows a history; another logo's clears the marks for comparing. */
+  /** Shows a history; another logo's clears the marks for comparing, and another version the shapes selected. */
   function showHistory(h: History | null) {
     if (h?.timeline !== latest.current?.timeline) setMarked([]);
+    if (h?.timeline !== latest.current?.timeline || h?.current !== latest.current?.current) clearSelection();
     latest.current = h;
     setHistory(h);
+  }
+
+  function clearSelection() {
+    setSelected([]);
+    setCutting(false);
+  }
+
+  /** Runs a step on the current version, saying `status` while it runs. */
+  function runStep(status: string, kind: string, params: JsonValue) {
+    const h = latest.current;
+    if (h) void act(status, () => engine.run(h.timeline, kind, params));
+  }
+
+  /** A shape clicked: with Shift, added to the selection or taken out of it; otherwise selected alone, or unselected if it was. */
+  function pick(shape: number, add: boolean) {
+    setCutting(false);
+    setSelected((s) => (add ? (s.includes(shape) ? s.filter((l) => l !== shape) : [...s, shape]) : s.length === 1 && s[0] === shape ? [] : [shape]));
   }
 
   /** Sends a request to the engine, saying `status` (if any) until every request is answered, and shows the history it gives back. */
@@ -122,6 +144,10 @@ export function App() {
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !latest.current || inTextField(e.target)) return;
+      if (e.key === 'Escape') {
+        clearSelection();
+        return;
+      }
       const to = historyKey(e, platform);
       if (!to) return;
       e.preventDefault();
@@ -227,9 +253,30 @@ export function App() {
                 onClose={() => setMarked([])}
               />
             ) : (
-              <ImageView history={history} key={history.timeline} />
+              <ImageView
+                history={history}
+                key={history.timeline}
+                selected={selected}
+                cutting={cutting}
+                onPick={pick}
+                onCutDrawn={(cut) => {
+                  const [shape] = selected;
+                  setCutting(false);
+                  if (shape !== undefined) runStep('Splitting…', 'split-shape', { shape, cut });
+                }}
+              />
             )}
             <div class="side">
+              <ShapeTools
+                picture={history.picture}
+                selected={selected}
+                cutting={cutting}
+                busy={busy !== null}
+                onSeparate={() => runStep('Separating into shapes…', 'separate', {})}
+                onMerge={() => runStep('Merging…', 'merge-shapes', { shapes: selected })}
+                onCut={setCutting}
+                onClear={clearSelection}
+              />
               <HistoryPanel
                 history={history}
                 platform={platform}
@@ -276,8 +323,17 @@ function describe(image: ImageInfo): string {
   return parts.join(' · ');
 }
 
-/** The current version's picture, with an SVG drawn over it to compare. */
-function ImageView({ history }: { history: History }) {
+interface ImageViewProps {
+  history: History;
+  /** On a shape map: the shapes selected, whether a cut is being drawn, and what to do with a click or a cut. */
+  selected: readonly number[];
+  cutting: boolean;
+  onPick: (shape: number, add: boolean) => void;
+  onCutDrawn: (cut: [number, number][]) => void;
+}
+
+/** The current version's picture, with an SVG drawn over it to compare, and on a shape map, its shapes to pick and cut. */
+function ImageView({ history, selected, cutting, onPick, onCutDrawn }: ImageViewProps) {
   const { image, picture, current } = history;
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
@@ -342,6 +398,16 @@ function ImageView({ history }: { history: History }) {
             class="overlay"
             data-testid="overlay"
             style={{ opacity: difference ? 1 : opacity / 100, mixBlendMode: difference ? 'difference' : 'normal' }}
+          />
+        )}
+        {picture.content.kind === 'shape-map' && (
+          <ShapeMapOverlay
+            picture={picture}
+            content={picture.content}
+            selected={selected}
+            cutting={cutting}
+            onPick={onPick}
+            onCutDrawn={onCutDrawn}
           />
         )}
       </div>

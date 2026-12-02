@@ -1,0 +1,162 @@
+// Separating the logo into shapes, and correcting the split: the panel's
+// buttons, and what's drawn over the picture to pick shapes and cut one.
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { VersionPicture } from '@logo-rewind/engine';
+import { pictureSize, pixelCanvas } from './picture.ts';
+import { listNumbers, shapeAt, shapeCount, shapeOverlay, warningLines, type ShapeMapContent } from './shape-map.ts';
+
+export interface ShapeToolsProps {
+  picture: VersionPicture;
+  /** The shapes selected, in the order chosen. */
+  selected: readonly number[];
+  /** Whether a cut is being drawn across the one shape selected. */
+  cutting: boolean;
+  /** Whether a request is out: nothing new starts until it is answered. */
+  busy: boolean;
+  onSeparate: () => void;
+  onMerge: () => void;
+  onCut: (cutting: boolean) => void;
+  onClear: () => void;
+}
+
+export function ShapeTools({ picture, selected, cutting, busy, onSeparate, onMerge, onCut, onClear }: ShapeToolsProps) {
+  const { content } = picture;
+  // Counted once per map: it holds a number for every pixel.
+  const n = useMemo(() => (content.kind === 'shape-map' ? shapeCount(content) : 0), [content]);
+  if (content.kind === 'image') {
+    return (
+      <section class="shape-tools" aria-label="Shapes" data-testid="shape-tools">
+        <h2>Shapes</h2>
+        <p class="hint">Split the logo into its shapes and their paint. A large logo can take a minute.</p>
+        <button type="button" data-testid="separate" disabled={busy} onClick={onSeparate}>
+          Separate into shapes
+        </button>
+      </section>
+    );
+  }
+  if (content.kind !== 'shape-map') return null;
+  const warnings = warningLines(content.warnings);
+  return (
+    <section class="shape-tools" aria-label="Shapes" data-testid="shape-tools">
+      <h2>Shapes</h2>
+      <p data-testid="shape-count">{n === 1 ? '1 shape' : `${n} shapes`}</p>
+      {cutting ? (
+        <p class="hint" data-testid="shape-hint">
+          Drag a line across shape {selected[0]} where it should come apart.
+        </p>
+      ) : (
+        <p class="hint" data-testid="shape-hint">
+          {selected.length
+            ? `Selected: ${selected.length === 1 ? 'shape' : 'shapes'} ${listNumbers([...selected].sort((a, b) => a - b))}.`
+            : 'Click a shape to select it, and Shift-click to select more.'}
+        </p>
+      )}
+      <div class="shape-actions">
+        <button type="button" data-testid="merge" disabled={busy || cutting || selected.length < 2} title="Join the selected shapes into one" onClick={onMerge}>
+          Merge
+        </button>
+        {cutting ? (
+          <button type="button" data-testid="cancel-cut" onClick={() => onCut(false)}>
+            Cancel
+          </button>
+        ) : (
+          <button type="button" data-testid="split" disabled={busy || selected.length !== 1} title="Cut the selected shape apart" onClick={() => onCut(true)}>
+            Split…
+          </button>
+        )}
+        <button type="button" data-testid="clear-selection" disabled={!selected.length} onClick={onClear}>
+          Clear
+        </button>
+      </div>
+      {warnings.length > 0 && (
+        <ul class="warnings" data-testid="warnings">
+          {warnings.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export interface ShapeMapOverlayProps {
+  picture: VersionPicture;
+  /** The picture's content, its shape map. */
+  content: ShapeMapContent;
+  selected: readonly number[];
+  cutting: boolean;
+  /** A shape clicked: `add` when Shift was held, to add it to the selection or take it out. */
+  onPick: (shape: number, add: boolean) => void;
+  /** A cut drawn, from one point to another in logo coordinates. */
+  onCutDrawn: (cut: [number, number][]) => void;
+}
+
+/** A canvas over a shape map's picture: outlines, the selection, the warnings' boxes, and the cut being drawn. */
+export function ShapeMapOverlay({ picture, content, selected, cutting, onPick, onCutDrawn }: ShapeMapOverlayProps) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [drag, setDrag] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
+  const { width, height, scale } = pictureSize(picture);
+  // Made once per map and selection, not on every move of a cut being drawn.
+  const outlines = useMemo(() => pixelCanvas(shapeOverlay(content, selected)), [content, selected]);
+
+  useLayoutEffect(() => {
+    const c = canvas.current;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    c.width = width;
+    c.height = height;
+    const { bounds } = content;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(outlines, bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale);
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#d06000';
+    for (const w of content.warnings) for (const p of w.places) ctx.strokeRect(p.x * scale, p.y * scale, p.width * scale, p.height * scale);
+    if (drag) {
+      ctx.setLineDash([]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#b00020';
+      ctx.beginPath();
+      ctx.moveTo(drag.from[0] * scale, drag.from[1] * scale);
+      ctx.lineTo(drag.to[0] * scale, drag.to[1] * scale);
+      ctx.stroke();
+    }
+  }, [content, outlines, drag, width, height, scale]);
+
+  /** The logo point under the pointer. */
+  const at = (e: PointerEvent): [number, number] => {
+    const rect = canvas.current!.getBoundingClientRect();
+    return [((e.clientX - rect.left) * width) / rect.width / scale, ((e.clientY - rect.top) * height) / rect.height / scale];
+  };
+
+  return (
+    <canvas
+      ref={canvas}
+      class={cutting ? 'overlay shapes cutting' : 'overlay shapes'}
+      data-testid="shape-overlay"
+      onPointerDown={(e) => {
+        if (!cutting) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const p = at(e);
+        setDrag({ from: p, to: p });
+      }}
+      onPointerMove={(e) => {
+        if (drag) setDrag({ ...drag, to: at(e) });
+      }}
+      onPointerUp={(e) => {
+        if (!cutting) {
+          const [x, y] = at(e);
+          const shape = shapeAt(content, x, y);
+          if (shape) onPick(shape, e.shiftKey);
+          return;
+        }
+        if (!drag) return;
+        const to = at(e);
+        setDrag(null);
+        // A click, not a drag, draws no cut.
+        if (Math.hypot(to[0] - drag.from[0], to[1] - drag.from[1]) * scale >= 4) onCutDrawn([drag.from, to]);
+      }}
+      onPointerCancel={() => setDrag(null)}
+    />
+  );
+}
