@@ -1,5 +1,9 @@
 # Small-size notes (for phase 7)
 
+> Now kept in the fixtures' manifests (`smallSizeProblems` in
+> `fixtures/logos/<id>/manifest.json`), with additions, as the current
+> record. This file stays as phase 0 wrote it.
+
 The problems a person sees in each logo's **VTracer** version at 16 and 32 px,
 on a light (`#ffffff`) and a dark (`#111111`) background. Phase 7's
 small-size check is tested against this list.

@@ -46,6 +46,17 @@ files.
 Phases 3, 4 and 4b start from `fixtures/`: the quantized images, the
 separation results and the VTracer SVGs.
 
+### Logos added for phase 7
+
+The eye and the orbit (`SMALL_SIZE_INPUTS` in `config.mjs`, from
+`fixtures/logos/`) came after the phase 0 run. `npm run small-size` runs the
+same crop, quantize and VTracer steps on them and writes their
+`fixtures/prepared/`, `fixtures/quantized/` and `fixtures/vtracer/` files, so
+phase 7's small-size notes and check have a VTracer version of every logo.
+They aren't separated, measured or on the comparison page: `results/`,
+`FINDINGS.md` and the page cover the first three logos only.
+`npm run check-fixtures` reproduces their files too.
+
 ## How each step works
 
 **Crop.** The background colour is the median of an 8 px border. Pixels more

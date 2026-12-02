@@ -45,7 +45,7 @@ manifest and decodes the image.
 | `hasLettering`, `lettering` | Whether the logo has lettering, and if so `{shapes, note}`: which shapes are letters. |
 | `relationships` | What the design intends, in words: symmetry, circles, equal widths, alignments. |
 | `traits` | What the logo covers, from a fixed list: `lettering`, `circles`, `mirror-symmetry`, `thin-strokes`, `3+-colours`, `fades`, `glow`, `complex-shading`, `solid-colours-only`, `transparent`. |
-| `smallSizeProblems` | Where the notes on its problems at 16 and 32 px are, as `{"notes": "<path>#<heading>"}`, or `null` until someone writes them. Phase 7 needs them. |
+| `smallSizeProblems` | The problems a person sees in its VTracer version at 16 and 32 px (see [Small-size notes](#small-size-notes)), `{"sameAs": "<fixture id>"}` when it shares another fixture's, or `null` until someone writes them. Phase 7's check is tested against them. |
 
 `paint` is `solid`, `simple-fade` or `complex-shading` (shading v1 is
 expected to flag rather than rebuild). Until phase 4b can tell paint kinds
@@ -79,3 +79,35 @@ arms meet its stem through a bridge only 1 to 2 px wide.
 Points are for matching a separated region to a manifest shape: the region
 that contains a shape's points is that shape. A test checks that every point
 lies on the logo, with at least 3 px of it all round.
+
+### Small-size notes
+
+`smallSizeProblems` is `{svg, from, problems}`:
+
+- `svg`: the repository path of the SVG the notes were made on, the logo's
+  VTracer version in `experiments/phase-0/fixtures/vtracer/`.
+- `from` (optional): the earlier notes they carry over, as
+  `<path>#<heading>`. The lotus, the knot and Kansei carry over phase 0's.
+- `problems`: one entry per problem, with
+  - `sizes`: `16`, `32` or both;
+  - `backgrounds`: `light` (`#ffffff`), `dark` (`#111111`) or both. These
+    are phase 0's backgrounds. The app's dark background is `#42414d`, but
+    the notes were made on `#111111` and the check is tested on it;
+  - `origin`: `design` when the original shows it too, `tracing` when the
+    trace caused it;
+  - `warnings`: the warnings that describe it, from `thin`, `gap` and
+    `contrast`. It is empty for a problem tracing caused (the check never
+    sees the original) and for a straight edge that falls between pixel
+    rows or columns, which the check doesn't warn about;
+  - `shapes`, `points`: where it is, as shapes (their `points` count),
+    pixels of `source.png`, or both;
+  - `note`: what a person sees, in a sentence.
+
+The notes come from the magnified real-pixel view at 16 and 32 px, with the
+logo framed as issue #9 says: the box around everything drawn, made square
+and centred, with no margin. Shapes in the background's colour are cut out.
+They were written in the owner's place and accepted before the check
+existed, and they don't change to fit it: if the check misses a problem,
+the check changes. The transparent eye has
+`{"sameAs": "concept-d-kansei-eye"}`. It is the eye without its background,
+so it has the eye's problems.

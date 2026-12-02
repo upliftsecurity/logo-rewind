@@ -17,6 +17,18 @@ export const INPUTS = [
   { id: 'concept-c-kansei', file: 'inputs/concept-c-kansei.png', thinStroke: true },
 ];
 
+/**
+ * Logos added after the phase 0 run, traced the same way (crop, quantize,
+ * VTracer at its defaults) so phase 7's small-size notes and check have a
+ * VTracer version of them (issue #9). They aren't measured, separated or on
+ * the comparison page, and nothing in results/ or FINDINGS.md covers them.
+ * `npm run small-size` writes their fixtures; check-fixtures reproduces them.
+ */
+export const SMALL_SIZE_INPUTS = [
+  { id: 'concept-d-kansei-eye', file: '../../fixtures/logos/concept-d-kansei-eye/source.png' },
+  { id: 'concept-e-kansei-orbit', file: '../../fixtures/logos/concept-e-kansei-orbit/source.png' },
+];
+
 /** Crop: the logo's longer side is scaled to LOGO_SIZE px, with MARGIN px of background around it. */
 export const PREP = {
   LOGO_SIZE: 1024,

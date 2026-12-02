@@ -1,0 +1,27 @@
+{
+  "id": "concept-d-kansei-eye",
+  "source": {
+    "file": "../../fixtures/logos/concept-d-kansei-eye/source.png",
+    "width": 1254,
+    "height": 1254
+  },
+  "background": "#fefefe",
+  "sourceLogoBox": {
+    "x": 199,
+    "y": 296,
+    "w": 857,
+    "h": 688
+  },
+  "scale": 1.194866,
+  "frame": {
+    "width": 1088,
+    "height": 886
+  },
+  "logoBox": {
+    "x": 32,
+    "y": 32,
+    "w": 1024,
+    "h": 822
+  },
+  "resampler": "Mitchell-Netravali (B=C=1/3), sRGB, clamp-to-edge"
+}

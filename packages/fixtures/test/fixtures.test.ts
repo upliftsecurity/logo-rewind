@@ -90,13 +90,26 @@ describe('fixtures', () => {
     }
   });
 
-  it('small-size notes point at a heading that exists', () => {
-    for (const { manifest } of fixtures) {
-      if (!manifest.smallSizeProblems) continue;
-      const [path, anchor] = manifest.smallSizeProblems.notes.split('#') as [string, string];
-      const text = readFileSync(join(REPO, path), 'utf8');
-      expect(text.split('\n')).toContain(`## ${anchor}`);
+  it('every fixture has small-size notes, or shares another fixture\'s', () => {
+    expect(fixtures.filter((f) => f.manifest.smallSizeProblems === null).map((f) => f.id)).toEqual([]);
+  });
+
+  it.each(ids)('%s: small-size notes name an SVG and earlier notes that exist', (id) => {
+    const notes = fixtures.find((f) => f.id === id)!.manifest.smallSizeProblems;
+    if (!notes || 'sameAs' in notes) return;
+    expect(existsSync(join(REPO, notes.svg)), notes.svg).toBe(true);
+    if (notes.from) {
+      const [path, anchor] = notes.from.split('#') as [string, string];
+      expect(readFileSync(join(REPO, path), 'utf8').split('\n')).toContain(`## ${anchor}`);
     }
+  });
+
+  it.each(ids)('%s: shared small-size notes belong to a fixture with notes of its own', (id) => {
+    const notes = fixtures.find((f) => f.id === id)!.manifest.smallSizeProblems;
+    if (!notes || !('sameAs' in notes)) return;
+    const target = fixtures.find((f) => f.id === notes.sameAs);
+    expect(target, notes.sameAs).toBeDefined();
+    expect(target!.manifest.smallSizeProblems).toHaveProperty('problems');
   });
 
   it('cover every kind of logo issue #3 asks for, and a transparent one', () => {
@@ -155,11 +168,26 @@ describe('manifest checks', () => {
     lettering: { shapes: ['a'], note: 'A is a letter.' },
     relationships: ['A and B are the same size'],
     traits: ['lettering', 'glow'],
-    smallSizeProblems: null,
+    smallSizeProblems: {
+      svg: 'fixtures/test.svg',
+      from: 'NOTES.md#test',
+      problems: [
+        { sizes: [16, 32], backgrounds: ['light'], origin: 'design', warnings: ['thin', 'gap'], shapes: ['a'], points: [[2, 2]], note: 'A thins.' },
+        { sizes: [32], backgrounds: ['dark'], origin: 'tracing', warnings: [], points: [[4, 4]], note: 'B is banded.' },
+      ],
+    },
   });
+  const problem = (m: Record<string, any>): Record<string, any> => m.smallSizeProblems.problems[0];
 
   it('accept a valid manifest', () => {
     expect(validateManifest(valid())).toEqual([]);
+  });
+
+  it('accept small-size notes that are missing, shared, or have no warnings to raise', () => {
+    for (const notes of [null, { sameAs: 'other' }]) expect(validateManifest({ ...valid(), smallSizeProblems: notes })).toEqual([]);
+    const m = valid();
+    problem(m).warnings = [];
+    expect(validateManifest(m)).toEqual([]);
   });
 
   it.each([
@@ -173,7 +201,24 @@ describe('manifest checks', () => {
     ['an unknown field', (m: Record<string, any>) => (m.colour = 'red'), /unknown field "colour"/],
     ['a transparent fixture not marked as one', (m: Record<string, any>) => (m.background = null), /must list "transparent"/],
     ['upper-case background', (m: Record<string, any>) => (m.background = '#FFFFFF'), /background: must be #rrggbb/],
-    ['small-size notes without a heading', (m: Record<string, any>) => (m.smallSizeProblems = { notes: 'NOTES.md' }), /smallSizeProblems/],
+    ['small-size notes in the old form', (m: Record<string, any>) => (m.smallSizeProblems = { notes: 'NOTES.md#a' }), /unknown field "notes"/],
+    ['small-size notes without a heading to carry over', (m: Record<string, any>) => (m.smallSizeProblems.from = 'NOTES.md'), /from must be/],
+    ['small-size notes on a file that is not an SVG', (m: Record<string, any>) => (m.smallSizeProblems.svg = 'a.png'), /svg must be/],
+    ['small-size notes with no problems', (m: Record<string, any>) => (m.smallSizeProblems.problems = []), /at least one problem/],
+    ['a small-size problem at an unnoted size', (m: Record<string, any>) => (problem(m).sizes = [24]), /sizes: each must be one of 16, 32/],
+    ['a small-size problem with no sizes', (m: Record<string, any>) => (problem(m).sizes = []), /sizes: must list at least one/],
+    ['a small-size problem listing a background twice', (m: Record<string, any>) => (problem(m).backgrounds = ['dark', 'dark']), /backgrounds: listed twice/],
+    ['a small-size problem on an unknown background', (m: Record<string, any>) => (problem(m).backgrounds = ['grey']), /backgrounds: each must be one of light, dark/],
+    ['an unknown warning kind', (m: Record<string, any>) => (problem(m).warnings = ['blur']), /warnings: each must be one of thin, gap, contrast/],
+    ['an unknown origin', (m: Record<string, any>) => (problem(m).origin = 'export'), /origin must be one of design, tracing/],
+    ['a warning on a problem tracing caused', (m: Record<string, any>) => Object.assign(problem(m), { origin: 'tracing' }), /tracing caused has no warnings/],
+    ['a small-size problem with no place', (m: Record<string, any>) => (delete problem(m).shapes, delete problem(m).points), /with shapes, points or both/],
+    ['a small-size problem on a shape that does not exist', (m: Record<string, any>) => (problem(m).shapes = ['z']), /"z", which is not a shape/],
+    ['a small-size problem point off the image', (m: Record<string, any>) => (problem(m).points = [[0, 10]]), /not a pixel of the 10×10 image/],
+    ['a small-size problem with no note', (m: Record<string, any>) => (problem(m).note = ' '), /note is missing/],
+    ['an unknown small-size problem field', (m: Record<string, any>) => (problem(m).blur = true), /unknown field "blur"/],
+    ['notes shared with the fixture itself', (m: Record<string, any>) => (m.smallSizeProblems = { sameAs: 'test' }), /names the fixture itself/],
+    ['shared notes with a note of their own', (m: Record<string, any>) => (m.smallSizeProblems = { sameAs: 'other', svg: 'a.svg' }), /unknown field "svg"/],
   ])('reject %s', (_name, change, message) => {
     const m = valid();
     change(m);
