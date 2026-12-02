@@ -19,6 +19,7 @@
     "@logo-rewind/fixtures": "^0.0.0",
     "@logo-rewind/raster-node": "^0.0.0",
     "@napi-rs/canvas": "^1.2.1",
-    "@playwright/test": "^1.65.2"
+    "@playwright/test": "^1.65.2",
+    "fake-indexeddb": "^6.2.8"
   }
 }

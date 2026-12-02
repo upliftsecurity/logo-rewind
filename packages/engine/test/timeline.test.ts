@@ -192,6 +192,7 @@ describe('the timeline', () => {
     expect(await t.document()).toEqual({ ...opened(), version: t.current });
     expect(t.backTarget).toBeNull();
     expect(t.forwardTarget).toBeNull();
+    await t.saved();
     expect(t.notSaving).toBeNull();
     expect((await store.list()).map((s) => [s.id, s.name, s.versions])).toEqual([[t.id, 'logo.png', 1]]);
   });
@@ -231,6 +232,7 @@ describe('the timeline', () => {
     expect([await grey(a1), await grey(a2), await grey(b2), await grey(c1)]).toEqual([1, 2, 3, undefined]);
 
     // And all of it comes back from the store.
+    await t.saved();
     const again = (await Timeline.load(options, t.id))!;
     expect(again.entries()).toEqual(t.entries());
     expect(again.children(a1).map((e) => e.version)).toEqual([a2, b2]);
@@ -248,6 +250,7 @@ describe('the timeline', () => {
       const { version } = await t.apply(kind, params);
       made.set(version, await t.document());
     }
+    await t.saved();
     const again = (await Timeline.load({ ...options, cacheSize: 1 }, t.id))!;
     for (const [version, document] of made) {
       const loaded = await again.document(version);
@@ -261,19 +264,23 @@ describe('the timeline', () => {
 
   test('pixels a step leaves unchanged are stored once, and still after a reload', async () => {
     const { t, store, options } = await start();
-    expect(store.arraysSaved).toBe(1); // the opened image
+    const saved = async (timeline = t) => {
+      await timeline.saved();
+      return store.arraysSaved;
+    };
+    expect(await saved()).toBe(1); // the opened image
     for (let grey = 0; grey < 5; grey++) await t.apply('set-background', { grey });
-    expect(store.arraysSaved).toBe(1);
+    expect(await saved()).toBe(1);
     await t.apply('label-all', { value: 1 });
-    expect(store.arraysSaved).toBe(2); // + the label map
+    expect(await saved()).toBe(2); // + the label map
     await t.apply('set-background', { grey: 9 });
-    expect(store.arraysSaved).toBe(2);
+    expect(await saved()).toBe(2);
     await t.apply('label-all', { value: 2 });
-    expect(store.arraysSaved).toBe(3); // + the new label map only
+    expect(await saved()).toBe(3); // + the new label map only
 
     const again = (await Timeline.load(options, t.id))!;
     await again.apply('set-background', { grey: 10 });
-    expect(store.arraysSaved).toBe(3);
+    expect(await saved(again)).toBe(3);
 
     // Two versions loaded from the store share the arrays they have in common.
     const fresh = (await Timeline.load({ ...options, cacheSize: 0 }, t.id))!;
@@ -292,6 +299,7 @@ describe('the timeline', () => {
       const { t, store, options } = await start();
       const last = (await t.apply('label-all', { value: 1 })).version;
       const made = await t.document(last);
+      await t.saved();
       const fresh = (await Timeline.load({ ...options, cacheSize: 0 }, t.id))!;
       await fresh.document(fresh.entries()[0]!.version); // the opened image is now held only weakly
       store.whileLoadingPixels = () => TestWeakRef.collect(); // while the label map loads
@@ -324,6 +332,7 @@ describe('the timeline', () => {
     expect(await t.forward()).toBe(a1);
     expect(t.forwardTarget).toBe(a2);
 
+    await t.saved();
     const again = (await Timeline.load(options, t.id))!;
     expect(again.current).toBe(a1);
     expect(await again.forward()).toBe(a2);
@@ -334,6 +343,7 @@ describe('the timeline', () => {
   test('a step that fails, or makes a broken document, adds nothing', async () => {
     const { t, store } = await start();
     const v1 = (await t.apply('set-background', { grey: 1 })).version;
+    await t.saved();
     const before = await store.list();
     await expect(t.apply('fail', null)).rejects.toThrow('This step always fails');
     await expect(t.apply('invalid', null)).rejects.toBeInstanceOf(InvalidDocumentError);
@@ -342,6 +352,7 @@ describe('the timeline', () => {
     await expect(t.goTo('nope')).rejects.toThrow(/isn't on this timeline/);
     expect(t.entries()).toHaveLength(2);
     expect(t.current).toBe(v1);
+    await t.saved();
     expect(t.notSaving).toBeNull();
     expect(await store.list()).toEqual(before);
     // And the timeline goes on.
@@ -356,6 +367,7 @@ describe('the timeline', () => {
     expect(t.current).toBe(before);
     // The label map it made is new to the store when a later step keeps it.
     await t.apply('reuse', null);
+    await t.saved();
     expect(t.notSaving).toBeNull();
     expect(store.arraysSaved).toBe(2);
   });
@@ -363,6 +375,7 @@ describe('the timeline', () => {
   test('an array in two places in one document is stored once', async () => {
     const { t, store, options } = await start();
     await t.apply('twice', null);
+    await t.saved();
     expect(store.arraysSaved).toBe(2);
     const loaded = await (await Timeline.load({ ...options, cacheSize: 0 }, t.id))!.document();
     const [a, b] = loaded.layers.slice(1) as LabelLayer[];
@@ -384,6 +397,37 @@ describe('the timeline', () => {
     expect(e5.step.input).toBe(root);
   });
 
+  test('steps don’t wait for saving: a version is there at once, and saves land in the order made', async () => {
+    const store = new WatchedStore();
+    const { t, options } = await start(setup(store));
+    await t.saved();
+    // Hold every save until let go.
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    const saves: string[] = [];
+    const saveVersion = store.saveVersion.bind(store);
+    store.saveVersion = async (tl, v, px) => {
+      await held;
+      saves.push(v.entry.version);
+      await saveVersion(tl, v, px);
+    };
+    const v1 = (await t.apply('set-background', { grey: 1 })).version;
+    const v2 = (await t.apply('label-all', { value: 2 })).version;
+    await t.goTo(v1);
+    expect(t.current).toBe(v1);
+    expect((await t.document(v2)).layers).toHaveLength(2);
+    expect(saves).toEqual([]);
+    expect((await store.list())[0]!.versions).toBe(1);
+
+    letGo();
+    await t.saved();
+    expect(saves).toEqual([v1, v2]);
+    expect(t.notSaving).toBeNull();
+    const again = (await Timeline.load(options, t.id))!;
+    expect(again.entries().map((e) => e.version)).toEqual(t.entries().map((e) => e.version));
+    expect(again.current).toBe(v1);
+  });
+
   test('refuses an id factory that repeats a version id', async () => {
     const ids = ['t', 'v0', 'p0', 'v0'];
     const options = setup(new MemoryStore(), { newId: () => ids.shift() ?? 'spare' });
@@ -395,8 +439,10 @@ describe('the timeline', () => {
   test('when the store refuses a save, steps go on in memory and saving stops', async () => {
     const { t, store, options } = await start();
     const v1 = (await t.apply('set-background', { grey: 1 })).version;
+    await t.saved();
     store.refuse = quotaError();
     const v2 = (await t.apply('label-all', { value: 5 })).version;
+    await t.saved();
     expect(t.notSaving?.name).toBe('QuotaExceededError');
     store.refuse = null; // Room again: saving still stays off, so no version is stored without its parent.
     const v3 = (await t.apply('set-background', { grey: 3 })).version;
@@ -411,6 +457,7 @@ describe('the timeline', () => {
     expect(await t.forward()).toBe(b2);
 
     // A reload comes back at the last version saved.
+    await t.saved();
     const again = (await Timeline.load(options, t.id))!;
     expect(again.entries().map((e) => e.version)).toEqual([t.entries()[0]!.version, v1]);
     expect(again.current).toBe(v1);
@@ -422,9 +469,11 @@ describe('the timeline', () => {
     const { t, store, options } = await start();
     const root = t.current;
     const v1 = (await t.apply('set-background', { grey: 1 })).version;
+    await t.saved();
     store.refuse = quotaError();
     await t.goTo(root);
     expect(t.current).toBe(root);
+    await t.saved();
     expect(t.notSaving?.name).toBe('QuotaExceededError');
     expect((await Timeline.load(options, t.id))!.current).toBe(v1);
   });
@@ -433,18 +482,22 @@ describe('the timeline', () => {
     const store = new WatchedStore();
     store.refuse = quotaError();
     const { t } = await start(setup(store));
+    await t.saved();
     expect(t.notSaving?.name).toBe('QuotaExceededError');
     const v1 = (await t.apply('set-background', { grey: 1 })).version;
     expect(await t.back()).toBe(t.entries()[0]!.version);
     expect((await t.document(v1)).background?.r).toBe(1);
+    await t.saved();
     expect(await store.list()).toEqual([]);
     expect(await Timeline.load(setup(store), t.id)).toBeNull();
   });
 
   test('a store error other than lack of room stops saving too, with that error', async () => {
     const { t, store } = await start();
+    await t.saved();
     store.refuse = new Error('The disk went away');
     await t.apply('set-background', { grey: 1 });
+    await t.saved();
     expect(t.notSaving?.message).toBe('The disk went away');
   });
 
