@@ -152,3 +152,126 @@ The exported files are kept in `fixtures/exports/` for the owner to open in
 Figma and Inkscape ([README](../fixtures/exports/README.md)). A test fails
 when they no longer match what export makes; `npx vitest run -u` rewrites
 them.
+
+## Favicons
+
+`faviconSet(doc, rasterizer, options)` makes the favicon set: every file a
+site needs for its tab icon and app icons, and the same files in one zip.
+
+```ts
+const set = await faviconSet(doc, rasterizer);
+// set.files: [{ name, type, bytes }], set.zip, set.snippet, set.colors, set.tabPaints
+```
+
+| File | What it is |
+|------|------------|
+| `favicon.ico` | 16, 32 and 48 px images, each stored as a PNG. The flat version on the tab square, in the light-mode colours. For browsers that can't show the SVG favicon. |
+| `favicon.svg` | The flat version on the tab square. It switches to its dark-mode colours in dark mode. Chrome and Firefox show it. |
+| `apple-touch-icon.png` | 180 px, on the app square. |
+| `icon-192.png`, `icon-512.png` | On the app square. The manifest's icons. |
+| `site.webmanifest` | Names the 192 and 512 px icons, and the 512 px one again as maskable when the icons have a tile. |
+| `head-snippet.html` | The four `<link>` tags to paste into a page's `<head>`. |
+
+The snippet names the files at the site's root (`/favicon.ico`), where
+browsers look for a `favicon.ico` by themselves. The manifest names its icons
+relative to itself. The .ico's link says `sizes="32x32"`: with no size,
+Chrome takes the .ico over the SVG, and with `sizes="any"` it downloads both.
+
+- **Versions.** The tab icons are always the flat version: tabs show them at
+  16 to 32 px. Each app icon is the gradient version unless
+  `options.appVersions` picks the flat one for its size.
+- **Tile.** The app icons sit on a solid tile of `options.tile`, by default
+  the document's background colour. `null` leaves them transparent. A tile
+  is drawn edge to edge, so with one the 512 px icon also serves as
+  maskable: Android crops a maskable icon to a shape of its own, and the
+  logo stays inside the central circle that every such shape keeps.
+- **Drawing.** Each PNG and .ico image is drawn 16 times its size
+  (`FAVICON.SUPERSAMPLE`), then scaled down by averaging (`drawIcon`). Where
+  two shapes only touch, each edge is smoothed on its own and a faint line of
+  background shows between them (phase 0's seams,
+  `experiments/phase-0/FINDINGS.md`, *Watch the seams*). Drawn 16 times as
+  large, that line is a 16th of an icon pixel wide, so it shows a 16th as
+  strongly. Where
+  four shapes meet at a point, two such lines cross in one pixel; drawn 8
+  times as large, up to 5.5% of the background showed there. A drawing over
+  2,048 px across (`FAVICON.MAX_TILE`) is made in tiles of whole icon pixels,
+  so the 512 px icon never needs one 8,192 px canvas.
+
+### Light and dark
+
+`tabColors(doc, rasterizer)` checks each flat colour against the two tab
+backgrounds: `TAB_BACKGROUND_LIGHT` (`#ffffff`) and `TAB_BACKGROUND_DARK`
+(`#42414d`, Firefox's dark tab). A colour needs a contrast ratio of at least
+3:1 (`MIN_GRAPHIC_CONTRAST`, WCAG's minimum for graphics), drawn at its
+opacity over the background. Phase 7's low-contrast warning uses the same
+backgrounds and minimum (upliftsecurity/logo-rewind#9).
+
+- **Which colours count.** Only colours that border the tab background: a
+  shape painted in the colour shows an edge against it. On the tab square
+  drawn 1,024 px across (`TAB_COLORS.FRAME`), a shape borders the background
+  where it is the topmost shape covering at least half of a pixel next to one
+  the shapes together cover less than half of, or next to the square's edge.
+  Where two shapes only touch, neither covers half of some pixels along the
+  line between them, but together they do, so that line isn't background. A
+  colour drawn only inside other shapes, such as a white mark on a navy disc,
+  never meets the tab.
+- **Variants.** A colour that borders the background and falls short on the
+  light tab gets a light-mode variant; on the dark tab, a dark-mode variant.
+  Colours that pass, and colours that don't border the background, keep their
+  colour in both modes (`needsVariant`).
+- **Suggestions.** `suggestVariant` keeps the colour's hue and makes it
+  darker or lighter in CIELAB, by as little as reaches 3:1, keeping its
+  chroma where sRGB holds it there. A see-through colour that no lightness
+  lifts enough at its opacity is made more opaque instead, by as little as
+  passes. If even fully opaque it falls short, it is made opaque, then darker
+  or lighter.
+- **Picking.** `options.light` and `options.dark` give the variant for each
+  colour that needs one, by its key (`TabColor.key`, such as `#ffd166/1`):
+  the suggestion, another colour of the logo, any colour, or the colour as it
+  is. A colour left out gets its suggestion. Naming a colour that doesn't need
+  a variant is a `RangeError`. `set.tabPaints` lists what the tab icons draw
+  each colour in.
+- **The SVG favicon** draws the light-mode colours as its fills. Each colour
+  with a different dark-mode one gets a class (`dark-1`, `dark-2`, ...), and a
+  `<style>` holds one `prefers-color-scheme: dark` media query that paints
+  each class in its dark-mode colour. `style` is the only element it adds to
+  those the clean SVGs use.
+- **The .ico** can't switch, so it draws the light-mode colours.
+
+### How the favicon set is checked
+
+`packages/engine/test/favicon.test.ts`, on the three model fixtures and two
+of its own (`favicon-documents.ts`):
+
+- The set holds the files above, at their sizes and formats; the .ico holds
+  16, 32 and 48 px images. The manifest and the snippet together name exactly
+  the files in the set, the snippet aside. The zip holds every file,
+  stored, with its CRC-32.
+- Tab icons run edge to edge along the logo's longer side. Every pixel an app
+  icon draws lies inside its central circle, give or take that pixel.
+- **Seams.** Shapes that only touch, with nothing under them: a square cut
+  along its diagonals, a disc cut in three, a disc in a ring's hole, a square
+  cut along a curve. In each .ico image and PNG, at every pixel the shapes'
+  outlines cover whole, at most 5% of the background shows. Drawn once at the
+  icon's size instead, more than 10% shows at some pixel.
+- **Light and dark.** Every suggestion reaches 3:1 on its own background; one
+  that keeps its opacity passes with under 5% to spare, in the same hue to
+  within 3°. Only colours that border the
+  background and fall short get one, and a white mark inside a navy disc, or
+  a pale disc that only touches the ring around it, gets none. The SVG
+  favicon's fills and `<style>` hold exactly the light and dark colours
+  picked, and every solid colour inside the .ico's shapes is a light one,
+  including a failing colour kept as it is.
+
+`apps/web/e2e/favicon.spec.ts` serves each sample set as a site's root, in
+Chromium and Firefox. A page with only the snippet in its head loads every
+file the snippet and the manifest name, and each image decodes at its size.
+Firefox, which loads a page's tab icon by itself, picks `favicon.svg`. Shown
+in light mode, the SVG favicon draws exactly what the same file without its
+`<style>` does; in dark mode, exactly what it does with each class's colour
+written in. Headless Chromium loads no tab icon, so which file Chrome shows
+in a tab is part of the owner's check.
+
+The sample sets are in `fixtures/exports/favicon/`, each with a page for the
+owner's check in Chrome and Firefox tabs
+([README](../fixtures/exports/README.md)).

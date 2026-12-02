@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compositeColor, contrastRatio, deltaE2000, relativeLuminance, rgbToLab } from '../src/index.ts';
+import { compositeColor, contrastRatio, deltaE2000, labToRgb, relativeLuminance, rgbToLab } from '../src/index.ts';
 
 // Sharma, Wu and Dalal (2005), "The CIEDE2000 color-difference formula:
 // implementation notes, supplementary test data, and mathematical
@@ -61,6 +61,19 @@ describe('colour difference', () => {
     expect(red[0]).toBeCloseTo(53.24, 1);
     expect(red[1]).toBeCloseTo(80.09, 1);
     expect(red[2]).toBeCloseTo(67.2, 1);
+  });
+
+  it('converts CIELAB back to sRGB, and shows a colour outside sRGB as a channel out of range', () => {
+    for (let r = 0; r <= 255; r += 51) {
+      for (let g = 0; g <= 255; g += 51) {
+        for (let b = 0; b <= 255; b += 51) {
+          const back = labToRgb(...rgbToLab(r, g, b));
+          for (const [i, v] of [r, g, b].entries()) expect(back[i]).toBeCloseTo(v, 3);
+        }
+      }
+    }
+    // A saturated green at the lightness of a mid grey: more green than sRGB holds there.
+    expect(Math.min(...labToRgb(50, -120, 0))).toBeLessThan(0);
   });
 });
 

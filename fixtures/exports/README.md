@@ -1,4 +1,4 @@
-# Exported SVGs
+# Exported SVGs and favicon sets
 
 The clean SVGs export writes (upliftsecurity/logo-rewind#10), made from the
 model fixtures in `packages/engine/test/export-documents.ts`. They are here
@@ -27,5 +27,39 @@ What to look for in an editor:
   the same glow as the disc, and the turned shadow of the same oval shade as
   the square one.
 
-After a change to export, `npx vitest run -u packages/engine/test/export-svg.test.ts`
+After a change to export, `npx vitest run packages/engine/test/export-svg.test.ts -u`
 rewrites these files.
+
+## Favicon sets
+
+`favicon/<fixture>/` holds each fixture's favicon set, made with the default
+options: the flat version's colours with the suggested light and dark
+variants, the gradient version for the app icons, and the document's
+background as their tile. The rules are in
+[EXPORT.md](../../docs/EXPORT.md), "Favicons". Each folder also has an
+`index.html`, a page using the set's HTML snippet that shows every icon at
+its size on the tab background of the current mode.
+
+To check a set in a browser tab, serve its folder as a site's root and open
+it in Chrome and in Firefox, for example:
+
+```sh
+cd fixtures/exports/favicon/concept-c-kansei
+python3 -m http.server 8000
+# open http://localhost:8000/
+```
+
+What to look for, in light and in dark mode (switch the system's setting;
+the tab icon and the page follow it):
+
+- The tab shows the logo edge to edge along its longer side, sharp at tab
+  size, with no faint lines between shapes that touch.
+- In dark mode the tab icon switches to its dark-mode colours, and each
+  colour stands out from the tab. In `concept-c-kansei` the black letters
+  turn grey and the blue leaf lightens.
+- The page's app icons sit inside their tile with room to spare at every
+  edge.
+
+After a change to export, `npx vitest run packages/engine/test/favicon.test.ts -u`
+rewrites the text files, and `LR_UPDATE_SAMPLES=1` in front of it rewrites
+the images too.

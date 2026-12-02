@@ -33,12 +33,16 @@ export type { Rasterizer } from './raster/rasterizer.ts';
 export { sizeSvg } from './raster/size-svg.ts';
 
 export {
+  MIN_GRAPHIC_CONTRAST,
+  TAB_BACKGROUND_DARK,
+  TAB_BACKGROUND_LIGHT,
   compositeColor,
   compositeOver,
   contrastRatio,
   deltaE2000,
   deltaE76,
   imageToLab,
+  labToRgb,
   relativeLuminance,
   rgbToLab,
   type Lab,
@@ -82,6 +86,31 @@ export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit, type PaintG
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
 export { ExportError, SVG_EXPORT, exportSvg, type SvgExportOptions, type SvgVersion } from './export/svg.ts';
+export {
+  TAB_COLORS,
+  needsVariant,
+  paintKey,
+  suggestVariant,
+  tabBackground,
+  tabColors,
+  type ModeCheck,
+  type TabColor,
+  type TabMode,
+} from './export/tab-colors.ts';
+export {
+  FAVICON,
+  FAVICON_FILES,
+  drawIcon,
+  faviconSet,
+  faviconSnippet,
+  type AppIconSize,
+  type FaviconFile,
+  type FaviconOptions,
+  type FaviconSet,
+  type TabPaint,
+} from './export/favicon.ts';
+export { encodeIco, type IcoImage } from './export/ico.ts';
+export { crc32, encodeZip, type ZipEntry } from './export/zip.ts';
 
 export { OPEN_STEP, Timeline, type OpenedImage, type TimelineOptions } from './timeline/timeline.ts';
 export {

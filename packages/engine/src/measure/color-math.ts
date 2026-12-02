@@ -42,6 +42,31 @@ export function rgbToLab(r: number, g: number, b: number): Lab {
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
+function labFInverse(f: number): number {
+  return f ** 3 > EPSILON ? f ** 3 : (116 * f - 16) / KAPPA;
+}
+
+function linearToSrgb(v: number): number {
+  return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+}
+
+/**
+ * The sRGB colour of a CIELAB (D65) one, as unrounded 0–255 channels: the
+ * inverse of rgbToLab. Outside sRGB's gamut a channel falls below 0 or above
+ * 255; it isn't clamped, so callers can tell.
+ */
+export function labToRgb(L: number, a: number, b: number): [number, number, number] {
+  const fy = (L + 16) / 116;
+  const X = XN * labFInverse(fy + a / 500);
+  const Y = YN * labFInverse(fy);
+  const Z = ZN * labFInverse(fy - b / 200);
+  return [
+    linearToSrgb(3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z),
+    linearToSrgb(-0.969266 * X + 1.8760108 * Y + 0.041556 * Z),
+    linearToSrgb(0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z),
+  ];
+}
+
 /** L, a, b per pixel of an image, ignoring alpha (composite it first). */
 export function imageToLab(img: RgbaImage): Float32Array {
   const n = img.width * img.height;
@@ -180,3 +205,15 @@ export function contrastRatio(color: Color, background: Color, opacity = 1): num
   const l2 = relativeLuminance(background);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
+
+/**
+ * The two tab backgrounds a small logo is judged on, shared by the small-size
+ * check (docs/SMALL-SIZES.md) and the favicons (docs/EXPORT.md). Light is
+ * white. Dark is Firefox's dark-theme tab, the lightest of the common dark
+ * tabs, so a colour that passes on it passes on darker tabs and pages too.
+ */
+export const TAB_BACKGROUND_LIGHT = '#ffffff';
+export const TAB_BACKGROUND_DARK = '#42414d';
+
+/** The least contrast ratio a graphic needs against its background (WCAG 2.x, 1.4.11 non-text contrast). */
+export const MIN_GRAPHIC_CONTRAST = 3;
