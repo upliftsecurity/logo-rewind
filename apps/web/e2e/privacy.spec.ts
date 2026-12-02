@@ -1,7 +1,8 @@
 // Privacy: processing an image makes no request to another origin, and no
-// request carries image data. Two kinds of check: what the app actually
-// requests while it works, and that the Content Security Policy stops the
-// page and the engine's worker from reaching another origin at all.
+// request carries image data; tracing fetches the tracer from the site
+// itself. Two kinds of check: what the app actually requests while it works,
+// and that the Content Security Policy stops the page and the engine's worker
+// from reaching another origin at all.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -30,7 +31,8 @@ test.afterAll(async () => {
   await new Promise((resolve) => trap.server.close(resolve));
 });
 
-test('opening and comparing images requests nothing from another origin and sends no data', async ({ page, baseURL }) => {
+test('opening, separating, tracing and comparing images requests nothing from another origin and sends no data', async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
   const requests: { url: string; method: string; body: string | null }[] = [];
   page.context().on('request', (r) => requests.push({ url: r.url(), method: r.method(), body: r.postData() }));
   // The app works within its own policy: nothing it does is refused.
@@ -53,6 +55,12 @@ test('opening and comparing images requests nothing from another origin and send
     await page.getByTestId('test-logo').selectOption(id);
     await openedImage(page, id);
   }
+  await page.getByTestId('file-input').setInputFiles(images.png.path);
+  await openedImage(page, images.png.name);
+  await page.getByTestId('separate').click();
+  await expect(page.locator('[data-testid=version][data-current=true]')).toHaveText(/^Separated into /, { timeout: 60_000 });
+  await page.getByTestId('trace').click();
+  await expect(page.locator('[data-testid=version][data-current=true]')).toHaveText(/^Traced /, { timeout: 60_000 });
   await page.getByTestId('svg-input').setInputFiles({
     name: 'result.svg',
     mimeType: 'image/svg+xml',
@@ -65,6 +73,8 @@ test('opening and comparing images requests nothing from another origin and send
   const origin = new URL(baseURL!).origin;
   const http = requests.filter((r) => !r.url.startsWith('blob:') && !r.url.startsWith('data:'));
   expect(http.length).toBeGreaterThan(0);
+  // The tracer: VTracer's WebAssembly, from the site itself.
+  expect(http.filter((r) => r.url.endsWith('.wasm')).map((r) => new URL(r.url).pathname)).toEqual([expect.stringMatching(/^\/assets\/vtracer_wasm_bg-[\w-]+\.wasm$/)]);
   for (const r of http) {
     expect(new URL(r.url).origin, r.url).toBe(origin);
     expect(r.method, r.url).toBe('GET');
@@ -154,7 +164,11 @@ test('the production build carries the policy and leaves the test logos out', ()
     readFileSync(fileURLToPath(new URL('../dist-fixtures/index.html', import.meta.url)), 'utf8'),
   )?.[1];
   expect(fixturesPolicy).toBe(policy);
+  expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval';");
+  // Scripts and styles, and the tracer's WebAssembly; nothing else.
   const assets = readdirSync(`${dist}assets`);
-  expect(assets.filter((f) => !/\.(js|css)$/.test(f))).toEqual([]);
+  expect(assets.filter((f) => !/\.(js|css)$/.test(f))).toEqual([expect.stringMatching(/^vtracer_wasm_bg-[\w-]+\.wasm$/)]);
   for (const f of assets) expect(readFileSync(`${dist}assets/${f}`, 'utf8'), f).not.toContain('concept-');
+  // The notices for the third-party code it serves, VTracer's among them (scripts/check-licenses.mjs checks they are complete).
+  expect(readFileSync(`${dist}third-party-notices.txt`, 'utf8')).toContain('VTracer (@visioncortex/vtracer)');
 });

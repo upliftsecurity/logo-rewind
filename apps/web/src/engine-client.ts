@@ -31,7 +31,7 @@ export class EngineClient {
   private worker: Worker;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
-  private readonly settings: Omit<WorkerSettings, 'type'>;
+  private readonly settings: Omit<WorkerSettings, 'type' | 'base'>;
   /** Draws the SVG the worker asks for. */
   private readonly rasterizer: Rasterizer;
   /** Told when a save made behind a step is refused. */
@@ -39,7 +39,7 @@ export class EngineClient {
   /** Told the names of logos whose history was removed to keep under the size cap. */
   onRemoved: ((names: string[]) => void) | null = null;
 
-  constructor(rasterizer: Rasterizer, settings: Omit<WorkerSettings, 'type'> = { failStorage: false, cap: HISTORY_CAP }) {
+  constructor(rasterizer: Rasterizer, settings: Omit<WorkerSettings, 'type' | 'base'> = { failStorage: false, cap: HISTORY_CAP }) {
     this.rasterizer = rasterizer;
     this.settings = settings;
     this.worker = this.start();
@@ -47,7 +47,7 @@ export class EngineClient {
 
   private start(): Worker {
     const worker: Worker = new EngineWorker();
-    worker.postMessage({ type: 'settings', ...this.settings } satisfies WorkerSettings);
+    worker.postMessage({ type: 'settings', ...this.settings, base: location.href } satisfies WorkerSettings);
     worker.addEventListener('message', (e: MessageEvent<Answer | WorkerNotice | RasterRequest>) => {
       const msg = e.data;
       if (msg.type === 'rasterize') {

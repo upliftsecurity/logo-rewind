@@ -94,9 +94,12 @@ connector) gets the same results.
   file. The loader checks that the module asks for exactly the imports it
   gives, so a VTracer whose generated code differs is refused rather than
   run; the package is pinned at 1.0.0. The step needs a tracer, so whoever
-  registers it gives one: `traceStep(tracer)`. The test logos are traced in
-  `packages/fixtures/test/trace.test.ts` and measured against the original,
-  beside their shape-label maps drawn pixel for pixel.
+  registers it gives one: `traceStep(tracer)`; the app's worker fetches the
+  site's own copy of the file at the first trace (see The app, "Shapes").
+  The test logos are traced in Node (`packages/fixtures/test/trace.test.ts`)
+  and in the browser (`apps/web/e2e/trace.spec.ts`), and measured against
+  the original beside their shape-label maps drawn pixel for pixel
+  (`packages/fixtures/src/trace.ts`).
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark
@@ -221,9 +224,16 @@ no DOM or canvas globals exist while the engine works.
   warns about, with a line for each kind of warning. Clicking a shape
   selects it, and Shift-clicking selects more; Escape clears the selection.
   Merge joins the shapes selected; Split, with one selected, waits for a line
-  dragged across it and cuts it there. Each runs as a step, so it is a
-  version in the history like any other, and a step's error is shown as it
-  is.
+  dragged across it and cuts it there. Once the shapes are right, Trace
+  outlines traces them. Each runs as a step, so it is a version in the
+  history like any other, and a step's error is shown as it is. A traced
+  version shows its shapes and how many there are; merges and splits are
+  made on the shape map, back in the history, and traced again. The first
+  trace in a worker downloads VTracer's `.wasm` file from the site itself
+  and compiles it (`apps/web/src/worker/tracer.ts`); Vite gives the file's
+  path, which the worker resolves against the page's address, since its
+  own is a `blob:` URL. A download that fails says so and is tried again at
+  the next trace.
 - **Comparing versions.** Marking two versions in the history panel shows
   them side by side, or one over the other at an adjustable opacity or as
   differences only. Both are drawn on the opened image's frame: each
@@ -245,7 +255,9 @@ no DOM or canvas globals exist while the engine works.
   image's colours. The production build leaves all of them out, so the
   owner's logos are not published with the site. In the fixtures build
   only, for the browser tests, `?storage=off` makes opening IndexedDB fail
-  and `?cap=` sets a lower size cap, in megabytes.
+  and `?cap=` sets a lower size cap, in megabytes, and the worker gives the
+  open version whole, layers and all, as SVG (`testDocumentSvg`), so the
+  tests can measure a trace made in the browser.
 
 ## Privacy
 
@@ -258,8 +270,12 @@ logos. Two things make sure nothing is sent anywhere:
 
 1. **A Content Security Policy** in a `<meta>` tag in every build, so it
    holds wherever the site is hosted:
-   `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'`.
-   The page can load from and connect to its own origin only. A worker
+   `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'`.
+   The page can load from and connect to its own origin only.
+   `'wasm-unsafe-eval'` lets the engine's worker compile WebAssembly: the
+   tracer, VTracer, which it fetches from the site's own origin like any
+   script. It allows nothing else: no `eval` of JavaScript, and nothing from
+   another origin. A worker
    loaded from its own URL would follow only a policy sent in its HTTP
    headers, which a `<meta>` tag can't set, so it could reach any site; the
    engine's worker is started from a `blob:` URL, which inherits the page's
@@ -267,7 +283,8 @@ logos. Two things make sure nothing is sent anywhere:
    inline styles).
 2. **Browser tests** (`apps/web/e2e/privacy.spec.ts`) record every request
    while the app opens images in each format, by each route, every test
-   logo, and an SVG that tries to load from elsewhere: each must be a `GET`
+   logo, separates and traces one (fetching the tracer once, from the site),
+   and draws an SVG that tries to load from elsewhere: each must be a `GET`
    to the site's own origin, with no body and no query. A trap server on
    another origin then checks that `fetch`, `XMLHttpRequest`, images and
    WebSockets from the page, and `fetch` from the engine's worker, are all
@@ -293,6 +310,16 @@ VTracer (`@visioncortex/vtracer`) is MIT OR Apache-2.0. The engine's
 loader for it is adapted from the package's own, and says so, with its
 license, at its top.
 
+The site serves third-party code: VTracer's `.wasm` file as it is, and
+other packages' code inside its scripts. Their licenses ask for their
+notices to go with every copy, so the site serves them too, in
+`third-party-notices.txt` beside its pages
+(`apps/web/public/third-party-notices.txt`). The license check fails when a
+package the site's code can come from (the app's dependencies and theirs,
+through the engine's, read from the lockfile) has no notice there with its
+license text. VTracer's package carries no license file, so its notice is
+the MIT license from its repository, as at the top of the engine's loader.
+
 Copyleft licenses such as GPL and MPL fail the check, including in build
 tools. That is why the repository uses Vite 7 and not Vite 8, and why the Node
 rasterizer uses `@napi-rs/canvas` (MIT) and not resvg-js (MPL-2.0).
@@ -304,7 +331,7 @@ npm ci                  # install exactly what package-lock.json lists
 npm test                # every test (Vitest)
 npm run typecheck       # TypeScript, package by package
 npm run build           # engine import check + typecheck + package builds
-npm run check:licenses  # the license allowlist
+npm run check:licenses  # the license allowlist, and the notices the site serves
 npm run check           # all of the above, as CI's first job runs it
 npm run test:e2e        # the browser tests, as CI's second job runs them (first: npx playwright install chromium)
 npm run dev -w @logo-rewind/web   # the app, with the test logos, at http://localhost:5173

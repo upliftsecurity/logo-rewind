@@ -130,6 +130,10 @@ header p {
   gap: 0.5rem;
 }
 
+.shape-trace {
+  margin-top: 1rem;
+}
+
 .shape-tools .warnings {
   margin: 0.75rem 0 0;
   padding: 0.5rem 0.75rem 0.5rem 1.75rem;

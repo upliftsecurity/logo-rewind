@@ -93,11 +93,12 @@ describe('what a version shows', () => {
     }
   });
 
-  test('its shapes once it has any, as SVG without the raster layers', () => {
-    const doc: LogoDocument = { ...opened(), layers: [...opened().layers, labels([0, 1, 1, 0])], shapes: [circle] };
+  test('its shapes once it has any, as SVG without the raster layers, and how many', () => {
+    const doc: LogoDocument = { ...opened(), layers: [...opened().layers, labels([0, 1, 1, 0])], shapes: [circle, { ...circle, id: 'c2', order: 1 }] };
     const picture = versionPicture(doc);
     expect(picture.content.kind).toBe('shapes');
     if (picture.content.kind !== 'shapes') return;
+    expect(picture.content.count).toBe(2);
     expect(picture.content.svg).toContain('<circle');
     expect(picture.content.svg).not.toContain('lr:layer');
     expect(picture.content.svg).toContain('viewBox="0 0 8 6"');

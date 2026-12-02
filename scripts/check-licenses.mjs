@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // Fails when any package in package-lock.json, direct or indirect, dev or
-// not, has a license outside the allowlist in license-allowlist.json.
-// npm records each package's license in the lockfile, so this needs no
-// install and sees optional platform packages that aren't installed here.
+// not, has a license outside the allowlist in license-allowlist.json, or
+// when a package the site's code can come from has no notice in the
+// third-party notices the site serves (apps/web/public/third-party-notices.txt).
+// npm records each package's license and dependencies in the lockfile, so
+// this needs no install and sees optional platform packages that aren't
+// installed here.
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +85,66 @@ export function checkLockfile(lock, allowlist) {
   return { checked, problems };
 }
 
+/** Where npm installed `name` for the package at `from`: its own node_modules, or the nearest above. */
+function resolveDependency(packages, from, name) {
+  let base = from;
+  for (;;) {
+    const path = base ? `${base}/node_modules/${name}` : `node_modules/${name}`;
+    if (packages[path]) return path;
+    if (!base) return null;
+    const up = base.lastIndexOf('/node_modules/');
+    base = up >= 0 ? base.slice(0, up) : '';
+  }
+}
+
+/**
+ * The packages the code of the workspace at `from` can come from: its
+ * dependencies and theirs, never dev dependencies, following the
+ * workspace's own packages to their dependencies. Sorted by name.
+ */
+export function shippedPackages(lock, from) {
+  const packages = lock.packages ?? {};
+  const found = new Set();
+  const seen = new Set();
+  const visit = (at) => {
+    if (seen.has(at)) return;
+    seen.add(at);
+    const entry = packages[at] ?? {};
+    for (const name of Object.keys({ ...entry.dependencies, ...entry.optionalDependencies })) {
+      const path = resolveDependency(packages, at, name);
+      if (!path) continue;
+      const dep = packages[path];
+      if (dep.link) {
+        visit(dep.resolved);
+      } else {
+        found.add(name);
+        visit(path);
+      }
+    }
+  };
+  visit(from);
+  return [...found].sort();
+}
+
+/**
+ * The names among `names` with no notice in `notices`: a section whose
+ * heading has the name on a line of its own, or in brackets, followed by
+ * its license text: a copyright line and the license's terms (MIT's and
+ * ISC's "Permission ...", BSD's "Redistribution ...", or Apache's "Licensed
+ * under ..."). Sections are divided by lines of `=`.
+ */
+export function missingNotices(names, notices) {
+  const sections = notices.split(/^=+$/m);
+  return names.filter((name) => {
+    const at = sections.findIndex((s) => s.split('\n').some((line) => line === name || line.includes(`(${name})`)));
+    const text = sections[at + 1] ?? '';
+    return at < 0 || !/Copyright/.test(text) || !/Permission|Redistribution|Licensed under/.test(text);
+  });
+}
+
+/** The notices the site serves, beside its built files. */
+export const NOTICES = 'apps/web/public/third-party-notices.txt';
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const lock = JSON.parse(readFileSync(join(repo, 'package-lock.json'), 'utf8'));
@@ -93,5 +156,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     );
     process.exit(1);
   }
-  console.log(`All ${checked} packages have allowed licenses.`);
+  const shipped = shippedPackages(lock, 'apps/web');
+  const missing = missingNotices(shipped, readFileSync(join(repo, NOTICES), 'utf8'));
+  if (missing.length) {
+    console.error(`The site ships code from these packages, and ${NOTICES} has no notice for them (a heading naming the package, then its license text):\n- ${missing.join('\n- ')}`);
+    process.exit(1);
+  }
+  console.log(`All ${checked} packages have allowed licenses, and the ${shipped.length} the site ships have notices.`);
 }

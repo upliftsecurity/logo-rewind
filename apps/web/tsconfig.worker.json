@@ -5,5 +5,7 @@
     "lib": ["ES2023", "WebWorker"],
     "types": []
   },
-  "include": ["src/worker", "src/protocol.ts", "src/raster-bridge.ts"]
+  "include": ["src/worker", "src/protocol.ts", "src/raster-bridge.ts"],
+  // Its tests run in Node: tsconfig.worker-test.json.
+  "exclude": ["src/worker/**/*.test.ts"]
 }

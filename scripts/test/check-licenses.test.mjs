@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkLockfile, licenseAllowed } from '../check-licenses.mjs';
+import { NOTICES, checkLockfile, licenseAllowed, missingNotices, shippedPackages } from '../check-licenses.mjs';
 
 const allowed = ['MIT', 'ISC', 'Apache-2.0', 'Zlib'];
 
@@ -56,5 +56,40 @@ describe('checkLockfile', () => {
     const repoLock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8'));
     const allowlist = JSON.parse(readFileSync(new URL('../../license-allowlist.json', import.meta.url), 'utf8'));
     expect(checkLockfile(repoLock, allowlist).problems).toEqual([]);
+  });
+});
+
+describe('third-party notices', () => {
+  const lock = {
+    packages: {
+      'apps/web': { dependencies: { '@logo-rewind/engine': '^0.0.0', ui: '^1.0.0' }, devDependencies: { tester: '^1.0.0' } },
+      'packages/engine': { dependencies: { png: '^2.0.0' }, devDependencies: { canvas: '^1.0.0' } },
+      'node_modules/@logo-rewind/engine': { resolved: 'packages/engine', link: true },
+      'node_modules/ui': { version: '1.0.0', dependencies: { tiny: '^1.0.0' } },
+      'node_modules/png': { version: '2.0.0', dependencies: { tiny: '^2.0.0', zip: '^1.0.0' }, optionalDependencies: { speedup: '^1.0.0' } },
+      'node_modules/png/node_modules/tiny': { version: '2.0.0' },
+      'node_modules/tiny': { version: '1.0.0' },
+      'node_modules/zip': { version: '1.0.0', dependencies: { png: '^2.0.0' } },
+      'node_modules/speedup': { version: '1.0.0' },
+      'node_modules/tester': { version: '1.0.0', dev: true },
+      'node_modules/canvas': { version: '1.0.0', dev: true },
+    },
+  };
+
+  it('lists what the site\'s code can come from: dependencies and theirs, through the workspace\'s packages, never dev dependencies', () => {
+    expect(shippedPackages(lock, 'apps/web')).toEqual(['png', 'speedup', 'tiny', 'ui', 'zip']);
+  });
+
+  it('finds a notice by its heading, and wants its license text after it', () => {
+    const mit = 'Copyright (c) 2020 Someone\n\nPermission is hereby granted, free of charge, ...';
+    const notices = `Third-party software\n\n===\nui\nhttps://example.com/ui\nMIT\n===\n\n${mit}\n\n===\nA tracer (tiny), its file\nMIT\n===\n\n${mit}\n\n===\npng\nMIT\n===\n\nSee the website.\n`;
+    expect(missingNotices(['png', 'tiny', 'ui', 'zip'], notices)).toEqual(['png', 'zip']);
+  });
+
+  it('passes on this repository: every package the site ships has a notice', () => {
+    const repoLock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8'));
+    const shipped = shippedPackages(repoLock, 'apps/web');
+    expect(shipped).toEqual(expect.arrayContaining(['@visioncortex/vtracer', 'preact']));
+    expect(missingNotices(shipped, readFileSync(new URL(`../../${NOTICES}`, import.meta.url), 'utf8'))).toEqual([]);
   });
 });

@@ -1,0 +1,9 @@
+{
+  // The worker's unit tests: worker globals, and Node's too, since they run in Node.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": ["node"]
+  },
+  "include": ["src/worker/**/*.test.ts", "src/worker/virtual.d.ts"]
+}

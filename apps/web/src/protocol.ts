@@ -18,6 +18,8 @@ export interface WorkerSettings {
   failStorage: boolean;
   /** The size cap in bytes: HISTORY_CAP, or a lower one for the fixtures build's browser tests. */
   cap: number;
+  /** The page's address, which the worker's own (a blob: URL) can't stand in for: files the worker fetches from the site resolve against it. */
+  base: string;
 }
 
 export type WorkerRequest =
