@@ -5,6 +5,7 @@ import {
   documentToSvg,
   parseXml,
   svgToDocument,
+  validateDocument,
   type LogoDocument,
 } from '../src/index.ts';
 import { sampleDocument } from './sample-document.ts';
@@ -82,5 +83,97 @@ describe('ids in the SVG form', () => {
     const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     expect(ids.filter((id) => id === 'glow' || id === 'sheen')).toEqual(['glow', 'sheen']);
     expect(svgToDocument(svg).document).toStrictEqual(byOrder(doc));
+  });
+});
+
+describe('documents that once failed to round-trip', () => {
+  const stops = [
+    { offset: 0, color: { r: 0, g: 0, b: 0 }, opacity: 1 },
+    { offset: 1, color: { r: 255, g: 255, b: 255 }, opacity: 1 },
+  ];
+  const rect = { kind: 'rect' as const, x: 10, y: 10, width: 50, height: 40, rotation: 0 };
+  const flat = { kind: 'solid' as const, color: { r: 0, g: 0, b: 0 }, opacity: 1 };
+  const solid = { kind: 'solid' as const, color: { r: 1, g: 2, b: 3 }, opacity: 1 };
+  const base = (): LogoDocument => ({ version: 'v', width: 100, height: 100, background: null, layers: [], gradients: [], shapes: [], regions: [] });
+
+  function expectRoundTrip(doc: LogoDocument): void {
+    expect(validateDocument(doc)).toEqual([]);
+    const { document, warnings } = svgToDocument(documentToSvg(doc));
+    expect(warnings).toEqual([]);
+    expect(document).toStrictEqual(byOrder(doc));
+  }
+
+  it('a shared gradient named like a solid shape\'s own gradient would be (<id>-paint)', () => {
+    expectRoundTrip({
+      ...base(),
+      gradients: [{ id: 'a-paint', gradient: { kind: 'linear', x1: 0, y1: 0, x2: 100, y2: 0, stops } }],
+      shapes: [
+        { id: 'a', order: 0, geometry: rect, paint: solid, flat },
+        { id: 'b', order: 1, geometry: { ...rect, x: 40 }, paint: { kind: 'shared', gradientId: 'a-paint' }, flat },
+      ],
+      regions: [{ id: 'r', flags: ['lettering'], shapeIds: ['a'], labelIds: [] }],
+    });
+  });
+
+  it('a gradient transform that is the identity', () => {
+    expectRoundTrip({
+      ...base(),
+      shapes: [
+        {
+          id: 'a',
+          order: 0,
+          geometry: rect,
+          paint: { kind: 'gradient', gradient: { kind: 'radial', cx: 0.5, cy: 0.5, r: 0.5, stops, transform: [1, 0, 0, 1, 0, 0] } },
+          flat,
+        },
+      ],
+    });
+  });
+
+  it('negative zero in opacities, stop offsets, rotations and orders', () => {
+    expectRoundTrip({
+      ...base(),
+      shapes: [
+        { id: 'a', order: -0, geometry: { ...rect, rotation: -0 }, paint: { ...solid, opacity: -0 }, flat: { ...flat, opacity: -0 } },
+        {
+          id: 'b',
+          order: 1,
+          geometry: { kind: 'ellipse', cx: 5, cy: 5, rx: 2, ry: 3, rotation: -0 },
+          paint: { kind: 'gradient', gradient: { kind: 'linear', x1: -0, y1: 0, x2: 1, y2: 0, stops: [{ ...stops[0]!, offset: -0, opacity: -0 }, stops[1]!] } },
+          flat,
+        },
+      ],
+    });
+  });
+
+  it('an arc that ends where it starts is refused, since SVG drops it', () => {
+    const doc: LogoDocument = {
+      ...base(),
+      shapes: [
+        {
+          id: 'a',
+          order: 0,
+          geometry: {
+            kind: 'path',
+            fillRule: 'nonzero',
+            contours: [
+              {
+                start: { x: 10, y: 10 },
+                closed: true,
+                segments: [
+                  { kind: 'line', to: { x: 50, y: 10 } },
+                  { kind: 'arc', rx: 5, ry: 5, rotation: 0, largeArc: false, sweep: true, to: { x: 50, y: 10 } },
+                  { kind: 'line', to: { x: 50, y: 50 } },
+                ],
+              },
+            ],
+          },
+          paint: solid,
+          flat,
+        },
+      ],
+    };
+    expect(validateDocument(doc)).toEqual(['shape a contour 0 segment 1: an arc must end away from its start point']);
+    expect(() => documentToSvg(doc)).toThrow(InvalidDocumentError);
   });
 });

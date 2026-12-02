@@ -305,7 +305,8 @@ class Reader {
 
   private opacityValue(v: string): number {
     const n = v.endsWith('%') ? parseFloat(v) / 100 : Number(v);
-    return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
+    if (!Number.isFinite(n)) return 1;
+    return n < 0 ? 0 : n > 1 ? 1 : n; // not Math.max/min, which turn -0 into 0
   }
 
   private walk(el: XmlElement, parent: Inherited, isRoot = false): void {
@@ -395,7 +396,7 @@ class Reader {
 
     const order = this.lrAttr(el, 'order');
     const shape: Shape = {
-      id: this.shapeId(el.attributes.get('id')),
+      id: this.shapeId(el.attributes.get('id'), paint.kind === 'gradient'),
       order: order !== undefined && PLAIN_NUMBER.test(order) ? Number(order) : this.shapes.length,
       geometry: baked,
       paint,
@@ -406,20 +407,25 @@ class Reader {
     this.shapes.push(shape);
   }
 
-  /** The file's id if it is usable and unclaimed (with its own gradient's id), otherwise shape-N. */
-  private shapeId(id: string | undefined): string {
+  /**
+   * The file's id if it is usable and unclaimed, otherwise shape-N. A shape
+   * with its own gradient also claims that gradient's SVG id (<id>-paint),
+   * as validateDocument() requires; in a Logo Rewind file the gradient
+   * already there under that id is its own (lr:owner).
+   */
+  private shapeId(id: string | undefined, ownGradient: boolean): string {
     const free = (c: string) => {
-      const own = this.gradientsById.get(ownGradientElementId(c));
-      return !this.usedIds.has(c) && !this.gradientsById.has(c) && (!own || this.lrAttr(own, 'owner') === c);
+      if (this.usedIds.has(c) || this.gradientsById.has(c)) return false;
+      if (!ownGradient) return true;
+      const paintId = ownGradientElementId(c);
+      const existing = this.gradientsById.get(paintId);
+      return !this.usedIds.has(paintId) && (!existing || this.lrAttr(existing, 'owner') === c);
     };
-    if (id && ID_PATTERN.test(id) && free(id)) {
-      this.usedIds.add(id);
-      return id;
-    }
-    let n = this.shapes.length + 1;
-    while (!free(`shape-${n}`)) n++;
-    this.usedIds.add(`shape-${n}`);
-    return `shape-${n}`;
+    let chosen = id && ID_PATTERN.test(id) && free(id) ? id : undefined;
+    for (let n = this.shapes.length + 1; !chosen; n++) if (free(`shape-${n}`)) chosen = `shape-${n}`;
+    this.usedIds.add(chosen);
+    if (ownGradient) this.usedIds.add(ownGradientElementId(chosen));
+    return chosen;
   }
 
   private baseGeometry(el: XmlElement, fillRule: 'nonzero' | 'evenodd'): Geometry | null {
@@ -572,14 +578,17 @@ class Reader {
     };
     const stopsEl = chain.find((c) => c.children.some((ch) => ch.type === 'element' && localName(ch.name) === 'stop'));
     const stops: GradientStop[] = [];
-    let last = 0;
+    let last = -Infinity;
     for (const ch of stopsEl?.children ?? []) {
       if (ch.type !== 'element' || localName(ch.name) !== 'stop') continue;
       const s = this.styleOf(ch);
       const off = ch.attributes.get('offset') ?? '0';
       let offset = off.trim().endsWith('%') ? parseFloat(off) / 100 : Number(off);
       if (!Number.isFinite(offset)) offset = 0;
-      offset = Math.max(last, Math.min(1, Math.max(0, offset)));
+      // As SVG: clamp to 0-1, and an offset below the one before takes that one's value.
+      if (offset < 0) offset = 0;
+      if (offset > 1) offset = 1;
+      if (offset < last) offset = last;
       last = offset;
       const c = parseCssColor(s.get('stop-color') ?? 'black') ?? { color: { r: 0, g: 0, b: 0 }, alpha: 1 };
       const op = s.has('stop-opacity') ? this.opacityValue(s.get('stop-opacity')!) : 1;
@@ -634,7 +643,7 @@ class Reader {
       if (attr('fr') !== undefined) this.warn('A radial gradient focal radius was ignored');
       gradient = { kind: 'radial', cx, cy, r: coord('r', box ? 0.5 : diag / 2, diag), stops: kept };
     }
-    if (transform && !isIdentity(transform)) gradient.transform = transform;
+    if (transform) gradient.transform = transform;
     return { kind: 'gradient', gradient, units };
   }
 

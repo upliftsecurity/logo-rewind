@@ -70,7 +70,15 @@ function checkGeometry(g: Geometry, where: string, errors: string[]): void {
       if (g.contours.length === 0) errors.push(`${where}: a path needs at least one contour`);
       g.contours.forEach((c, ci) => {
         if (!finite(c.start.x, c.start.y)) errors.push(`${where} contour ${ci}: start must be finite`);
-        c.segments.forEach((s, si) => checkSegment(s, `${where} contour ${ci} segment ${si}`, errors));
+        let at = c.start;
+        c.segments.forEach((s, si) => {
+          checkSegment(s, `${where} contour ${ci} segment ${si}`, errors);
+          // SVG draws nothing for an arc that ends where it starts, and drops it.
+          if (s.kind === 'arc' && s.to.x === at.x && s.to.y === at.y) {
+            errors.push(`${where} contour ${ci} segment ${si}: an arc must end away from its start point`);
+          }
+          at = s.to;
+        });
       });
       break;
     case 'circle':

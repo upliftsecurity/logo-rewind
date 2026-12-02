@@ -27,7 +27,7 @@ function gradientElement(id: string, g: Gradient, units: 'objectBoundingBox' | '
 
 function geometryAttributes(g: Geometry): { name: string; attrs: Record<string, string | undefined> } {
   const rotate = (rotation: number) => {
-    if (rotation === 0) return undefined;
+    if (Object.is(rotation, 0)) return undefined; // -0 is written, so it reads back as -0
     const c = rotationCenter(g);
     return `rotate(${n(rotation)} ${n(c.x)} ${n(c.y)})`;
   };

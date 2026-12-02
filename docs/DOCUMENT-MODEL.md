@@ -162,7 +162,8 @@ document that has any:
   gradient's SVG id (`<shape id>-paint`) unique too. Shape orders unique.
   Region and layer ids unique among themselves.
 - Positive radii and sizes; corner radii at most half the width and height;
-  arc radii positive; a path has at least one contour.
+  arc radii positive; an arc ends away from its start point (SVG draws
+  nothing for one that doesn't); a path has at least one contour.
 - Gradients with 2 or 3 stops, offsets 0–1 and never decreasing, a positive
   radial radius, and a transform that can be inverted.
 - A shape with its own gradient has a bounding box of positive width and
