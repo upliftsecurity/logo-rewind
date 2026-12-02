@@ -12,7 +12,7 @@ import {
   type LabelLayer,
   type LogoDocument,
 } from '../src/index.ts';
-import { GLOW_PAIR, glowPair, viaJpeg, type Sampling } from './separate-helpers.ts';
+import { GLOW_PAIR, crossingImages, glowPair, viaJpeg, type Sampling } from './separate-helpers.ts';
 
 const layer = <T extends ImageLayer | LabelLayer>(doc: LogoDocument, id: string) => doc.layers.find((l) => l.id === id) as T;
 const glowLayers = (doc: LogoDocument) => doc.layers.filter((l): l is ImageLayer => l.kind === 'image' && l.role === 'glow');
@@ -111,6 +111,17 @@ describe('two shapes with a highlight each', { timeout: 300_000 }, () => {
     expect(layer<LabelLayer>(doc, SEPARATION_LAYERS.labels).paints).toHaveLength(2);
     const [left, right] = squareLabels(doc, shapeAt);
     expect(left!.label).not.toBe(right!.label);
+    expect(doc.regions).toEqual([]);
+    expect(glowLayers(doc)).toEqual([]);
+  });
+});
+
+describe('a band crossing a bar, cut or see-through, and two squares of one colour', { timeout: 600_000 }, () => {
+  // A see-through band is one colour over the bar, but it is a shape of its
+  // own, not a glow: no glow lies over it.
+  const images = crossingImages();
+  test.each([...images.keys()])('%s: no glow layer', (name) => {
+    const doc = separate(createDocument(images.get(name)!, 'v'));
     expect(doc.regions).toEqual([]);
     expect(glowLayers(doc)).toEqual([]);
   });

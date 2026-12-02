@@ -172,14 +172,17 @@ another. Separation looks for a glow between every two shapes that lie within
 under it a plane. The two share a glow when that takes out at least a fifth
 of what the planes alone leave, and at least 40% of what a Gaussian over each
 shape apart takes out (two shapes with a highlight each are not one glow);
-when it lies over both shapes; when its colour is far from the background's
-and from the colours either shape shows where the glow is faint, so a
-shape's own fade toward a lighter colour is not taken for one; and when it
-is a bump, at most 95% opaque at its strongest, not a stripe. The pair that
-shares a glow most clearly sets its colour, and the glow spreads to each
-neighbouring shape that shares it with that colour held. Its layer is then
-fitted over all of its shapes, one Gaussian per pair, with every shape's own
-colour under it kept a colour a screen can show.
+and when it meets the rules every glow meets. Those are: it lies over both
+shapes; its colour is far from the background's and from the colours each
+shape shows on its own, where the glow is faint and, with the glow taken
+out, everywhere, so a shape's own fade toward a lighter colour, or a
+see-through shape over another, is not taken for one; and it is a bump, at
+most 95% opaque at its strongest, not a stripe longer than its shapes. The
+pair that shares a glow most clearly sets its colour, and the glow spreads
+to each neighbouring shape that shares it with that colour held. Its layer
+is then fitted over all of its shapes, one Gaussian per pair, with every
+shape's own colour under it kept a colour a screen can show; the best fit
+that meets the same rules is kept, and without one there is no glow.
 
 An image with transparency gives a document with no `background`.
 

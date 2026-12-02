@@ -13,9 +13,11 @@
 // - does at least MIN_SHARE as well as one overlay per shape: two shapes with
 //   a highlight each are not one glow;
 // - lies over both (MIN_COVER);
-// - has a colour neither shape shows where the glow is faint, and not the
-//   background's (MIN_FOREIGN, MIN_FROM_BACKGROUND): a shape fading toward
-//   its own lighter colour, or darkening to the background, is not a glow;
+// - has a colour neither shape shows on its own, where the glow is faint and,
+//   with the glow taken out, everywhere, and not the background's
+//   (MIN_FOREIGN, MIN_FROM_BACKGROUND): a shape fading toward its own lighter
+//   colour, a see-through shape over another, or darkening to the
+//   background, is not a glow;
 // - is a bump: no narrower than MIN_SIZE, no longer than the two shapes'
 //   extent, and at most MAX_PEAK opaque.
 // The pair that shares a glow most clearly sets its colour. The glow spreads
@@ -24,7 +26,8 @@
 // pair, and with every shape's own colour under it kept within 0–255: a glow
 // brighter than a shape allows would leave that shape a colour no screen
 // shows once the glow is taken out. That search settles in different places
-// from different starts, so it starts from a few and keeps the best fit.
+// from different starts, so it starts from a few and keeps the best fit that
+// meets the same rules as a pair's glow; without one there is no glow.
 import type { Color, ImageLayer } from '../model/types.ts';
 import { deltaE2000, rgbToLab } from '../measure/color-math.ts';
 import { erode } from '../measure/raster-ops.ts';
@@ -343,24 +346,60 @@ function colourDistance(a: ArrayLike<number>, b: ArrayLike<number>): number {
   return deltaE2000(p[0], p[1], p[2], q[0], q[1], q[2]);
 }
 
-/** Share of each shape's samples the overlay covers, and how far its colour is from each shape's own (NaN when too few faint samples). */
-function coverAndForeign(sets: ShapeSamples[], p: Params, G: number[]): { cover: number[]; foreign: number[] } {
+/**
+ * Each shape's share of samples the overlay covers, and how far the glow's
+ * colour is (CIEDE2000) from the colours the shape shows on its own: where
+ * the glow is faint (the FOREIGN_QUANTILE-th closest; NaN with too few such
+ * samples), and everywhere with the glow taken out (the median).
+ */
+function coverAndForeign(sets: ShapeSamples[], p: Params, G: number[]): { cover: number[]; faint: number[]; own: number[] } {
   const a = opacityOf(p);
   const cover: number[] = [];
-  const foreign: number[] = [];
+  const faint: number[] = [];
+  const own: number[] = [];
   for (const s of sets) {
     let strong = 0;
     const d: number[] = [];
+    const e: number[] = [];
     for (let j = 0; j < s.n; j++) {
       const v = a(s.xs[j]!, s.ys[j]!);
+      const c = [s.cs[j * 3]!, s.cs[j * 3 + 1]!, s.cs[j * 3 + 2]!];
       if (v >= GLOW.COVER_OPACITY) strong++;
-      if (v < GLOW.FAINT) d.push(colourDistance(G, [s.cs[j * 3]!, s.cs[j * 3 + 1]!, s.cs[j * 3 + 2]!]));
+      if (v < GLOW.FAINT) d.push(colourDistance(G, c));
+      const o = Math.min(v, GLOW.MAX_PEAK);
+      e.push(colourDistance(G, c.map((x, ch) => (x - o * G[ch]!) / (1 - o))));
     }
     cover.push(strong / s.n);
     d.sort((x, y) => x - y);
-    foreign.push(d.length >= GLOW.MIN_FAINT ? d[Math.min(d.length - 1, Math.floor(GLOW.FOREIGN_QUANTILE * d.length))]! : NaN);
+    e.sort((x, y) => x - y);
+    faint.push(d.length >= GLOW.MIN_FAINT ? d[Math.min(d.length - 1, Math.floor(GLOW.FOREIGN_QUANTILE * d.length))]! : NaN);
+    own.push(e[Math.floor(e.length / 2)]!);
   }
-  return { cover, foreign };
+  return { cover, faint, own };
+}
+
+/**
+ * Why an overlay over `sets` is not a glow by the rules every glow meets
+ * (empty when it is one): its colour in range and far from the
+ * background's; every part a bump, at most MAX_PEAK opaque, no narrower than
+ * MIN_SIZE and no longer than the shapes' extent; over each shape; and its
+ * colour far from each shape's own colours, where the glow is faint (in at
+ * least one shape) and with the glow taken out.
+ */
+function glowRules(sets: ShapeSamples[], p: Params, G: number[], background: Color): string[] {
+  const why: string[] = [];
+  if (G.some((v) => v < -2 || v > 257)) why.push('gamut');
+  if (colourDistance(G, [background.r, background.g, background.b]) < GLOW.MIN_FROM_BACKGROUND) why.push('background');
+  const span = extent(sets);
+  for (const part of partsOf(p)) {
+    if (part.peak > GLOW.MAX_PEAK) why.push('peak');
+    if (Math.min(...part.size) < GLOW.MIN_SIZE || Math.max(...part.size) > span) why.push('size');
+  }
+  const { cover, faint, own } = coverAndForeign(sets, p, G);
+  if (cover.some((c) => c < GLOW.MIN_COVER)) why.push('cover');
+  const measured = faint.filter((d) => !Number.isNaN(d));
+  if (!measured.length || measured.some((d) => d < GLOW.MIN_FOREIGN) || own.some((d) => d < GLOW.MIN_FOREIGN)) why.push('own colour');
+  return [...new Set(why)];
 }
 
 function extent(sets: ShapeSamples[]): number {
@@ -495,18 +534,9 @@ function pairTest(
   const starts = [...startsFor(sets), ...GLOW.START_SIZES.map((sg) => [meet.x, meet.y, Math.log(sg), Math.log(sg), 0, 1])];
   const shared = fitOverlay(sets, starts, colour ? { G: colour } : {});
   const G = shared.fit.G!;
-  const why: string[] = [];
   const gain = (planes.rms - shared.fit.rms) / planes.rms;
-  if (gain < GLOW.MIN_GAIN) why.push('gain');
-  if (!colour && G.some((v) => v < -2 || v > 257)) why.push('gamut');
-  if (!colour && colourDistance(G, [background.r, background.g, background.b]) < GLOW.MIN_FROM_BACKGROUND) why.push('background');
-  if (1 / (1 + Math.exp(-shared.params[5]!)) > GLOW.MAX_PEAK) why.push('peak');
-  const sizes = [Math.exp(shared.params[2]!), Math.exp(shared.params[3]!)];
-  if (Math.min(...sizes) < GLOW.MIN_SIZE || Math.max(...sizes) > extent(sets)) why.push('size');
-  const { cover, foreign } = coverAndForeign(sets, shared.params, G);
-  if (cover.some((c) => c < GLOW.MIN_COVER)) why.push('cover');
-  const measured = foreign.filter((d) => !Number.isNaN(d));
-  if (!measured.length || measured.some((d) => d < GLOW.MIN_FOREIGN)) why.push('own colour');
+  const why = glowRules(sets, shared.params, G, background);
+  if (gain < GLOW.MIN_GAIN) why.unshift('gain');
   if (!why.length) {
     let sse = 0;
     let n = 0;
@@ -612,19 +642,24 @@ export function findGlows(frame: Frame, labels: Int32Array, alpha: Float32Array,
       g.pairs.flatMap((q) => q.params),
     ];
     const fits = starts.map((st) => fitOverlay(sets, [st], { inGamut: true })).sort((x, y) => x.fit.cost - y.fit.cost);
-    let fit = fits[0]!;
-    for (let f of fits.slice(0, GLOW.KEEP_STARTS)) {
+    for (let i = 0; i < Math.min(GLOW.KEEP_STARTS, fits.length); i++) {
       for (let k = 0; k < GLOW.RESTARTS; k++) {
-        const next = fitOverlay(sets, [f.params], { inGamut: true });
-        const better = next.fit.cost < f.fit.cost * (1 - GLOW.RESTART_GAIN);
-        if (next.fit.cost < f.fit.cost) f = next;
+        const next = fitOverlay(sets, [fits[i]!.params], { inGamut: true });
+        const better = next.fit.cost < fits[i]!.fit.cost * (1 - GLOW.RESTART_GAIN);
+        if (next.fit.cost < fits[i]!.fit.cost) fits[i] = next;
         if (!better) break;
       }
-      if (f.fit.cost < fit.fit.cost) fit = f;
     }
-    const { cover } = coverAndForeign(sets, fit.params, fit.fit.G!);
-    const kept = ids.filter((_, k) => cover[k]! >= GLOW.MIN_COVER);
-    if (kept.length >= 2) glows.push(toGlow(fit.params, kept, fit.fit.G!));
+    // The best fit that meets every glow's rules over the shapes it covers;
+    // none, and there is no glow.
+    fits.sort((x, y) => x.fit.cost - y.fit.cost);
+    for (const fit of fits) {
+      const { cover } = coverAndForeign(sets, fit.params, fit.fit.G!);
+      const kept = sets.filter((_, k) => cover[k]! >= GLOW.MIN_COVER);
+      if (kept.length < 2 || glowRules(kept, fit.params, fit.fit.G!, background).length) continue;
+      glows.push(toGlow(fit.params, kept.map((q) => q.label), fit.fit.G!));
+      break;
+    }
   }
   return glows;
 }
