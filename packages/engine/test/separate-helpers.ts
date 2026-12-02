@@ -1,0 +1,342 @@
+// Test images for separation, with their ground truth: synthetic shapes,
+// their JPEG versions, and phase 0's fixtures.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import jpeg from 'jpeg-js';
+import { decodePng, deltaE2000, rgbToLab, type Color, type RgbaImage } from '../src/index.ts';
+import { labToRgb } from '../src/separate/color.ts';
+
+export const PHASE0 = fileURLToPath(new URL('../../../experiments/phase-0/', import.meta.url));
+
+type RGB = [number, number, number];
+
+/** The generators' random numbers: the C library's LCG, as the prototypes used, so images match theirs exactly. */
+export function lcg(seed: number): () => number {
+  let s = seed;
+  return () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+}
+
+/** A normal deviate (Box–Muller) from `rnd`. */
+export function gauss(rnd: () => number): number {
+  return Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+}
+
+const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+// ---------------------------------------------------------------------------
+// A band crossing a bar (520 × 360, white background, noise sigma 1, 4 × 4
+// supersampling): the band cuts the bar (with and without a knockout margin),
+// or is see-through over it at 20–80%; and two squares of one colour apart.
+
+export const CROSS_BG: RGB = [254, 254, 254];
+const NAVY: RGB = [12, 42, 90];
+const TEAL: RGB = [20, 180, 170];
+const inBar = (x: number, y: number) => x >= 60 && x <= 460 && y >= 150 && y <= 200;
+// The band: 18 px wide through (260, 175), at 70 degrees.
+const bandD = (x: number, y: number) => {
+  const th = (70 * Math.PI) / 180;
+  return (x - 260) * Math.sin(th) - (y - 175) * Math.cos(th);
+};
+const inBand = (x: number, y: number) => Math.abs(bandD(x, y)) <= 9 && y >= 30 && y <= 330;
+const inMargin = (x: number, y: number, m: number) => Math.abs(bandD(x, y)) <= 9 + m && y >= 30 && y <= 330;
+
+export const SEE_THROUGH = Array.from({ length: 13 }, (_, k) => 20 + 5 * k);
+
+/** Every crossing case, by name: cut, cut-margin, two-squares, st-20 … st-80. Drawn in this order from one random sequence. */
+export function crossingImages(): Map<string, RgbaImage> {
+  const cases: [string, (x: number, y: number) => RGB][] = [
+    ['cut', (x, y) => (inBand(x, y) ? TEAL : inBar(x, y) ? NAVY : CROSS_BG)],
+    ['cut-margin', (x, y) => (inBand(x, y) ? TEAL : inMargin(x, y, 6) ? CROSS_BG : inBar(x, y) ? NAVY : CROSS_BG)],
+    ['two-squares', (x, y) => ((x >= 120 && x <= 240 && y >= 120 && y <= 240) || (x >= 280 && x <= 400 && y >= 120 && y <= 240) ? NAVY : CROSS_BG)],
+  ];
+  for (const a of SEE_THROUGH) {
+    cases.push([`st-${a}`, (x, y) => (inBand(x, y) ? (inBar(x, y) ? mix(NAVY, TEAL, a / 100) : TEAL) : inBar(x, y) ? NAVY : CROSS_BG)]);
+  }
+  const W = 520;
+  const H = 360;
+  const rnd = lcg(3);
+  const out = new Map<string, RgbaImage>();
+  for (const [name, paint] of cases) {
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const acc = [0, 0, 0];
+        for (let sy = 0; sy < 4; sy++) {
+          for (let sx = 0; sx < 4; sx++) {
+            const c = paint(x + (sx + 0.5) / 4, y + (sy + 0.5) / 4);
+            for (let k = 0; k < 3; k++) acc[k]! += c[k]! / 16;
+          }
+        }
+        const i = y * W + x;
+        for (let k = 0; k < 3; k++) data[i * 4 + k] = acc[k]! + gauss(rnd);
+        data[i * 4 + 3] = 255;
+      }
+    }
+    out.set(name, { width: W, height: H, data });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Paint kinds: one ellipse (420 × 320, light background, noise sigma 1)
+// painted flat, with 2- and 3-colour straight, circular and oval gradients,
+// and shaded in two directions at once (a saddle).
+
+export const PAINT_BG: RGB = [250, 250, 250];
+export const PAINT_CASES = ['flat', 'linear2', 'linear3', 'radial2', 'radial3', 'oval2', 'oval3', 'saddle'] as const;
+export type PaintCase = (typeof PAINT_CASES)[number];
+
+/** Each paint case, drawn in order from one random sequence, with its true label map. */
+export function paintImages(): Map<PaintCase, { image: RgbaImage; truth: Int32Array }> {
+  const W = 420;
+  const H = 320;
+  const lerp = (a: RGB, b: RGB, u: number) => mix(a, b, Math.max(0, Math.min(1, u)));
+  const stops3 = (a: RGB, m: RGB, b: RGB, u: number) => (u < 0.5 ? lerp(a, m, u * 2) : lerp(m, b, (u - 0.5) * 2));
+  const A: RGB = [30, 60, 160];
+  const B: RGB = [240, 120, 60];
+  const M: RGB = [90, 200, 120];
+  const cx = 210;
+  const cy = 160;
+  const ax = 180;
+  const ay = 130;
+  const oval = (x: number, y: number) => {
+    const dx = x - 190;
+    const dy = y - 150;
+    const c = Math.cos(0.5);
+    const s = Math.sin(0.5);
+    return Math.hypot(dx * c + dy * s, (-dx * s + dy * c) / 0.45) / 340;
+  };
+  const paints: Record<PaintCase, (x: number, y: number) => RGB> = {
+    flat: () => A,
+    linear2: (x, y) => lerp(A, B, (x * 0.8 + y * 0.6 - 100) / 330),
+    linear3: (x, y) => stops3(A, M, B, (x * 0.8 + y * 0.6 - 100) / 330),
+    radial2: (x, y) => lerp(A, B, Math.hypot(x - 170, y - 140) / 260),
+    radial3: (x, y) => stops3(A, M, B, Math.hypot(x - 170, y - 140) / 260),
+    oval2: (x, y) => lerp(A, B, oval(x, y)),
+    oval3: (x, y) => stops3(A, M, B, oval(x, y)),
+    saddle: (x, y) => lerp(A, B, 0.5 + 0.9 * ((x - cx) / ax) * ((y - cy) / ay)),
+  };
+  const rnd = lcg(7);
+  const out = new Map<PaintCase, { image: RgbaImage; truth: Int32Array }>();
+  for (const name of PAINT_CASES) {
+    const data = new Uint8ClampedArray(W * H * 4);
+    const truth = new Int32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const inside = ((x - cx) / ax) ** 2 + ((y - cy) / ay) ** 2 <= 1;
+        const c = inside ? paints[name](x, y) : PAINT_BG;
+        for (let k = 0; k < 3; k++) data[i * 4 + k] = c[k]! + gauss(rnd);
+        data[i * 4 + 3] = 255;
+        truth[i] = inside ? 1 : 0;
+      }
+    }
+    out.set(name, { image: { width: W, height: H, data }, truth });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Hue pairs: two lavender petals meet a centre wedge of the same lightness,
+// its hue turned until CIEDE2000 = d (1024 × 1024, drawn by Skia).
+
+export const HUE_BG = '#03060f';
+const PETAL = rgbToLab(165, 160, 245);
+
+function centreFor(d: number): Color {
+  const [L, a, b] = PETAL;
+  const C = Math.hypot(a, b);
+  const h0 = Math.atan2(b, a);
+  let lo = 0;
+  let hi = 2;
+  for (let k = 0; k < 60; k++) {
+    const m = (lo + hi) / 2;
+    if (deltaE2000(L, a, b, L, C * Math.cos(h0 + m), C * Math.sin(h0 + m)) < d) lo = m;
+    else hi = m;
+  }
+  return labToRgb(L, C * Math.cos(h0 + lo), C * Math.sin(h0 + lo));
+}
+
+const hex = (c: Color) => `#${[c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** The hue pair d apart, drawn by Skia. */
+export function huePair(d: number): RgbaImage {
+  const cv = createCanvas(1024, 1024);
+  const g = cv.getContext('2d');
+  g.fillStyle = HUE_BG;
+  g.fillRect(0, 0, 1024, 1024);
+  g.fillStyle = hex(labToRgb(...PETAL));
+  g.beginPath();
+  g.moveTo(40, 800);
+  g.lineTo(210, 520);
+  g.lineTo(440, 790);
+  g.quadraticCurveTo(520, 900, 512, 1000);
+  g.quadraticCurveTo(420, 900, 300, 880);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(984, 800);
+  g.lineTo(814, 520);
+  g.lineTo(584, 790);
+  g.quadraticCurveTo(504, 900, 512, 1000);
+  g.quadraticCurveTo(604, 900, 724, 880);
+  g.closePath();
+  g.fill();
+  g.fillStyle = hex(centreFor(d));
+  g.beginPath();
+  g.moveTo(440, 790);
+  g.quadraticCurveTo(520, 900, 512, 1000);
+  g.quadraticCurveTo(504, 900, 584, 790);
+  g.lineTo(512, 720);
+  g.closePath();
+  g.fill();
+  const data = g.getImageData(0, 0, 1024, 1024).data;
+  return { width: 1024, height: 1024, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
+}
+
+// ---------------------------------------------------------------------------
+// JPEG at quality 75: 4:2:0 written by Skia (@napi-rs/canvas, libjpeg-turbo,
+// the same code Chrome uses) and 4:4:4 written by jpeg-js; both read back by
+// Skia.
+
+export type Sampling = '4:2:0' | '4:4:4';
+
+/** The chroma subsampling a baseline or progressive JPEG's header declares. */
+export function jpegSampling(bytes: Uint8Array): Sampling | 'other' {
+  for (let i = 2; i + 9 < bytes.length; ) {
+    if (bytes[i] !== 0xff) return 'other';
+    const marker = bytes[i + 1]!;
+    const len = (bytes[i + 2]! << 8) | bytes[i + 3]!;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      const n = bytes[i + 9]!;
+      const factors: number[] = [];
+      for (let c = 0; c < n; c++) factors.push(bytes[i + 11 + c * 3]!);
+      if (factors.length !== 3) return 'other';
+      if (factors[0] === 0x22 && factors[1] === 0x11 && factors[2] === 0x11) return '4:2:0';
+      if (factors.every((f) => f === 0x11)) return '4:4:4';
+      return 'other';
+    }
+    i += 2 + len;
+  }
+  return 'other';
+}
+
+/** Encodes an opaque image as JPEG quality 75 with the given chroma sampling. */
+export async function encodeJpeg(img: RgbaImage, sampling: Sampling): Promise<Uint8Array> {
+  if (sampling === '4:4:4') {
+    return jpeg.encode({ width: img.width, height: img.height, data: Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength) }, 75).data;
+  }
+  const cv = createCanvas(img.width, img.height);
+  const g = cv.getContext('2d');
+  const id = g.createImageData(img.width, img.height);
+  id.data.set(img.data);
+  g.putImageData(id, 0, 0);
+  return await cv.encode('jpeg', 75);
+}
+
+/** Decodes a JPEG the way Chrome does (Skia). */
+export async function decodeJpeg(bytes: Uint8Array): Promise<RgbaImage> {
+  const im = await loadImage(Buffer.from(bytes));
+  const cv = createCanvas(im.width, im.height);
+  const g = cv.getContext('2d');
+  g.drawImage(im, 0, 0);
+  const data = g.getImageData(0, 0, im.width, im.height).data;
+  return { width: im.width, height: im.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
+}
+
+/** The image through JPEG q75 and back, after checking the file declares the sampling asked for. */
+export async function viaJpeg(img: RgbaImage, sampling: Sampling): Promise<RgbaImage> {
+  const bytes = await encodeJpeg(img, sampling);
+  const declared = jpegSampling(bytes);
+  if (declared !== sampling) throw new Error(`The JPEG declares ${declared} sampling, not ${sampling}`);
+  return decodeJpeg(bytes);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 0's fixtures.
+
+export const FIXTURES = [
+  { id: 'concept-a-lotus', background: { r: 1, g: 6, b: 18 } },
+  { id: 'concept-b-knot', background: { r: 2, g: 3, b: 2 } },
+  { id: 'concept-c-kansei', background: { r: 250, g: 248, b: 249 } },
+] as const;
+
+export function readPngFile(path: string): RgbaImage {
+  return decodePng(readFileSync(path));
+}
+
+/** Phase 0's label colour for shape k (golden-angle hues). */
+function labelColour(k: number): RGB {
+  const hue = (k * 137.508) % 360;
+  const s = 0.75;
+  const l = 0.55;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] =
+    hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
+  return [r, g, b].map((v) => Math.round((v + m) * 255)) as RGB;
+}
+
+/** Phase 0's split of a fixture as label ids (its labels.png colours each shape by its id). */
+export function phase0Labels(id: string): Int32Array {
+  const meta = JSON.parse(readFileSync(`${PHASE0}fixtures/separation/${id}.json`, 'utf8')) as { shapes: { id: number }[] };
+  const img = readPngFile(`${PHASE0}fixtures/separation/${id}.labels.png`);
+  const byColour = new Map<number, number>();
+  for (const s of meta.shapes) {
+    const [r, g, b] = labelColour(s.id);
+    byColour.set((r << 16) | (g << 8) | b, s.id);
+  }
+  const out = new Int32Array(img.width * img.height);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = byColour.get((img.data[i * 4]! << 16) | (img.data[i * 4 + 1]! << 8) | img.data[i * 4 + 2]!) ?? 0;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Comparing splits.
+
+/** Pixel count per label (0 left out). */
+export function areas(labels: Int32Array): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const l of labels) if (l) m.set(l, (m.get(l) ?? 0) + 1);
+  return m;
+}
+
+/**
+ * Matches the labels of `b` to those of `a` one to one, each to the label it
+ * overlaps most. Returns each `a` label's IoU with its match, or null when
+ * the match isn't one to one (two labels of `a` take the same label of `b`,
+ * or the counts differ).
+ */
+export function matchRegions(a: Int32Array, b: Int32Array): Map<number, number> | null {
+  const areaA = areas(a);
+  const areaB = areas(b);
+  if (areaA.size !== areaB.size) return null;
+  const overlap = new Map<string, number>();
+  for (let i = 0; i < a.length; i++) {
+    if (!a[i] || !b[i]) continue;
+    const k = `${a[i]}-${b[i]}`;
+    overlap.set(k, (overlap.get(k) ?? 0) + 1);
+  }
+  const iou = new Map<number, number>();
+  const taken = new Set<number>();
+  for (const [la, sa] of areaA) {
+    let best = 0;
+    let bestLabel = -1;
+    for (const [lb, sb] of areaB) {
+      const o = overlap.get(`${la}-${lb}`) ?? 0;
+      const v = o / (sa + sb - o);
+      if (v > best) {
+        best = v;
+        bestLabel = lb;
+      }
+    }
+    if (bestLabel < 0 || taken.has(bestLabel)) return null;
+    taken.add(bestLabel);
+    iou.set(la, best);
+  }
+  return iou;
+}

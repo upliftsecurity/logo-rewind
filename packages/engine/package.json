@@ -2,7 +2,7 @@
   "name": "@logo-rewind/engine",
   "version": "0.0.0",
   "private": true,
-  "description": "Logo Rewind's engine: the document model, SVG reading and writing, and measurements. No UI, no DOM, no Canvas.",
+  "description": "Logo Rewind's engine: the document model, SVG reading and writing, measurements, and separating an image into shapes and their paint. No UI, no DOM, no Canvas.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -13,6 +13,8 @@
     "fast-png": "^8.0.0"
   },
   "devDependencies": {
-    "@logo-rewind/raster-node": "^0.0.0"
+    "@logo-rewind/raster-node": "^0.0.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "jpeg-js": "^0.4.4"
   }
 }

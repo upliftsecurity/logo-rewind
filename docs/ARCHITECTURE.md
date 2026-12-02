@@ -9,7 +9,7 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 
 | Path | What |
 |------|------|
-| `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, and the measuring tools. No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
+| `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, the measuring tools, and separation (splitting an image into shapes and their paint). No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
 | `packages/raster-node` | `@logo-rewind/raster-node`: the engine's rasterizer for Node, used by tests and, later, command-line tools. |
 | `packages/fixtures` | `@logo-rewind/fixtures`: the test logos' manifest format and its checks, and a Node reader for them. |
 | `apps/web` | `@logo-rewind/web`: the browser app, with its browser tests in `e2e/`. |
@@ -56,6 +56,14 @@ connector) gets the same results.
   overlap, edge distances, false edges, colour difference, real geometry and
   points, plus a contrast ratio for small sizes. They draw through the same
   `Rasterizer`. [MEASURING.md](MEASURING.md) defines each measurement.
+- **Separation.** The `separate` step (`separateStep`, code in
+  `packages/engine/src/separate/`) crops the opened image to its logo at the
+  measuring scale and splits it into shapes along its hard edges. It joins
+  pieces of one shape that another shape cuts apart, and fits each shape's
+  paint. It writes a document cropped to the logo, holding the opened image,
+  the paint samples and the shape-label map with each label's paint. The
+  steps follow phase 0's separation (`experiments/phase-0`); the engine's
+  tests check that it still gives phase 0's results on phase 0's fixtures.
 
 ### How the boundary is enforced
 
