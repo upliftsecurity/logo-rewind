@@ -81,6 +81,7 @@ export { JOIN } from './separate/join.ts';
 export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from './separate/paint.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
+export { ExportError, SVG_EXPORT, exportSvg, type SvgExportOptions, type SvgVersion } from './export/svg.ts';
 
 export { OPEN_STEP, Timeline, type OpenedImage, type TimelineOptions } from './timeline/timeline.ts';
 export {
