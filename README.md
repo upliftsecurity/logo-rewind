@@ -28,3 +28,5 @@ npm run check                   # licenses, engine boundary, types, tests and bu
   phase reads and writes, and its SVG form.
 - [docs/MEASURING.md](docs/MEASURING.md): how a result is scored against the
   original, to v1's targets.
+- [docs/SMALL-SIZES.md](docs/SMALL-SIZES.md): how a logo is shown at icon
+  sizes, and the warnings for what breaks there.
