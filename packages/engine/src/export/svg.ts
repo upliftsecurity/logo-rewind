@@ -2,6 +2,7 @@
 // (docs/EXPORT.md, "Clean SVGs").
 import type {
   ArcSegment,
+  Bounds,
   Contour,
   Geometry,
   Gradient,
@@ -427,15 +428,19 @@ function copyIds(doc: LogoDocument, placed: Placed[]): Map<string, string> {
   return ids;
 }
 
+/** A clean SVG as an XML tree, before it is written out. */
+export interface CleanSvg {
+  /** The root <svg> element. Each shape's element carries the shape's id. */
+  root: XmlElement;
+  /** The logo's box in document units: the file's coordinates are the document's moved by -box.x, -box.y. */
+  box: Bounds;
+}
+
 /**
- * Writes one of the two clean SVGs: the logo's shapes and their paint as
- * plain SVG for editors, with none of the model's own data (docs/EXPORT.md,
- * "Clean SVGs"). The viewBox is the logo's box moved to start at 0 0, and the
- * background is left out. Throws InvalidDocumentError for a document that
- * breaks the model's rules, and ExportError for one with no shapes to draw.
+ * Builds one of the two clean SVGs as an XML tree (see exportSvg). The
+ * favicons start from it. Throws as exportSvg does.
  */
-export function exportSvg(doc: LogoDocument, options: SvgExportOptions = {}): string {
-  const version = options.version ?? 'gradient';
+export function cleanSvg(doc: LogoDocument, version: SvgVersion): CleanSvg {
   assertValidDocument(doc);
   const box = logoBounds(doc);
   if (!box) throw new ExportError('The document has no shapes to export');
@@ -496,5 +501,21 @@ export function exportSvg(doc: LogoDocument, options: SvgExportOptions = {}): st
     { xmlns: SVG_NAMESPACE, width: str(box.width), height: str(box.height), viewBox: `0 0 ${str(box.width)} ${str(box.height)}` },
     children,
   );
+  return { root, box };
+}
+
+/** An SVG file's text: the XML declaration and the tree. */
+export function svgFileText(root: XmlElement): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n${writeXml(root)}\n`;
+}
+
+/**
+ * Writes one of the two clean SVGs: the logo's shapes and their paint as
+ * plain SVG for editors, with none of the model's own data (docs/EXPORT.md,
+ * "Clean SVGs"). The viewBox is the logo's box moved to start at 0 0, and the
+ * background is left out. Throws InvalidDocumentError for a document that
+ * breaks the model's rules, and ExportError for one with no shapes to draw.
+ */
+export function exportSvg(doc: LogoDocument, options: SvgExportOptions = {}): string {
+  return svgFileText(cleanSvg(doc, options.version ?? 'gradient').root);
 }

@@ -3,6 +3,9 @@
 import { createCanvas, Image } from '@napi-rs/canvas';
 import { sizeSvg, type Rasterizer, type RgbaImage } from '@logo-rewind/engine';
 
+/** A 1 px SVG an Image is given once it has been drawn, so it lets go of the drawing. */
+const RELEASED = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+
 export class NodeRasterizer implements Rasterizer {
   async rasterize(svg: string, width: number, height: number): Promise<RgbaImage> {
     if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0)) {
@@ -19,6 +22,15 @@ export class NodeRasterizer implements Rasterizer {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(image, 0, 0, width, height);
     const data = ctx.getImageData(0, 0, width, height).data;
+    // Skia keeps the canvas and the drawn SVG outside the JavaScript heap,
+    // where garbage collection doesn't see them pile up: large drawings, such
+    // as favicons drawn 16 times their size, held gigabytes before a
+    // collection came. Both are released here, as soon as they are read.
+    canvas.width = 1;
+    canvas.height = 1;
+    image.onload = () => {};
+    image.onerror = () => {};
+    image.src = RELEASED;
     return { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
   }
 }

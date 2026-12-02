@@ -34,7 +34,8 @@ jobs:
 
   browser:
     # The app in Chromium, built as visitors get it: opening images in every
-    # format, the test logos, and the privacy checks (apps/web/e2e).
+    # format, the test logos, and the privacy checks (apps/web/e2e). The
+    # favicon set's page and its light and dark modes, in Chromium and Firefox.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +44,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+      - name: Chromium and Firefox for Playwright
+        run: npx playwright install --with-deps chromium firefox
       - name: Browser tests
         run: npm run test:e2e

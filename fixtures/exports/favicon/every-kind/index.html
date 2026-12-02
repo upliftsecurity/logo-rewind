@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>every-kind: favicon set</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<style>
+  :root { color-scheme: light dark; background: #ffffff; color: #15141a; font: 14px/1.5 system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { background: #42414d; color: #fbfbfe; } }
+  body { margin: 2rem; }
+  .row { display: flex; gap: 1.5rem; align-items: end; flex-wrap: wrap; margin: 1rem 0 2rem; }
+  figure { margin: 0; text-align: center; }
+  figcaption { font-size: 12px; opacity: 0.7; }
+</style>
+</head>
+<body>
+<h1>every-kind</h1>
+<p>Serve this folder as a site's root (for example <code>python3 -m http.server</code> in it) and open it in Chrome and in Firefox.
+The tab shows the SVG favicon. Switch the system between light and dark mode: the tab icon and this page follow it.</p>
+<h2>Tab icons</h2>
+<div class="row">
+  <figure><img src="favicon.svg" width="16" height="16" alt=""><figcaption>SVG, 16 px</figcaption></figure>
+  <figure><img src="favicon.svg" width="32" height="32" alt=""><figcaption>SVG, 32 px</figcaption></figure>
+  <figure><img src="favicon.svg" width="48" height="48" alt=""><figcaption>SVG, 48 px</figcaption></figure>
+  <figure><img src="favicon.ico" width="32" height="32" alt=""><figcaption>.ico, light colours</figcaption></figure>
+</div>
+<h2>App icons</h2>
+<div class="row">
+  <figure><img src="apple-touch-icon.png" width="180" height="180" alt=""><figcaption>Apple touch icon, 180 px</figcaption></figure>
+  <figure><img src="icon-192.png" width="192" height="192" alt=""><figcaption>192 px</figcaption></figure>
+  <figure><img src="icon-512.png" width="512" height="512" alt=""><figcaption>512 px</figcaption></figure>
+</div>
+</body>
+</html>

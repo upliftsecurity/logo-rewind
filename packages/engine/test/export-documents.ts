@@ -120,10 +120,15 @@ export function everyKind(): LogoDocument {
   };
 }
 
-/** One of phase 0's Claude redraws read into the model, its backdrop rectangle taken out (export leaves the background out). */
+/**
+ * One of phase 0's Claude redraws read into the model, its backdrop rectangle
+ * taken out and its colour made the document's background, as separating the
+ * original would leave it.
+ */
 export function redraw(id: 'concept-a-lotus' | 'concept-c-kansei'): LogoDocument {
   const { document } = svgToDocument(readFileSync(`${REDRAWS}${id}.svg`, 'utf8'), { version: id });
-  return { ...document, shapes: document.shapes.filter((s) => s.id !== 'background') };
+  const backdrop = document.shapes.find((s) => s.id === 'background')!;
+  return { ...document, background: backdrop.flat.color, shapes: document.shapes.filter((s) => s !== backdrop) };
 }
 
 /** Every model fixture, by name. */
