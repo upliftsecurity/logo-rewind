@@ -197,9 +197,10 @@ export function resampleImage(src: RgbaImage, x: AxisMap, y: AxisMap, width: num
 }
 
 /**
- * Shrinks a label map onto the frame grid: each frame pixel takes the label
+ * Puts a label map on the frame grid: each frame pixel takes the label
  * covering most of its area (ties go to the lower label; area outside the map
- * counts as background, 0). The frame must not be finer than the map.
+ * counts as background, 0). The frame may be finer than the map by at most
+ * `maxScale` frame pixels per map pixel; by default it may not be finer at all.
  */
 export function resampleLabels(
   data: Uint16Array,
@@ -209,8 +210,11 @@ export function resampleLabels(
   y: AxisMap,
   width: number,
   height: number,
+  maxScale = 1,
 ): Uint16Array {
-  if (x.scale > 1 + 1e-9 || y.scale > 1 + 1e-9) throw new Error('Label maps can only be shrunk onto the frame');
+  if (x.scale > maxScale + 1e-9 || y.scale > maxScale + 1e-9) {
+    throw new Error(`Label maps can be enlarged onto the frame by at most ${maxScale}x`);
+  }
   const cols = areaSpans(inW, width, x);
   const rows = areaSpans(inH, height, y);
   const out = new Uint16Array(width * height);
