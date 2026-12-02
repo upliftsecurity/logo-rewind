@@ -75,3 +75,5 @@ export { SEGMENT } from './separate/segment.ts';
 export { CLEANUP, cleanUp } from './separate/cleanup.ts';
 export { JOIN } from './separate/join.ts';
 export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit } from './separate/paint.ts';
+
+export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';

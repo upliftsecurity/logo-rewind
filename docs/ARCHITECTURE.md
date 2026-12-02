@@ -64,6 +64,8 @@ connector) gets the same results.
   the paint samples and the shape-label map with each label's paint. The
   steps follow phase 0's separation (`experiments/phase-0`); the engine's
   tests check that it still gives phase 0's results on phase 0's fixtures.
+- **Export.** `packages/engine/src/export/` frames the logo for the clean
+  SVGs and the favicon set. [EXPORT.md](EXPORT.md) gives the rules.
 
 ### How the boundary is enforced
 
