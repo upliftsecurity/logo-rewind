@@ -40,7 +40,7 @@ manifest and decodes the image.
 | `width`, `height` | `source.png`'s size in pixels. |
 | `background` | The background colour as `#rrggbb`, or `null` when it is transparent. |
 | `derivedFrom` | Only on a derived fixture: `{id, how}`, the fixture it was made from and how. |
-| `shapes` | Each shape: `id`, `paint`, `description` and `points`. |
+| `shapes` | Each shape: `id`, `paint`, `description` and `points`, and a `paintNote` where its paint kind needs explaining. |
 | `sharedGlows` | Each glow that runs across several shapes: `id`, `spans` (the shapes it lies over), `description` and `points`. |
 | `hasLettering`, `lettering` | Whether the logo has lettering, and if so `{shapes, note}`: which shapes are letters. |
 | `relationships` | What the design intends, in words: symmetry, circles, equal widths, alignments. |
@@ -48,9 +48,19 @@ manifest and decodes the image.
 | `smallSizeProblems` | The problems a person sees in its VTracer version at 16 and 32 px (see [Small-size notes](#small-size-notes)), `{"sameAs": "<fixture id>"}` when it shares another fixture's, or `null` until someone writes them. Phase 7's check is tested against them. |
 
 `paint` is `solid`, `simple-fade` or `complex-shading` (shading v1 is
-expected to flag rather than rebuild). Until phase 4b can tell paint kinds
-apart itself, the measuring tools judge the colour of solid shapes and
-simple fades only: `colorJudgedShapes(manifest)` lists them.
+expected to flag rather than rebuild), or `undetermined` when the image
+can't tell which, with a `paintNote` saying why. Until phase 4b can tell
+paint kinds apart itself, the measuring tools judge the colour of every
+shape but complex shading: `colorJudgedShapes(manifest)` lists them.
+
+Over the knot's black background, a band darkening to black looks the same
+as a band fading out, and for some bands the reading decides the paint kind.
+Each band's `paintNote` gives its best 2–3 colour fit both ways (the
+95th-percentile colour difference, which umbrella issue #1 uses to tell a
+simple fade from complex shading). Four bands are `undetermined`: three are
+a simple fade one way and solid the other, and one is within 0.1 of the
+line both ways. `arm-bottom` and `arm-left` are simple fades and
+`hook-right` complex shading either way.
 
 ### Shapes
 

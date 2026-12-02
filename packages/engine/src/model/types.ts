@@ -214,8 +214,12 @@ export interface Shape {
   labelId?: number;
 }
 
-/** Known region flags. Other strings are allowed for flags later phases add. */
-export type RegionFlag = 'lettering' | (string & {});
+/**
+ * Known region flags. Other strings are allowed for flags later phases add.
+ * A 'glow' region is paint that runs across the shapes it groups, kept in
+ * the image layers it names.
+ */
+export type RegionFlag = 'lettering' | 'glow' | (string & {});
 
 /** A group of shapes (and their label IDs) that carries flags. */
 export interface Region {
@@ -223,6 +227,8 @@ export interface Region {
   flags: RegionFlag[];
   shapeIds: string[];
   labelIds: number[];
+  /** Raster layers that belong to the region, such as a glow's own image layer. */
+  layerIds?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -235,10 +241,20 @@ export interface RgbaImage {
   data: Uint8ClampedArray;
 }
 
+/**
+ * What an image layer holds. 'source': the opened image. 'paint': the logo's
+ * own colours with the background taken out, its alpha how see-through each
+ * shape is. 'glow': one glow's colour, its alpha the glow's strength. Other
+ * strings are allowed for roles later phases add.
+ */
+export type ImageRole = 'source' | 'paint' | 'glow' | (string & {});
+
 /** A raster image, such as the working copy of the original. */
 export interface ImageLayer {
   kind: 'image';
   id: string;
+  /** What the image holds. A layer without one is the source when its id is 'source'. */
+  role?: ImageRole;
   /** Where the image sits, in logo coordinates. */
   bounds: Bounds;
   image: RgbaImage;
@@ -270,6 +286,35 @@ export interface LabelPaint {
 }
 
 /**
+ * Shading decides which shape is on top: the first shape darkens to the
+ * background colour toward the second's hard edge, so its own outline
+ * vanishes there and the split can't be trusted. `places` are the stretches
+ * of its outline where that happens.
+ */
+export interface ShadingOrderWarning {
+  kind: 'shading-order';
+  labelIds: [number, number];
+  places: Bounds[];
+}
+
+/** Texture or photo-like detail over `share` (0-1) of the shapes' insides, in `places`. */
+export interface TextureWarning {
+  kind: 'texture';
+  share: number;
+  places: Bounds[];
+}
+
+/** `count` sparkles: small bright points too small to be shapes, at `places`. */
+export interface SparklesWarning {
+  kind: 'sparkles';
+  count: number;
+  places: Bounds[];
+}
+
+/** What separation warns about: where its split can't be trusted, and effects v1 doesn't rebuild. */
+export type SeparationWarning = ShadingOrderWarning | TextureWarning | SparklesWarning;
+
+/**
  * A shape-label map: one ID per pixel, 0 for background, every other ID one
  * shape. It may be finer than the working image: `bounds` says where it sits.
  */
@@ -282,9 +327,28 @@ export interface LabelLayer {
   data: Uint16Array;
   /** Separation's findings per label, when the map came from separation. */
   paints?: LabelPaint[];
+  /** Separation's warnings about the map, in logo coordinates. */
+  warnings?: SeparationWarning[];
 }
 
-export type RasterLayer = ImageLayer | LabelLayer;
+/** What an outline pixel is, in an edges layer. */
+export type EdgeMark = 0 | 1 | 2;
+
+/**
+ * How each shape's outline ends, one value per pixel: 0 not on an outline,
+ * 1 a hard edge, 2 a fade into the background. Tracing and fitting use it so
+ * they don't treat a fade as an edge.
+ */
+export interface EdgesLayer {
+  kind: 'edges';
+  id: string;
+  bounds: Bounds;
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export type RasterLayer = ImageLayer | LabelLayer | EdgesLayer;
 
 // ---------------------------------------------------------------------------
 // The document

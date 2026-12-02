@@ -109,38 +109,75 @@ const sortedNumbers = (a: number[]) => Float64Array.from(a).sort();
 const median = (a: number[]) => sortedNumbers(a)[a.length >> 1]!;
 const labDE = (u: Lab3, v: Lab3) => deltaE2000(u[0], u[1], u[2], v[0], v[1], v[2]);
 
-/** Zhang–Suen thinning of a mask, on a copy. */
+/**
+ * Zhang–Suen thinning of a mask, on a copy. Only pixels beside the
+ * background can be deleted, so each pass looks only at those: the pixels it
+ * kept from the pass before, and the neighbours of the ones it deleted.
+ */
 export function thin(mask: Uint8Array, w: number, h: number): Uint8Array {
   const m = Uint8Array.from(mask);
   const P = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : m[y * w + x]!);
+  const queued = new Uint8Array(w * h);
+  let border: number[] = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!m[y * w + x]) continue;
+      if (!(P(x, y - 1) && P(x + 1, y - 1) && P(x + 1, y) && P(x + 1, y + 1) && P(x, y + 1) && P(x - 1, y + 1) && P(x - 1, y) && P(x - 1, y - 1))) {
+        border.push(y * w + x);
+        queued[y * w + x] = 1;
+      }
+    }
+  }
   const del: number[] = [];
   for (let changed = true; changed; ) {
     changed = false;
     for (const step of [0, 1]) {
       del.length = 0;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          if (!m[y * w + x]) continue;
-          const p2 = P(x, y - 1);
-          const p3 = P(x + 1, y - 1);
-          const p4 = P(x + 1, y);
-          const p5 = P(x + 1, y + 1);
-          const p6 = P(x, y + 1);
-          const p7 = P(x - 1, y + 1);
-          const p8 = P(x - 1, y);
-          const p9 = P(x - 1, y - 1);
-          const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
-          if (B < 2 || B > 6) continue;
-          const seq = [p2, p3, p4, p5, p6, p7, p8, p9, p2];
-          let A = 0;
-          for (let k = 0; k < 8; k++) if (!seq[k] && seq[k + 1]) A++;
-          if (A !== 1) continue;
-          if (step === 0 ? p2 * p4 * p6 || p4 * p6 * p8 : p2 * p4 * p8 || p2 * p6 * p8) continue;
-          del.push(y * w + x);
+      for (const i of border) {
+        const x = i % w;
+        const y = (i - x) / w;
+        const p2 = P(x, y - 1);
+        const p3 = P(x + 1, y - 1);
+        const p4 = P(x + 1, y);
+        const p5 = P(x + 1, y + 1);
+        const p6 = P(x, y + 1);
+        const p7 = P(x - 1, y + 1);
+        const p8 = P(x - 1, y);
+        const p9 = P(x - 1, y - 1);
+        const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+        if (B < 2 || B > 6) continue;
+        const seq = [p2, p3, p4, p5, p6, p7, p8, p9, p2];
+        let A = 0;
+        for (let k = 0; k < 8; k++) if (!seq[k] && seq[k + 1]) A++;
+        if (A !== 1) continue;
+        if (step === 0 ? p2 * p4 * p6 || p4 * p6 * p8 : p2 * p4 * p8 || p2 * p6 * p8) continue;
+        del.push(i);
+      }
+      if (!del.length) continue;
+      changed = true;
+      for (const i of del) m[i] = 0;
+      const next: number[] = [];
+      for (const i of border) {
+        if (m[i]) next.push(i);
+        else queued[i] = 0;
+      }
+      for (const i of del) {
+        const x = i % w;
+        const y = (i - x) / w;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const j = ny * w + nx;
+            if (m[j] && !queued[j]) {
+              queued[j] = 1;
+              next.push(j);
+            }
+          }
         }
       }
-      for (const i of del) m[i] = 0;
-      if (del.length) changed = true;
+      border = next;
     }
   }
   return m;
@@ -327,14 +364,33 @@ export function regionMask(labels: Int32Array, W: number, H: number, label: numb
   return { mask, box: [x0, y0, x1, y1] };
 }
 
-/** Each region's flat colour (median CIELAB of its inside). */
-export function flatColours(lab: Float32Array, labels: Int32Array, W: number, H: number, ids: number[]): Map<number, Lab3> {
+/**
+ * Each region's flat colour (median CIELAB of its inside). With `opaque`,
+ * only its opaque inside counts, when it has one.
+ */
+export function flatColours(lab: Float32Array, labels: Int32Array, W: number, H: number, ids: number[], opaque?: Uint8Array): Map<number, Lab3> {
   const out = new Map<number, Lab3>();
   for (const l of ids) {
     const r = regionMask(labels, W, H, l);
     if (!r) continue;
     const [x0, y0, x1, y1] = r.box;
-    out.set(l, flatLab(r.mask, x1 - x0 + 1, y1 - y0 + 1, x0, y0, W, lab));
+    const w = x1 - x0 + 1;
+    let mask = r.mask;
+    if (opaque) {
+      const solid = new Uint8Array(mask.length);
+      let n = 0;
+      for (let i = 0; i < mask.length; i++) {
+        if (!mask[i]) continue;
+        const x = (i % w) + x0;
+        const y = Math.floor(i / w) + y0;
+        if (opaque[y * W + x]) {
+          solid[i] = 1;
+          n++;
+        }
+      }
+      if (n) mask = solid;
+    }
+    out.set(l, flatLab(mask, w, y1 - y0 + 1, x0, y0, W, lab));
   }
   return out;
 }
@@ -505,7 +561,13 @@ type Crosses = (c: number, mid: Vec, strokeDir: Vec, width: number, facePx?: num
 /** Every candidate join between the pieces of `ids`, each with whether it holds. */
 export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: number, ids: number[]): { pieces: Map<number, Piece>; joins: Join[] } {
   const P = pieces(lab, labels, W, H, ids);
-  const same: SameColour = (a, b) => labDE(P.get(a)!.lab, P.get(b)!.lab) <= JOIN.COLOUR_DE;
+  const sameCache = new Map<number, boolean>();
+  const same: SameColour = (a, b) => {
+    const key = a * 65536 + b;
+    let v = sameCache.get(key);
+    if (v === undefined) sameCache.set(key, (v = labDE(P.get(a)!.lab, P.get(b)!.lab) <= JOIN.COLOUR_DE));
+    return v;
+  };
   const holeCache = new Map<number, Set<number>>();
   const holesOf = (k: number) => {
     let s = holeCache.get(k);
@@ -546,8 +608,11 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
   const famDist = (c: number) => {
     let d = famCache.get(c);
     if (!d) {
+      // Which pieces are of C's colour, once per piece rather than per pixel.
+      const family = new Set<number>();
+      for (const k of P.keys()) if (same(k, c)) family.add(k);
       const m = new Uint8Array(W * H);
-      for (let i = 0; i < W * H; i++) if (labels[i] && P.has(labels[i]!) && same(labels[i]!, c)) m[i] = 1;
+      for (let i = 0; i < W * H; i++) if (labels[i] && family.has(labels[i]!)) m[i] = 1;
       famCache.set(c, (d = distanceTransform(m, W, H)));
     }
     return d;
@@ -776,15 +841,35 @@ function cutFaces(labels: Int32Array, W: number, H: number, P: Map<number, Piece
     if (!list) px.set(l, (list = []));
     list.push(i);
   }
-  const dtCache = new Map<number, Float64Array>();
-  const distTo = (c: number) => {
-    let d = dtCache.get(c);
-    if (!d) {
-      const m = new Uint8Array(W * H);
-      for (const i of px.get(c)!) m[i] = 1;
-      dtCache.set(c, (d = distanceTransform(m, W, H)));
+  // Whether a pixel is within MARGIN of piece c: a distance transform over
+  // c's box grown by MARGIN + 1, since no pixel outside it is that close.
+  const nearCache = new Map<number, (i: number) => boolean>();
+  const nearTo = (c: number) => {
+    let near = nearCache.get(c);
+    if (!near) {
+      const g = JOIN.MARGIN + 1;
+      const [bx0, by0, bx1, by1] = P.get(c)!.box;
+      const x0 = Math.max(0, bx0 - g);
+      const y0 = Math.max(0, by0 - g);
+      const ww = Math.min(W - 1, bx1 + g) - x0 + 1;
+      const hh = Math.min(H - 1, by1 + g) - y0 + 1;
+      const m = new Uint8Array(ww * hh);
+      for (const i of px.get(c)!) m[(Math.floor(i / W) - y0) * ww + (i % W) - x0] = 1;
+      const d = distanceTransform(m, ww, hh);
+      near = (i: number) => {
+        const x = (i % W) - x0;
+        const y = Math.floor(i / W) - y0;
+        return x >= 0 && y >= 0 && x < ww && y < hh && d[y * ww + x]! <= JOIN.MARGIN;
+      };
+      nearCache.set(c, near);
     }
-    return d;
+    return near;
+  };
+  // Pieces whose boxes are more than MARGIN apart have no pixels within MARGIN of each other.
+  const apart = (p: Piece, q: Piece) => {
+    const [a0, b0, a1, b1] = p.box;
+    const [c0, d0, c1, d1] = q.box;
+    return c0 - a1 > JOIN.MARGIN || a0 - c1 > JOIN.MARGIN || d0 - b1 > JOIN.MARGIN || b0 - d1 > JOIN.MARGIN;
   };
   const ids = [...P.keys()];
   const out: Join[] = [];
@@ -796,9 +881,12 @@ function cutFaces(labels: Int32Array, W: number, H: number, P: Map<number, Piece
       if (Math.max(A.width, B.width) / Math.max(1, Math.min(A.width, B.width)) > JOIN.WIDTH_RATIO) continue;
       for (const c of ids) {
         if (c === A.id || c === B.id || same(c, A.id)) continue;
-        const d = distTo(c);
-        const zA = px.get(A.id)!.filter((i) => d[i]! <= JOIN.MARGIN);
-        const zB = px.get(B.id)!.filter((i) => d[i]! <= JOIN.MARGIN);
+        // A face needs pixels within MARGIN of C: skip C when either piece has none (as the zone check below would).
+        const C = P.get(c)!;
+        if ((apart(A, C) && A.width > 0) || (apart(B, C) && B.width > 0)) continue;
+        const near = nearTo(c);
+        const zA = px.get(A.id)!.filter(near);
+        const zB = px.get(B.id)!.filter(near);
         if (zA.length < 2 * A.width || zB.length < 2 * B.width) continue;
         const centre = (z: number[]): Vec => {
           let x = 0;

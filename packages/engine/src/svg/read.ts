@@ -10,6 +10,7 @@ import type {
   Paint,
   RasterLayer,
   Region,
+  SeparationWarning,
   Shape,
   SharedGradient,
   SolidPaint,
@@ -20,7 +21,7 @@ import { gradientInShapeSpace, ownGradientFromLogoSpace, ownGradientToLogoSpace 
 import { IDENTITY, isIdentity, multiply, translation } from '../model/matrix.ts';
 import { transformGeometry } from '../model/transform-geometry.ts';
 import { ID_PATTERN, ownGradientElementId } from '../model/validate.ts';
-import { decodeLabelPng, decodePng } from '../image/png.ts';
+import { decodeGreyPng, decodeLabelPng, decodePng } from '../image/png.ts';
 import { decodeBase64 } from './base64.ts';
 import { parsePathData } from './path-data.ts';
 import { parseTransform } from './transform.ts';
@@ -231,17 +232,54 @@ class Reader {
           const layer: LabelLayer = { kind: 'labels', id, bounds, width: labels.width, height: labels.height, data: labels.data };
           const paints = this.readLabelPaints(el, id);
           if (paints) layer.paints = paints;
+          const warnings = this.readWarnings(el, id);
+          if (warnings) layer.warnings = warnings;
           layers.push(layer);
         } else if (a.get('kind') === 'image') {
           const image = decodePng(bytes);
           if (image.width !== pw || image.height !== ph) throw new SvgReadError(`Layer "${id}" has the wrong pixel size`);
-          layers.push({ kind: 'image', id, bounds, image });
+          const role = a.get('role');
+          layers.push(role === undefined ? { kind: 'image', id, bounds, image } : { kind: 'image', id, role, bounds, image });
+        } else if (a.get('kind') === 'edges') {
+          const edges = decodeGreyPng(bytes);
+          if (edges.width !== pw || edges.height !== ph) throw new SvgReadError(`Layer "${id}" has the wrong pixel size`);
+          layers.push({ kind: 'edges', id, bounds, width: edges.width, height: edges.height, data: edges.data });
         } else {
           this.warn(`Layer "${id}" is of an unknown kind and was left out`);
         }
       }
     }
     return layers;
+  }
+
+  /** A label layer's lr:warnings, or undefined when it has none. */
+  private readWarnings(layer: XmlElement, layerId: string): SeparationWarning[] | undefined {
+    const group = layer.children.find((c): c is XmlElement => c.type === 'element' && this.isLr(c, 'warnings'));
+    if (!group) return undefined;
+    const warnings: SeparationWarning[] = [];
+    for (const el of group.children) {
+      if (el.type !== 'element' || !this.isLr(el, 'warning')) continue;
+      const a = el.attributes;
+      const numbers = (a.get('places') ?? '').split(/\s+/).filter(Boolean).map(Number);
+      const places = [];
+      for (let k = 0; k + 3 < numbers.length; k += 4) {
+        places.push({ x: numbers[k]!, y: numbers[k + 1]!, width: numbers[k + 2]!, height: numbers[k + 3]! });
+      }
+      const kind = a.get('kind');
+      const labels = (a.get('labels') ?? '').split(/\s+/).filter(Boolean).map(Number);
+      if (numbers.length % 4 !== 0) {
+        this.warn(`A warning on layer "${layerId}" has incomplete places and was left out`);
+      } else if (kind === 'shading-order' && labels.length === 2) {
+        warnings.push({ kind, labelIds: [labels[0]!, labels[1]!], places });
+      } else if (kind === 'texture' && a.has('share')) {
+        warnings.push({ kind, share: Number(a.get('share')), places });
+      } else if (kind === 'sparkles' && a.has('count')) {
+        warnings.push({ kind, count: Number(a.get('count')), places });
+      } else {
+        this.warn(`A warning on layer "${layerId}" is incomplete or of an unknown kind and was left out`);
+      }
+    }
+    return warnings;
   }
 
   /** A label layer's lr:paints, or undefined when it has none. */
@@ -291,12 +329,15 @@ class Reader {
       for (const el of group.children) {
         if (el.type !== 'element' || !this.isLr(el, 'region')) continue;
         const a = el.attributes;
-        regions.push({
+        const region: Region = {
           id: this.lrAttr(el, 'id') ?? `region-${regions.length + 1}`,
           flags: words(a.get('flags')),
           shapeIds: words(a.get('shapes')),
           labelIds: words(a.get('labels')).map(Number),
-        });
+        };
+        const layers = a.get('layers');
+        if (layers !== undefined) region.layerIds = words(layers);
+        regions.push(region);
       }
     }
     return regions;

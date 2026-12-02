@@ -6,7 +6,8 @@
   "shapes": [
     {
       "id": "loop-top-left",
-      "paint": "complex-shading",
+      "paint": "undetermined",
+      "paintNote": "Over the black background, this band's dark end reads either as paint darkening to black or as the band fading out (transparency). Best 2-3 colour fit, 95th-percentile colour difference (CIEDE2000; #1 calls 10 or less a simple fade): 9.91 read as paint, 9.91 read as fading out. Both just under 10, so a few pixels decide its kind.",
       "description": "Upper-left loop: an arc band from the left notch, over the top-left, to the top notch, where it ends at a vertical crease against arm-top. Silver-lavender with a white highlight. Its left-notch end darkens into the background where it passes under loop-bottom-left.",
       "points": [
         [
@@ -17,7 +18,8 @@
     },
     {
       "id": "arm-top",
-      "paint": "complex-shading",
+      "paint": "undetermined",
+      "paintNote": "Over the black background, this band's dark end reads either as paint darkening to black or as the band fading out (transparency). Best 2-3 colour fit, 95th-percentile colour difference (CIEDE2000; #1 calls 10 or less a simple fade): 8.56 read as paint (a simple fade), 6.09 read as fading out (solid): the reading decides its kind, not the paint.",
       "description": "Straight band from the vertical crease at the top notch, running down-right along the star's upper-right side. White at the crease, darkening to black at its lower-right end where it passes under hook-right.",
       "points": [
         [
@@ -29,6 +31,7 @@
     {
       "id": "hook-right",
       "paint": "complex-shading",
+      "paintNote": "Over the black background, this band's dark end reads either as paint darkening to black or as the band fading out (transparency). Best 2-3 colour fit, 95th-percentile colour difference (CIEDE2000; #1 calls 10 or less a simple fade): 15.66 read as paint, 12.40 read as fading out: complex shading either way.",
       "description": "Upper-right loop and its arm as one piece: an arc band from the top notch round the right side, flowing without a crease into a straight band that runs down-left along the star's lower-right side to the bottom notch. Bright white-silver, with a lavender tint low on the arm. Its top-notch end darkens towards the background.",
       "points": [
         [
@@ -39,7 +42,8 @@
     },
     {
       "id": "loop-bottom-right",
-      "paint": "complex-shading",
+      "paint": "undetermined",
+      "paintNote": "Over the black background, this band's dark end reads either as paint darkening to black or as the band fading out (transparency). Best 2-3 colour fit, 95th-percentile colour difference (CIEDE2000; #1 calls 10 or less a simple fade): 8.55 read as paint (a simple fade), 7.52 read as fading out (solid): the reading decides its kind, not the paint.",
       "description": "Lower-right loop: an arc band from the right notch round to the bottom notch, where it meets arm-bottom at a vertical crease. Its right-notch end darkens into the background where it passes under hook-right.",
       "points": [
         [
@@ -50,7 +54,8 @@
     },
     {
       "id": "arm-bottom",
-      "paint": "complex-shading",
+      "paint": "simple-fade",
+      "paintNote": "Over the black background, this band's dark end reads either as paint darkening to black or as the band fading out (transparency). Best 2-3 colour fit, 95th-percentile colour difference (CIEDE2000; #1 calls 10 or less a simple fade): 5.04 read as paint, 5.39 read as fading out: a simple fade either way.",
       "description": "Straight band from the vertical crease at the bottom notch, running up-left along the star's lower-left side. Grey at the crease, darkening to black at its upper-left end where it passes under loop-bottom-left.",
       "points": [
         [
@@ -61,7 +66,8 @@
     },
     {
       "id": "loop-bottom-left",
-      "paint": "complex-shading",
+      "paint": "undetermined",
+      "paintNote": "Over the black background, this band's dark end reads either as paint darkening to black or as the band fading out (transparency). Best 2-3 colour fit, 95th-percentile colour difference (CIEDE2000; #1 calls 10 or less a simple fade): 4.57 read as paint (a simple fade), 8.18 read as fading out (solid): the reading decides its kind, not the paint.",
       "description": "Lower-left loop: an arc band from the bottom notch round the left side and on up-right past the left notch, ending at a crease where arm-left begins. White to grey. Its bottom-notch end darkens towards the background.",
       "points": [
         [
@@ -72,7 +78,8 @@
     },
     {
       "id": "arm-left",
-      "paint": "complex-shading",
+      "paint": "simple-fade",
+      "paintNote": "Over the black background, this band's dark end reads either as paint darkening to black or as the band fading out (transparency). Best 2-3 colour fit, 95th-percentile colour difference (CIEDE2000; #1 calls 10 or less a simple fade): 3.39 read as paint, 1.61 read as fading out: a simple fade either way.",
       "description": "Straight lavender band from the crease with loop-bottom-left, running up-right along the star's upper-left side. It darkens to black at its upper-right end where it passes under the top-left loop and arm-top.",
       "points": [
         [

@@ -59,9 +59,14 @@ connector) gets the same results.
 - **Separation.** The `separate` step (`separateStep`, code in
   `packages/engine/src/separate/`) crops the opened image to its logo at the
   measuring scale and splits it into shapes along its hard edges. It joins
-  pieces of one shape that another shape cuts apart, and fits each shape's
-  paint. It writes a document cropped to the logo, holding the opened image,
-  the paint samples and the shape-label map with each label's paint. The
+  pieces of one shape that another shape cuts apart, finds how see-through
+  each shape is and where its outline fades out, and fits each shape's paint.
+  It writes a document cropped to the logo, holding the opened image, the
+  paint samples (with that transparency), the shape-label map with each
+  label's paint and its warnings (where shading decides which shape is on
+  top; texture, photo-like detail or sparkles), and the outlines marked hard
+  or fade. An image with transparency keeps its own. The test logos'
+  manifests check it: `packages/fixtures/test/separation.test.ts`. The
   steps follow phase 0's separation (`experiments/phase-0`); the engine's
   tests check that it still gives phase 0's results on phase 0's fixtures.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean

@@ -56,6 +56,19 @@ export function encodeLabelPng(width: number, height: number, data: Uint16Array)
   return encode({ width, height, data, depth: 16, channels: 1 });
 }
 
+/** Encodes an edges map (one value 0-255 per pixel) as an 8-bit greyscale PNG. */
+export function encodeGreyPng(width: number, height: number, data: Uint8Array): Uint8Array {
+  return encode({ width, height, data, depth: 8, channels: 1 });
+}
+
+export function decodeGreyPng(bytes: Uint8Array): { width: number; height: number; data: Uint8Array } {
+  const png = decode(bytes);
+  if (png.channels !== 1 || png.depth !== 8 || png.palette) {
+    throw new Error('An edges map must be an 8-bit greyscale PNG');
+  }
+  return { width: png.width, height: png.height, data: Uint8Array.from(png.data) };
+}
+
 export function decodeLabelPng(bytes: Uint8Array): { width: number; height: number; data: Uint16Array } {
   const png = decode(bytes);
   if (png.channels !== 1 || png.depth !== 16 || png.palette) {

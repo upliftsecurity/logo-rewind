@@ -46,6 +46,7 @@ describe('the separate step', { timeout: 300_000 }, () => {
 
   test('records itself as a step and writes a valid document', () => {
     expect(step).toEqual({ kind: 'separate', params: {}, input: 'opened', output: 'separated' });
+    expect(new StepRegistry().register(separateStep).label('separate', {}, doc)).toBe('Separated into 2 shapes');
     expect(doc.version).toBe('separated');
     expect(validateDocument(doc)).toEqual([]);
     expect(doc.background).toEqual({ r: 254, g: 254, b: 254 });
@@ -107,14 +108,9 @@ describe('the separate step', { timeout: 300_000 }, () => {
 });
 
 describe('what the separate step refuses', () => {
-  test('an image with transparency (not yet)', () => {
-    const img = createImage(200, 200, [255, 255, 255, 255]);
-    img.data[3] = 0;
-    expect(() => separateStep.run(createDocument(img, 'v'), {})).toThrow(SeparateError);
-  });
-
   test('an image with nothing on it', () => {
     expect(() => separateStep.run(createDocument(createImage(200, 200, [9, 9, 9, 255]), 'v'), {})).toThrow(NoLogoError);
+    expect(() => separateStep.run(createDocument(createImage(200, 200, [9, 9, 9, 0]), 'v'), {})).toThrow(NoLogoError);
   });
 
   test('a document without a source image', () => {

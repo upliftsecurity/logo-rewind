@@ -4,9 +4,13 @@
 // whose colour is judged from here until phase 4b can decide that itself.
 // Pure: no Node, no DOM, so the app can use it too.
 
-/** How a shape is painted: one colour, a simple fade, or shading v1 should flag. */
-export type PaintKind = 'solid' | 'simple-fade' | 'complex-shading';
-export const PAINT_KINDS: readonly PaintKind[] = ['solid', 'simple-fade', 'complex-shading'];
+/**
+ * How a shape is painted: one colour, a simple fade, or shading v1 should
+ * flag; or undetermined, when the image can't tell which (its paintNote says
+ * why), and its colour is judged as a solid shape's or a simple fade's is.
+ */
+export type PaintKind = 'solid' | 'simple-fade' | 'complex-shading' | 'undetermined';
+export const PAINT_KINDS: readonly PaintKind[] = ['solid', 'simple-fade', 'complex-shading', 'undetermined'];
 
 /** What a fixture shows, for the test set's variety. */
 export type Trait =
@@ -44,6 +48,8 @@ export type Point = [x: number, y: number];
 export interface FixtureShape {
   id: string;
   paint: PaintKind;
+  /** Why the shape's paint kind is what it is, where that isn't plain; required when it is undetermined. */
+  paintNote?: string;
   description: string;
   /**
    * Pixels inside the shape, at least 3 px from its outline, where it is most
@@ -272,11 +278,13 @@ export function validateManifest(value: unknown): string[] {
         errors.push(`${where}: must be an object`);
         continue;
       }
-      checkKeys(s, ['id', 'paint', 'description', 'points'], where, errors);
+      checkKeys(s, ['id', 'paint', 'paintNote', 'description', 'points'], where, errors);
       if (!isStr(s.id) || !ID.test(s.id)) errors.push(`${where}: id must be letters, digits and dashes`);
       else if (shapeIds.has(s.id)) errors.push(`${where}: id "${s.id}" is used twice`);
       else shapeIds.add(s.id);
       if (!PAINT_KINDS.includes(s.paint as PaintKind)) errors.push(`${where}: paint must be one of ${PAINT_KINDS.join(', ')}`);
+      if (s.paintNote !== undefined && !isStr(s.paintNote)) errors.push(`${where}: paintNote must be text`);
+      if (s.paint === 'undetermined' && !isStr(s.paintNote)) errors.push(`${where}: an undetermined paint needs a paintNote saying why`);
       if (!isStr(s.description)) errors.push(`${where}: description is missing`);
       checkPoints(s.points, `${where} (${String(s.id)})`, width, height, errors);
     }
@@ -343,8 +351,9 @@ export function parseManifest(value: unknown, name = 'manifest'): FixtureManifes
 }
 
 /**
- * The shapes whose colour the measuring tools judge: solid ones and simple
- * fades. Complex shading is expected to be flagged, not matched.
+ * The shapes whose colour the measuring tools judge: solid ones, simple fades
+ * and undetermined ones. Complex shading is expected to be flagged, not
+ * matched.
  */
 export function colorJudgedShapes(manifest: FixtureManifest): string[] {
   return manifest.shapes.filter((s) => s.paint !== 'complex-shading').map((s) => s.id);

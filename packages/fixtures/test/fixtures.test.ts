@@ -194,6 +194,8 @@ describe('manifest checks', () => {
     ['a point off the image', (m: Record<string, any>) => (m.shapes[0].points = [[10, 0]]), /not a pixel of the 10×10 image/],
     ['a shape with no points', (m: Record<string, any>) => (m.shapes[0].points = []), /at least one point/],
     ['an unknown paint kind', (m: Record<string, any>) => (m.shapes[1].paint = 'gradient'), /paint must be one of/],
+    ['an undetermined paint with no note', (m: Record<string, any>) => (m.shapes[1].paint = 'undetermined'), /needs a paintNote saying why/],
+    ['an empty paint note', (m: Record<string, any>) => (m.shapes[1].paintNote = ' '), /paintNote must be text/],
     ['a shape id used twice', (m: Record<string, any>) => (m.shapes[1].id = 'a'), /"a" is used twice/],
     ['a glow over a shape that does not exist', (m: Record<string, any>) => (m.sharedGlows[0].spans = ['a', 'z']), /"z", which is not a shape/],
     ['lettering without saying which shapes', (m: Record<string, any>) => delete m.lettering, /which shapes are letters/],
@@ -225,7 +227,17 @@ describe('manifest checks', () => {
     expect(validateManifest(m).join('\n')).toMatch(message);
   });
 
-  it('judge the colour of solid shapes and simple fades only', () => {
+  it('accept an undetermined paint with a note, and a note on any paint', () => {
+    const m = valid();
+    Object.assign((m.shapes as Record<string, unknown>[])[1]!, { paint: 'undetermined', paintNote: 'Fade or fading out: the image cannot tell.' });
+    Object.assign((m.shapes as Record<string, unknown>[])[2]!, { paintNote: 'Shaded two ways at once.' });
+    expect(validateManifest(m)).toEqual([]);
+  });
+
+  it('judge the colour of every shape but complex shading', () => {
     expect(colorJudgedShapes(valid() as unknown as FixtureManifest)).toEqual(['a', 'b']);
+    const m = valid();
+    Object.assign((m.shapes as Record<string, unknown>[])[1]!, { paint: 'undetermined', paintNote: 'Either.' });
+    expect(colorJudgedShapes(m as unknown as FixtureManifest)).toEqual(['a', 'b']);
   });
 });

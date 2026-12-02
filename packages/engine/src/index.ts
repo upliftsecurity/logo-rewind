@@ -69,12 +69,15 @@ export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/out
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
 export { measureResult, type MeasureInput, type MeasureReport } from './measure/measure.ts';
 
-export { SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, splitShapes } from './separate/separate.ts';
-export { NoLogoError, SEPARATE_FRAME, cropToLogo, type Crop } from './separate/crop.ts';
+export { FLAT_MIN_OPACITY, SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, splitShapes } from './separate/separate.ts';
+export { NoLogoError, SEPARATE_FRAME, cropToLogo, cropTransparent, standInBackground, type Crop } from './separate/crop.ts';
+export { MATTE, OUTLINE, matteShapes, outlineMarks } from './separate/matte.ts';
+export { ORDER, shadingOrder } from './separate/order.ts';
+export { EFFECTS, findEffects } from './separate/effects.ts';
 export { SEGMENT } from './separate/segment.ts';
 export { CLEANUP, cleanUp } from './separate/cleanup.ts';
 export { JOIN } from './separate/join.ts';
-export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit } from './separate/paint.ts';
+export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit, type PaintMatte } from './separate/paint.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
 

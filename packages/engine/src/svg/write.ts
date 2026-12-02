@@ -1,10 +1,10 @@
-import type { Geometry, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, Shape, SolidPaint } from '../model/types.ts';
+import type { Geometry, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, SeparationWarning, Shape, SolidPaint } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
 import { geometryTransform, rotationCenter } from '../model/geometry.ts';
 import { gradientInShapeSpace } from '../model/gradient.ts';
 import { isIdentity } from '../model/matrix.ts';
 import { assertValidDocument, ownGradientElementId } from '../model/validate.ts';
-import { encodePng, encodeLabelPng } from '../image/png.ts';
+import { encodeGreyPng, encodePng, encodeLabelPng } from '../image/png.ts';
 import { encodeBase64 } from './base64.ts';
 import { formatNumber as n, formatPathData } from './path-data.ts';
 import { formatMatrix } from './transform.ts';
@@ -119,8 +119,18 @@ function layerElement(layer: RasterLayer): XmlElement {
     const png = encodePng(layer.image);
     return element('lr:layer', {
       ...base,
+      role: layer.role,
       'pixel-width': String(layer.image.width),
       'pixel-height': String(layer.image.height),
+      href: `data:image/png;base64,${encodeBase64(png)}`,
+    });
+  }
+  if (layer.kind === 'edges') {
+    const png = encodeGreyPng(layer.width, layer.height, layer.data);
+    return element('lr:layer', {
+      ...base,
+      'pixel-width': String(layer.width),
+      'pixel-height': String(layer.height),
       href: `data:image/png;base64,${encodeBase64(png)}`,
     });
   }
@@ -133,8 +143,24 @@ function layerElement(layer: RasterLayer): XmlElement {
       'pixel-height': String(layer.height),
       href: `data:image/png;base64,${encodeBase64(png)}`,
     },
-    layer.paints ? [element('lr:paints', {}, layer.paints.map(labelPaintElement))] : [],
+    [
+      ...(layer.paints ? [element('lr:paints', {}, layer.paints.map(labelPaintElement))] : []),
+      ...(layer.warnings ? [element('lr:warnings', {}, layer.warnings.map(warningElement))] : []),
+    ],
   );
+}
+
+/** One separation warning; its places as x y width height, four numbers each. */
+function warningElement(w: SeparationWarning): XmlElement {
+  const places = w.places.flatMap((b) => [b.x, b.y, b.width, b.height].map(n)).join(' ');
+  switch (w.kind) {
+    case 'shading-order':
+      return element('lr:warning', { kind: w.kind, labels: w.labelIds.join(' '), places });
+    case 'texture':
+      return element('lr:warning', { kind: w.kind, share: n(w.share), places });
+    case 'sparkles':
+      return element('lr:warning', { kind: w.kind, count: String(w.count), places });
+  }
 }
 
 /**
@@ -188,6 +214,7 @@ export function documentToSvg(doc: LogoDocument): string {
             flags: r.flags.join(' '),
             shapes: r.shapeIds.join(' '),
             labels: r.labelIds.join(' '),
+            layers: r.layerIds?.join(' '),
           }),
         ),
       ),

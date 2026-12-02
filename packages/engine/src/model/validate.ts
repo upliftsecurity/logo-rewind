@@ -3,6 +3,7 @@ import type {
   Geometry,
   Gradient,
   LabelPaint,
+  SeparationWarning,
   LogoDocument,
   Matrix,
   Paint,
@@ -138,6 +139,29 @@ function checkLabelPaints(paints: LabelPaint[], layer: string, errors: string[])
   }
 }
 
+function checkWarnings(warnings: SeparationWarning[], layer: string, errors: string[]): void {
+  warnings.forEach((w, k) => {
+    const where = `${layer} warning ${k + 1}`;
+    if (!Array.isArray(w.places)) errors.push(`${where}: places must be a list`);
+    else w.places.forEach((b, j) => checkBounds(b, `${where} place ${j + 1}`, errors));
+    switch (w.kind) {
+      case 'shading-order':
+        if (!(w.labelIds.length === 2 && w.labelIds.every(isLabelId) && w.labelIds[0] !== w.labelIds[1])) {
+          errors.push(`${where}: shading order needs two different labels 1-65535`);
+        }
+        break;
+      case 'texture':
+        if (!unit(w.share)) errors.push(`${where}: texture share must be 0-1`);
+        break;
+      case 'sparkles':
+        if (!(Number.isInteger(w.count) && w.count >= 1)) errors.push(`${where}: sparkle count must be a positive integer`);
+        break;
+      default:
+        errors.push(`${where}: unknown warning kind`);
+    }
+  });
+}
+
 /** Every way the document breaks the model's rules; empty when it is valid. */
 export function validateDocument(doc: LogoDocument): string[] {
   const errors: string[] = [];
@@ -186,6 +210,7 @@ export function validateDocument(doc: LogoDocument): string[] {
     for (const f of r.flags) if (!/^\S+$/.test(f)) errors.push(`${where}: flag "${f}" must be one word`);
     for (const id of r.shapeIds) if (!shapeIds.has(id)) errors.push(`${where}: no shape "${id}"`);
     for (const l of r.labelIds) if (!isLabelId(l)) errors.push(`${where}: label ${l} must be an integer 1-65535`);
+    for (const id of r.layerIds ?? []) if (!doc.layers.some((l) => l.id === id)) errors.push(`${where}: no layer "${id}"`);
   }
 
   const layerIds = new Set<string>();
@@ -200,11 +225,18 @@ export function validateDocument(doc: LogoDocument): string[] {
       if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0)) {
         errors.push(`${where}: image size must be positive integers`);
       } else if (data.length !== width * height * 4) errors.push(`${where}: image data has the wrong length`);
+      if (l.role !== undefined && !/^\S+$/.test(l.role)) errors.push(`${where}: role "${l.role}" must be one word`);
+    } else if (l.kind === 'edges') {
+      if (!(Number.isInteger(l.width) && Number.isInteger(l.height) && l.width > 0 && l.height > 0)) {
+        errors.push(`${where}: edges map size must be positive integers`);
+      } else if (l.data.length !== l.width * l.height) errors.push(`${where}: edges data has the wrong length`);
+      else if (l.data.some((v) => v > 2)) errors.push(`${where}: edges values must be 0, 1 or 2`);
     } else if (l.kind === 'labels') {
       if (!(Number.isInteger(l.width) && Number.isInteger(l.height) && l.width > 0 && l.height > 0)) {
         errors.push(`${where}: label map size must be positive integers`);
       } else if (l.data.length !== l.width * l.height) errors.push(`${where}: label data has the wrong length`);
       if (l.paints) checkLabelPaints(l.paints, where, errors);
+      if (l.warnings) checkWarnings(l.warnings, where, errors);
     } else {
       errors.push(`${where}: unknown layer kind`);
     }
