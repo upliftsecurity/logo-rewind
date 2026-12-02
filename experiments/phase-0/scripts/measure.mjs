@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { INPUTS, RENDER, p } from '../config.mjs';
 import { readPng, writePng, flatten, parseHex, createImage } from '../lib/image.mjs';
-import { renderSvg, squareView, colourToAlpha, rasterSquare } from '../lib/render.mjs';
+import { renderSvg, squareView, matteFromBackground, rasterSquare } from '../lib/render.mjs';
 import { svgPointStats, cutoutTraced, cutoutById, idRenderSvg, isBackgroundColour, parsePaint } from '../lib/svg.mjs';
 import { components } from '../lib/raster.mjs';
 import { referenceFor, measure, TARGETS } from '../lib/metrics.mjs';
@@ -20,6 +20,7 @@ export const METHODS = [
   { id: 'vtracer', label: 'VTracer', kind: 'traced', file: (id) => `results/vtracer/${id}.svg` },
   { id: 'imagetracer', label: 'ImageTracerJS', kind: 'traced', file: (id) => `results/imagetracer/${id}.svg` },
   { id: 'sketch', label: 'Separated shapes, VTracer, fitted gradients', kind: 'traced', file: (id) => `results/sketch/${id}.svg` },
+  { id: 'sketch-simplified', label: 'Same, VTracer cutout + simplify 1.5', kind: 'traced', file: (id) => `results/sketch-simplified/${id}.svg` },
   { id: 'claude-draft', label: 'Claude redraw, first draft', kind: 'drawn', file: (id) => `claude-redraw/${id}.draft.svg` },
   { id: 'claude', label: 'Claude redraw, final', kind: 'drawn', file: (id) => `claude-redraw/${id}.svg` },
 ];
@@ -63,7 +64,7 @@ export function measureInput(input, { only } = {}) {
       render = img;
       if (m.id !== 'original') elementMap = colourAreas(img);
       const qBg = parseHex(JSON.parse(fs.readFileSync(p('fixtures/quantized', `${id}.json`), 'utf8')).palette[0].hex);
-      const cut = m.id === 'original' ? colourToAlpha(img, bg) : hardCutout(img, qBg);
+      const cut = m.id === 'original' ? matteFromBackground(img, bg) : hardCutout(img, qBg);
       writeSmall(dir, m.id, (size) => rasterSquare(cut, prep.logoBox, size));
       writePng(`${dir}/${m.id}.s512.png`, rasterSquare(cut, prep.logoBox, 512));
     } else {

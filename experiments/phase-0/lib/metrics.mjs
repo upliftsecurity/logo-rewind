@@ -100,6 +100,12 @@ export function measure(ref, render, elementMap) {
   const near = dists.filter((d) => d <= TARGETS.EDGE_NEAR).length / (dists.length || 1);
   let extra = 0;
   for (let i = 0; i < w * h; i++) if (rEdges.thin[i] && toRef[i] > TARGETS.EDGE_MAX) extra++;
+  // Stretches of the original's edges further than EDGE_MAX from the result:
+  // the longest one tells an isolated junction from a missing edge.
+  const far = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) far[i] = ref.refEdge[i] && toResult[i] > TARGETS.EDGE_MAX ? 1 : 0;
+  const farRuns = components(far, w, h, { conn8: true });
+  const longestFar = farRuns.count ? Math.max(...farRuns.sizes.slice(1)) : 0;
   // Shapes: split the render the same way, then match its shapes to the original's.
   const rSeg = segment(render, ref.background, { edges: rEdges });
   const nR = rSeg.regions.length;
@@ -153,6 +159,8 @@ export function measure(ref, render, elementMap) {
     edgeP99: +quantile(sorted, 0.99).toFixed(2),
     edgeMax: +(sorted[sorted.length - 1] || 0).toFixed(2),
     extraEdgeShare: +(extra / (dists.length || 1)).toFixed(4),
+    farEdgeStretches: farRuns.count,
+    longestFarStretch: longestFar,
     silhouetteIoU: +(si / (su || 1)).toFixed(4),
     resultShapes: nR,
     shapesMerged: coverage ? shapeRowsMerged(coverage) : null,

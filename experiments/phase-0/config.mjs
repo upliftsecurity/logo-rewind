@@ -61,6 +61,12 @@ export const TRACERS = {
     version: '@visioncortex/vtracer 1.0.0 (WebAssembly build of vtracer 1.0.0)',
     options: {}, // defaults: color-cluster, stacked, spline, speckle 4, precision 6, layer diff 16, corner 60, length 4, splice 45, path precision 2, optimize 1
   },
+  // VTracer 1.0 on the separated shapes: seam-free cutout and curve
+  // simplification within 1.5 px (not the baseline; see FINDINGS.md).
+  vtracerShapes: {
+    version: '@visioncortex/vtracer 1.0.0',
+    options: { hierarchical: 'cutout', simplify: 1.5 },
+  },
   imagetracer: {
     version: 'imagetracerjs 1.2.6',
     // Defaults, except the palette, which is the quantized image's own palette

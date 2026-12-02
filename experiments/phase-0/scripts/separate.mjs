@@ -6,7 +6,9 @@
 //   fixtures/separation/<id>.json         shapes, their paint, and how well it fits
 //   fixtures/separation/<id>.repaint.png  every shape filled with its fitted paint
 //   fixtures/vtracer/<id>.labels.svg      VTracer (defaults) on the shape-label image
-//   results/sketch/<id>.svg               that trace, repainted with the fitted paint
+//   fixtures/vtracer/<id>.labels-cutout-simplify.svg   VTracer cutout + simplify on it
+//   results/sketch/<id>.svg               the default trace, repainted with the fitted paint
+//   results/sketch-simplified/<id>.svg    the cutout + simplify trace, repainted
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { INPUTS, TRACERS, p } from '../config.mjs';
@@ -36,6 +38,29 @@ function hardBoundaryShare(labels, w, h, l, nearEdge) {
   let n = 0, hard = 0;
   for (let i = 0; i < w * h; i++) if (b[i]) { n++; if (nearEdge[i]) hard++; }
   return n ? hard / n : 0;
+}
+
+/** Replace each traced label colour with its shape's fitted paint. */
+export function repaintTrace(traced, shapes, bgHex) {
+  const bg = parseHex(bgHex);
+  const defs = [];
+  const painted = traced.replace(/fill="(#[0-9A-Fa-f]{6})"/g, (all, colour) => {
+    const rgb = parseHex(colour);
+    // Nearest label colour (VTracer may shift colours slightly).
+    let best = 0, bestD = (rgb[0] - bg[0]) ** 2 + (rgb[1] - bg[1]) ** 2 + (rgb[2] - bg[2]) ** 2;
+    for (const s of shapes) {
+      const lc = labelColour(s.id);
+      const d = (rgb[0] - lc[0]) ** 2 + (rgb[1] - lc[1]) ** 2 + (rgb[2] - lc[2]) ** 2;
+      if (d < bestD) { bestD = d; best = s.id; }
+    }
+    if (!best) return `fill="${bgHex}"`;
+    const s = shapes[best - 1];
+    const gid = `paint-${s.id}`;
+    const def = gradientDef(s.paint, gid);
+    if (def && !defs.some((d) => d.includes(`id="${gid}"`))) defs.push(def);
+    return `fill="${paintFill(s.paint, gid)}"`;
+  });
+  return painted.replace(/(<svg\b[^>]*>)/, `$1<defs>${defs.join('')}</defs>`);
 }
 
 export function separate(input) {
@@ -70,26 +95,12 @@ export function separate(input) {
     const lc = labelColour(l), pc = paintAt(shapes[l - 1].paint, x, y);
     for (let c = 0; c < 3; c++) { labelImg.data[i * 4 + c] = lc[c]; repaint.data[i * 4 + c] = Math.round(pc[c]); }
   }
-  // VTracer on the shape-label image, then repainted.
+  // VTracer on the shape-label image (defaults: the umbrella's baseline; and
+  // VTracer 1.0's seam-free cutout with curve simplification), then repainted.
   const traced = normaliseRoot(vtracer.convertPixels(labelImg.data, w, h, TRACERS.vtracer.options), w, h);
-  const defs = [];
-  const sketch = traced.replace(/fill="(#[0-9A-Fa-f]{6})"/g, (all, colour) => {
-    const rgb = parseHex(colour);
-    // Nearest label colour (VTracer may shift colours slightly).
-    let best = 0, bestD = (rgb[0] - bg[0]) ** 2 + (rgb[1] - bg[1]) ** 2 + (rgb[2] - bg[2]) ** 2;
-    for (const s of shapes) {
-      const lc = labelColour(s.id);
-      const d = (rgb[0] - lc[0]) ** 2 + (rgb[1] - lc[1]) ** 2 + (rgb[2] - lc[2]) ** 2;
-      if (d < bestD) { bestD = d; best = s.id; }
-    }
-    if (!best) return `fill="${prep.background}"`;
-    const s = shapes[best - 1];
-    const gid = `paint-${s.id}`;
-    const def = gradientDef(s.paint, gid);
-    if (def && !defs.some((d) => d.includes(`id="${gid}"`))) defs.push(def);
-    return `fill="${paintFill(s.paint, gid)}"`;
-  }).replace(/(<svg\b[^>]*>)/, `$1<defs>${'\u0000'}</defs>`);
-  const sketchSvg = sketch.replace('\u0000', defs.join(''));
+  const tracedSimplified = normaliseRoot(vtracer.convertPixels(labelImg.data, w, h, TRACERS.vtracerShapes.options), w, h);
+  const sketchSvg = repaintTrace(traced, shapes, prep.background);
+  const sketchSimplifiedSvg = repaintTrace(tracedSimplified, shapes, prep.background);
   const meta = {
     id: input.id,
     background: prep.background,
@@ -97,20 +108,23 @@ export function separate(input) {
     shapes,
     settings: { edges: EDGE, segment: SEGMENT, paint: PAINT },
   };
-  return { labels, labelImg, repaint, traced, sketchSvg, meta };
+  return { labels, labelImg, repaint, traced, tracedSimplified, sketchSvg, sketchSimplifiedSvg, meta };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   for (const input of INPUTS) {
     const t0 = performance.now();
-    const { labelImg, repaint, traced, sketchSvg, meta } = separate(input);
+    const { labelImg, repaint, traced, tracedSimplified, sketchSvg, sketchSimplifiedSvg, meta } = separate(input);
     writePng(p('fixtures/separation', `${input.id}.labels.png`), labelImg, { opaque: true });
     writePng(p('fixtures/separation', `${input.id}.repaint.png`), repaint, { opaque: true });
     fs.writeFileSync(p('fixtures/separation', `${input.id}.json`), JSON.stringify(meta, null, 2) + '\n');
     fs.mkdirSync(p('fixtures/vtracer'), { recursive: true });
     fs.writeFileSync(p('fixtures/vtracer', `${input.id}.labels.svg`), traced);
-    fs.mkdirSync(p('results/sketch'), { recursive: true });
-    fs.writeFileSync(p('results/sketch', `${input.id}.svg`), sketchSvg);
+    fs.writeFileSync(p('fixtures/vtracer', `${input.id}.labels-cutout-simplify.svg`), tracedSimplified);
+    for (const [dir, svg] of [['sketch', sketchSvg], ['sketch-simplified', sketchSimplifiedSvg]]) {
+      fs.mkdirSync(p('results', dir), { recursive: true });
+      fs.writeFileSync(p('results', dir, `${input.id}.svg`), svg);
+    }
     console.log(input.id, `${Math.round(performance.now() - t0)} ms`, meta.shapes.length, 'shapes');
     for (const s of meta.shapes) console.log(`  #${s.id} ${(s.areaShare * 100).toFixed(1)}% hard ${s.hardBoundaryShare} ${s.paint.type} mean ${s.paint.meanDeltaE} p95 ${s.paint.p95DeltaE}  [${s.paintCandidates.map((c) => c.type + ':' + c.meanDeltaE).join(' ')}]`);
   }

@@ -3,6 +3,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { PNG } from 'pngjs';
 import { createImage } from './image.mjs';
 import { resampleRect } from './resample.mjs';
+import { rgbToLab, deltaE76 } from './color.mjs';
 
 /** Render an SVG string so that its width is `width` px (height follows the viewBox). Returns RGBA. */
 export function renderSvg(svg, width, { background, crisp = false } = {}) {
@@ -27,26 +28,19 @@ export function squareView(svg, logoBox) {
 }
 
 /**
- * Colour-to-alpha (as in GIMP): the most transparent RGBA that, composited
- * over `bg`, gives the original pixel. Used to lift a raster logo off its
- * background for the light/dark comparisons.
+ * Lift a raster logo off its background for the light/dark comparisons.
+ * Opacity ramps with the colour distance from the background (CIE76): clear
+ * below `lo`, solid above `hi`, so background noise drops out and glows fade
+ * out; the colour is then un-blended from the background.
  */
-export function colourToAlpha(img, bg) {
+export function matteFromBackground(img, bg, { lo = 4, hi = 24 } = {}) {
   const out = createImage(img.width, img.height);
+  const bgLab = rgbToLab(...bg);
   for (let i = 0; i < img.data.length; i += 4) {
-    let a = 0;
-    for (let c = 0; c < 3; c++) {
-      const v = img.data[i + c] / 255, b = bg[c] / 255;
-      let ac = 0;
-      if (v > b) ac = (v - b) / (1 - b || 1);
-      else if (v < b) ac = (b - v) / (b || 1);
-      a = Math.max(a, ac);
-    }
+    const d = deltaE76(...rgbToLab(img.data[i], img.data[i + 1], img.data[i + 2]), ...bgLab);
+    const a = Math.max(0, Math.min(1, (d - lo) / (hi - lo)));
     out.data[i + 3] = Math.round(a * 255);
-    for (let c = 0; c < 3; c++) {
-      const v = img.data[i + c] / 255, b = bg[c] / 255;
-      out.data[i + c] = a > 0 ? Math.max(0, Math.min(255, Math.round(((v - b) / a + b) * 255))) : 0;
-    }
+    for (let c = 0; c < 3; c++) out.data[i + c] = a > 0 ? Math.max(0, Math.min(255, Math.round((img.data[i + c] - (1 - a) * bg[c]) / a))) : 0;
   }
   return out;
 }

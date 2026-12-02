@@ -35,6 +35,7 @@ for (const input of INPUTS) {
   check(`separation/${id}.repaint.png`, () => samePixels(`fixtures/separation/${id}.repaint.png`, s.repaint));
   check(`separation/${id}.json`, () => sameJson(`fixtures/separation/${id}.json`, s.meta));
   check(`vtracer/${id}.labels.svg`, () => sameText(`fixtures/vtracer/${id}.labels.svg`, s.traced));
+  check(`vtracer/${id}.labels-cutout-simplify.svg`, () => sameText(`fixtures/vtracer/${id}.labels-cutout-simplify.svg`, s.tracedSimplified));
   check(`vtracer/${id}.svg`, () => sameText(`fixtures/vtracer/${id}.svg`, traceVtracer(loadQuantized(id))));
 }
 if (failures) { console.log(`${failures} fixture(s) differ`); process.exit(1); }

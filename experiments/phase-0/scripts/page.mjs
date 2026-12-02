@@ -13,6 +13,7 @@ function metricsTable(id, data, T) {
   const head = `<tr><th>Method</th><th title="Anchor points in the logo's paths (background shapes left out)">Points</th><th title="Points as a share of VTracer on the shape-label image, the umbrella's baseline">vs baseline</th><th>Paths</th><th>Size</th>
   <th title="Share of the original's hard-edge length within ${T.EDGE_NEAR} px of an edge in the result (target ${pct(T.EDGE_NEAR_SHARE)})">Edges ≤${T.EDGE_NEAR} px</th>
   <th title="99th percentile and maximum distance, px (target: max ≤ ${T.EDGE_MAX})">Edge p99 / max</th>
+  <th title="Longest connected stretch of the original's edge further than ${T.EDGE_MAX} px from the result (px), and how many such stretches">Longest miss</th>
   <th title="Edges in the result more than ${T.EDGE_MAX} px from any edge of the original (colour bands, noise), as a share of the original's edge length">Extra edges</th>
   <th title="Logo against background">Silhouette IoU</th>
   <th title="Shapes over ${pct(T.MIN_SHAPE_SHARE)} of the logo with a hard outline, at IoU ≥ ${T.IOU}">Shapes IoU ≥ ${T.IOU}</th><th>Lowest IoU</th>
@@ -20,11 +21,11 @@ function metricsTable(id, data, T) {
   <th title="Shapes drawn as part of one path with another shape">Merged shapes</th></tr>`;
   const rows = METHODS.filter((m) => data.methods[m.id]).map((m) => {
     const r = data.methods[m.id], s = r.summary;
-    if (!s) return `<tr><td>${esc(m.label)}</td><td colspan="14" class="muted">the reference</td></tr>`;
+    if (!s) return `<tr><td>${esc(m.label)}</td><td colspan="15" class="muted">the reference</td></tr>`;
     const nShapes = r.shapes.length;
     const vsBase = r.logoPoints !== undefined ? `${Math.round((r.logoPoints / data.baselinePoints) * 100)}%` : '–';
     return `<tr><td>${esc(m.label)}</td><td>${r.logoPoints ?? '–'}</td><td>${vsBase}</td><td>${r.logoElements ?? '–'}</td><td>${r.bytes ? (r.bytes / 1024).toFixed(0) + ' KB' : '–'}</td>
-      <td>${pct(s.edgeNearShare)} ${ok(s.edgeNearShare >= T.EDGE_NEAR_SHARE)}</td><td>${num(s.edgeP99, 1)} / ${num(s.edgeMax, 1)} ${ok(s.edgeMax <= T.EDGE_MAX)}</td><td>${pct(s.extraEdgeShare)}</td>
+      <td>${pct(s.edgeNearShare)} ${ok(s.edgeNearShare >= T.EDGE_NEAR_SHARE)}</td><td>${num(s.edgeP99, 1)} / ${num(s.edgeMax, 1)} ${ok(s.edgeMax <= T.EDGE_MAX)}</td><td>${s.longestFarStretch} px (${s.farEdgeStretches})</td><td>${pct(s.extraEdgeShare)}</td>
       <td>${num(s.silhouetteIoU, 3)}</td><td>${s.shapesIoUPass} / ${s.shapesJudged} ${ok(s.shapesIoUPass === s.shapesJudged)}</td><td>${num(s.minIoU, 3)}</td>
       <td>${s.shapesColourPass} / ${nShapes} ${ok(s.shapesColourPass === nShapes)}</td><td>${num(s.colourMeanWorst, 1)} / ${num(s.colourP95Worst, 1)}</td><td>${s.shapesMerged ?? '–'}</td></tr>`;
   });
