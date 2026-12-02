@@ -5,23 +5,27 @@ and phase 2's shape-label map, to the targets in the umbrella issue's "How we
 know v1 works" (upliftsecurity/logo-rewind#1). The targets and phase 0's
 measured baselines are in `experiments/phase-0/FINDINGS.md`, "The targets,
 tested". The code is in `packages/engine/src/measure`, and the target values
-are its `TARGETS`, `REAL_GEOMETRY`, `STRAIGHT_RUN` and `CIRCLE` constants.
+are its `TARGETS`, `REAL_GEOMETRY`, `STRAIGHT_RUN`, `CIRCLE` and
+`POINT_TARGET` constants.
 Each can be changed for one call, so a change to the targets is a small
 one: `measureOverlay` takes `targets`, and `checkRealGeometry` takes
 `limits`, `straightRun` and `circle`. `measureResult` takes `targets` and
 `realGeometry`, which holds the other three.
 
 ```ts
-const report = await measureResult({ result, original, labels, background, rasterizer });
+const report = await measureResult({ result, original, labels, background, rasterizer, tracer });
 report.overlay;      // shapes, edges, false edges, colour
 report.realGeometry; // straight runs and circles
-report.points;       // anchor points
+report.points;       // anchor points, against the baseline when given a tracer
 ```
 
 `original` is an image layer and `labels` a label layer, both placed in the
 result's logo coordinates. `background` is the original's background colour,
-or `null` when the original is transparent. Each part can also be run on its
-own: `measureOverlay`, `checkRealGeometry`, `countPoints` and `contrastRatio`.
+or `null` when the original is transparent. `tracer` is VTracer
+(`createTracer`, or `loadTracer()` from `@logo-rewind/raster-node` in Node),
+for the point baseline; without it the report has none. Each part can also
+be run on its own: `measureOverlay`, `checkRealGeometry`, `countPoints`,
+`baselinePoints` and `contrastRatio`.
 
 ## The frame
 
@@ -201,9 +205,22 @@ A boundary shared by two shapes is listed once.
 These are anchor points, as phase 0 counted them. A path counts each
 subpath's start and each segment's end. A closed subpath whose last segment
 returns to its start counts that point once. A circle or ellipse counts 4, a
-rectangle 4, and a rounded rectangle 8. The umbrella's comparison with
-VTracer's default trace of the label map waits for phase 3, which brings the
-tracer.
+rectangle 4, and a rounded rectangle 8.
+
+The umbrella's point target compares a result with a plain trace: VTracer
+at its defaults on the same shape-label image. `baselinePoints(labels,
+background, tracer)` counts it on the image phase 0 set the target against
+(`experiments/phase-0/scripts/separate.mjs`): each label *k* in phase 0's
+colour for it (`phase0LabelColor`), the background in the original's
+background colour, or white for a transparent original, which phase 0
+didn't have. Like phase 0, it leaves out shapes VTracer paints within 5
+ΔE2000 of the background. The colours matter: VTracer at its defaults joins
+close colours and splits paths differently, so on the knot the same
+separation counts 1,046 points on the colours the trace step uses and 1,333
+on phase 0's. On phase 0's own shape-label images it gives phase 0's
+baselines exactly: 677, 1,275 and 587. Given a `tracer`, `measureResult`
+reports the baseline, the result's share of it, and whether that share is
+at most 40% (`POINT_TARGET`).
 
 ## Contrast ratio (`contrastRatio`)
 

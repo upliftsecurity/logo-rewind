@@ -9,9 +9,9 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 
 | Path | What |
 |------|------|
-| `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, the measuring tools, separation (splitting an image into shapes and their paint), and the timeline of versions. No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
-| `packages/raster-node` | `@logo-rewind/raster-node`: the engine's rasterizer for Node, used by tests and, later, command-line tools. |
-| `packages/fixtures` | `@logo-rewind/fixtures`: the test logos' manifest format and its checks, and a Node reader for them. |
+| `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, the measuring tools, separation (splitting an image into shapes and their paint), tracing (the shapes as rough outlines), and the timeline of versions. No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
+| `packages/raster-node` | `@logo-rewind/raster-node`: the engine's rasterizer and tracer for Node, used by tests and, later, command-line tools. |
+| `packages/fixtures` | `@logo-rewind/fixtures`: the test logos' manifest format and its checks, the corrections each needs after separation, and a Node reader for them. |
 | `apps/web` | `@logo-rewind/web`: the browser app, with its browser tests in `e2e/`. |
 | `fixtures/logos/` | The test logos: each logo's image and manifest ([README](../fixtures/logos/README.md)). |
 | `fixtures/exports/` | The clean SVGs and favicon sets exported from the model fixtures, for the owner's check in Figma, Inkscape and browser tabs ([README](../fixtures/exports/README.md)). |
@@ -55,7 +55,8 @@ connector) gets the same results.
 - **Measuring tools.** `measureResult()` scores a result against the
   original and its shape-label map, to the umbrella issue's targets: shape
   overlap, edge distances, false edges, colour difference, real geometry and
-  points, plus a contrast ratio for small sizes. They draw through the same
+  points (against VTracer's plain trace, given a tracer), plus a contrast
+  ratio for small sizes. They draw through the same
   `Rasterizer`. [MEASURING.md](MEASURING.md) defines each measurement.
 - **Separation.** The `separate` step (`separateStep`, code in
   `packages/engine/src/separate/`) crops the opened image to its logo at the
@@ -73,10 +74,29 @@ connector) gets the same results.
   split (`correct.ts`): `merge-shapes` joins shapes, and `split-shape` cuts
   one apart along a line; each fits the paint of the shapes it makes again
   (see [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Corrections"). The test
-  logos' manifests check separation, with the corrections each logo needs:
+  logos' manifests check separation, with the corrections each logo needs
+  (`SEPARATION_CORRECTIONS` in `packages/fixtures/src/separation.ts`):
   `packages/fixtures/test/separation.test.ts`. The steps follow phase 0's
   separation (`experiments/phase-0`); the engine's tests check that it still
   gives phase 0's results on phase 0's fixtures.
+- **Tracing.** The `trace` step (`traceStep`, code in
+  `packages/engine/src/trace/`) traces a separated version's shape-label map
+  with VTracer 1.0 into rough outlines: one path shape per label, keeping
+  its label ID, painted with separation's fit for it (see
+  [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Tracing"). VTracer is Rust
+  compiled to WebAssembly. Its npm package, `@visioncortex/vtracer`, ships
+  the `.wasm` file with a loader that reads it from disk, so that loader runs
+  in Node only. The engine has its own loader for the same file
+  (`trace/vtracer-wasm.ts`, adapted from the package's), which is handed the
+  compiled module: `createTracer(module)`. So the engine still reads no
+  files, and the browser and Node trace with the same code. In Node,
+  `loadTracer()` from `@logo-rewind/raster-node` compiles the package's
+  file. The loader checks that the module asks for exactly the imports it
+  gives, so a VTracer whose generated code differs is refused rather than
+  run; the package is pinned at 1.0.0. The step needs a tracer, so whoever
+  registers it gives one: `traceStep(tracer)`. The test logos are traced in
+  `packages/fixtures/test/trace.test.ts` and measured against the original,
+  beside their shape-label maps drawn pixel for pixel.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark
@@ -268,6 +288,10 @@ installed on the machine running it. It understands SPDX expressions: `A OR B`
 passes if either side is allowed, `A AND B` only if both are, and anything it
 can't read fails. Per-package exceptions go in the allowlist's `packages`
 field with a reason, and only with the owner's agreement; there are none.
+
+VTracer (`@visioncortex/vtracer`) is MIT OR Apache-2.0. The engine's
+loader for it is adapted from the package's own, and says so, with its
+license, at its top.
 
 Copyleft licenses such as GPL and MPL fail the check, including in build
 tools. That is why the repository uses Vite 7 and not Vite 8, and why the Node

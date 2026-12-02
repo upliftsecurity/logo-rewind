@@ -244,6 +244,35 @@ there. A glow over a merged or split shape lies over what it becomes. The
 paint samples, the glow layers and every other shape's paint stay as they
 are.
 
+### Tracing
+
+The `trace` step, with params `{}`, turns a separated version's shapes into
+rough outlines (phase 3). VTracer 1.0 traces the shape-label map with each
+label in a colour of its own, in its `cutout` mode, so two shapes that touch
+share one boundary. Each label becomes one shape:
+
+- `id` is `shape-<label>`, `order` the label's number, and `labelId` the
+  label.
+- `geometry` is a path whose contours are all of the label's pieces,
+  including pieces another shape cuts apart, and its holes, filled
+  `nonzero`. The map's pixels are placed in logo coordinates by its bounds.
+- `paint` is the label's kept fit, a gradient becoming the shape's own
+  (`ownGradientFromLogoSpace`), and `flat` its flat colour. Glows stay in
+  their layers for phase 4b to paint back.
+
+Nothing is kept for the background. The shapes replace any the version had,
+and its shared gradients; its layers stay as they are, and each region names
+the shapes of its labels in `shapeIds`. The step traces separation's label
+map, or the first label map when there is none. It stops, saying why, when
+there is no label map or no shape in it, when there are more than 32,767
+shapes (the colours VTracer keeps apart run out), when tracing loses a shape
+(VTracer leaves out specks, patches of about 16 px of the map or less), or
+when VTracer draws a colour no shape has, which means it joined shapes.
+
+Shapes that share a boundary show a hairline seam where they meet when
+drawn, as each edge is anti-aliased on its own. Phase 4 removes the seams
+by stacking.
+
 ## Steps and versions
 
 Every document is one **version**, named by its `version` id. A **step**
