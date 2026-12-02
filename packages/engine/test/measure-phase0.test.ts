@@ -105,7 +105,7 @@ describe.skipIf(!present)('against phase 0', { timeout: 120_000 }, () => {
     },
   );
 
-  it('scores VTracer on Kansei as phase 0 did: edges pass, false edges just over 5%', async () => {
+  it('scores VTracer on Kansei as phase 0 did: edges pass, false edges over 5%', async () => {
     const r = await measureMethod('concept-c-kansei', 'results/vtracer/concept-c-kansei.svg');
     const p0 = phase0Summary('concept-c-kansei', 'vtracer');
     expect(Math.abs(r.edges.within2Share - p0.edgeNearShare)).toBeLessThan(0.01);
@@ -113,6 +113,17 @@ describe.skipIf(!present)('against phase 0', { timeout: 120_000 }, () => {
     expect(Math.abs(r.falseEdges.share - p0.extraEdgeShare)).toBeLessThan(0.01);
     expect(r.edges.pass).toBe(true);
     expect(r.falseEdges.pass).toBe(false);
+  });
+
+  it('fails the tracers on the knot where they lose its folds, as phase 0 did', async () => {
+    const r = await measureMethod('concept-b-knot', 'results/potrace/concept-b-knot.svg');
+    const p0 = phase0Summary('concept-b-knot', 'potrace');
+    expect(Math.abs(r.edges.within2Share - p0.edgeNearShare)).toBeLessThan(0.01);
+    expect(Math.abs(r.edges.within4Share - p0.edgeWithin4Share)).toBeLessThan(0.01);
+    expect(r.edges.pass).toBe(false);
+    // Folds in the metallic shading that phase 2 didn't split at: hard edges inside shapes.
+    expect(r.edges.insideShapes.length).toBeGreaterThan(300);
+    expect(r.edges.insideShapes.within2Share).toBeLessThan(0.5);
   });
 
   it('fails VTracer on the lotus where it loses the flame’s edge, as phase 0 did', async () => {

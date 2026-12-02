@@ -113,15 +113,65 @@ export const BLACK: Color = { r: 0, g: 0, b: 0 };
 export interface HardEdgeLookup {
   /** Hard-edge band, dilated by about 1 px, on the detector's grid. */
   near: Uint8Array;
-  /** Centre lines of chains at least MIN_EDGE_CHAIN frame px long, as frame points. */
+  /**
+   * Centre lines of hard-edge chains at least MIN_EDGE_CHAIN frame px long,
+   * as frame points, placed to a fraction of a detector pixel.
+   */
   centreLines: Point[];
   /** Edge length each centre-line point stands for, in frame px. */
-  centreLineStep: number;
+  centreLineLengths: number[];
   isHardAt(frameX: number, frameY: number): boolean;
 }
 
-/** Hard-edge chains shorter than this (frame px) are noise, not edges (phase 0's value). */
+/** Hard-edge chains spanning less than this (frame px) are noise, not edges (phase 0's value). */
 export const MIN_EDGE_CHAIN = 20;
+
+/**
+ * The pixels of a 1 px centre-line mask that belong to chains spanning at
+ * least MIN_EDGE_CHAIN frame px (`scale` frame px per mask px) across or
+ * down, as pixel centres, each with the length of line it stands for in mask
+ * px: half the distance to each of its neighbours on the line (1 straight,
+ * √2 diagonally). Requiring a span rather than a pixel count keeps compact
+ * clumps of noise out.
+ */
+export function centreLinePoints(thin: Uint8Array, w: number, h: number, scale = 1): { points: Point[]; lengths: number[] } {
+  const cc = components(thin, w, h, true);
+  const box = new Int32Array(4 * (cc.count + 1));
+  for (let c = 1; c <= cc.count; c++) box.set([w, h, -1, -1], 4 * c);
+  for (let i = 0; i < w * h; i++) {
+    const c = cc.labels[i]!;
+    if (!c) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    box[4 * c] = Math.min(box[4 * c]!, x);
+    box[4 * c + 1] = Math.min(box[4 * c + 1]!, y);
+    box[4 * c + 2] = Math.max(box[4 * c + 2]!, x);
+    box[4 * c + 3] = Math.max(box[4 * c + 3]!, y);
+  }
+  const spans = (c: number) =>
+    Math.max(box[4 * c + 2]! - box[4 * c]! + 1, box[4 * c + 3]! - box[4 * c + 1]! + 1) * scale >= MIN_EDGE_CHAIN;
+  const points: Point[] = [];
+  const lengths: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!thin[i] || !spans(cc.labels[i]!)) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    const steps: number[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((dx || dy) && x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h && thin[(y + dy) * w + x + dx]) {
+          steps.push(dx && dy ? Math.SQRT2 : 1);
+        }
+      }
+    }
+    // A line's middle has two neighbours; its ends one; a crossing more.
+    steps.sort((a, b) => a - b);
+    const length = steps.length === 2 ? (steps[0]! + steps[1]!) / 2 : steps.length === 1 ? steps[0]! / 2 + 0.5 : 1;
+    points.push({ x: x + 0.5, y: y + 0.5 });
+    lengths.push(length);
+  }
+  return { points, lengths };
+}
 
 /** How far from a hard-edge pixel (detector px) a position still counts as on the edge. */
 const HARD_NEAR = 1.5;
@@ -167,33 +217,38 @@ export function originalHardEdges(f: Frame, original: ImageLayer, backgrounds: C
   const { width: gw, height: gh } = grid;
   const band = new Uint8Array(gw * gh);
   const thin = new Uint8Array(gw * gh);
+  const offsetX = new Float32Array(gw * gh);
+  const offsetY = new Float32Array(gw * gh);
   for (const bg of backgrounds) {
     const e = hardEdges(imageToLab(compositeOver(grid, bg)), gw, gh);
     for (let i = 0; i < gw * gh; i++) {
       band[i] = band[i]! | e.band[i]!;
-      thin[i] = thin[i]! | e.thin[i]!;
+      if (e.thin[i] && !thin[i]) {
+        thin[i] = 1;
+        offsetX[i] = e.offsetX[i]!;
+        offsetY[i] = e.offsetY[i]!;
+      }
     }
   }
   const near = dilate(band, gw, gh, HARD_NEAR);
-  const cc = components(thin, gw, gh, true);
-  const centreLines: Point[] = [];
-  for (let i = 0; i < gw * gh; i++) {
-    if (!thin[i] || cc.sizes[cc.labels[i]!]! * framePxPerGridPx < MIN_EDGE_CHAIN) continue;
-    const gx = i % gw;
-    const gy = (i - gx) / gw;
-    centreLines.push(fromGrid(gx + 0.5, gy + 0.5));
-  }
+  const isHardAt = (fx: number, fy: number) => {
+    const [gx, gy] = toGrid(fx, fy);
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    if (ix < 0 || iy < 0 || ix >= gw || iy >= gh) return false;
+    return near[iy * gw + ix] === 1;
+  };
+  // Centre lines, placed on the frame to a fraction of a detector pixel.
+  const lines = centreLinePoints(thin, gw, gh, framePxPerGridPx);
+  const centreLines = lines.points.map((p) => {
+    const i = Math.floor(p.y) * gw + Math.floor(p.x);
+    return fromGrid(p.x + offsetX[i]!, p.y + offsetY[i]!);
+  });
   return {
     near,
     centreLines,
-    centreLineStep: framePxPerGridPx,
-    isHardAt(fx, fy) {
-      const [gx, gy] = toGrid(fx, fy);
-      const ix = Math.floor(gx);
-      const iy = Math.floor(gy);
-      if (ix < 0 || iy < 0 || ix >= gw || iy >= gh) return false;
-      return near[iy * gw + ix] === 1;
-    },
+    centreLineLengths: lines.lengths.map((l) => l * framePxPerGridPx),
+    isHardAt,
   };
 }
 

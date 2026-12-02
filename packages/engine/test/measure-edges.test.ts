@@ -90,11 +90,13 @@ describe('edge sites', () => {
     const ids = new Uint8Array(w * w);
     for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) ids[y * w + x] = x >= 20 ? 1 : 0;
     const s = findSites(ids, w, w);
+    const xs = Array.from(s.gx, (v) => v / 2);
+    const ys = Array.from(s.gy, (v) => v / 2);
     // Sites in rows 5–14 and 20–24: the longer run is 10 px.
-    const far = (k: number) => {
-      const y = s.gy[k]! / 2;
-      return (y > 5 && y < 15) || (y > 20 && y < 25);
-    };
-    expect(longestStretch(s, far, w, w)).toBeCloseTo(10, 6);
+    const far = (k: number) => (ys[k]! > 5 && ys[k]! < 15) || (ys[k]! > 20 && ys[k]! < 25);
+    expect(longestStretch(xs, ys, s.weight, far)).toBeCloseTo(10, 6);
+    // Centre-line points 3 px apart join only with a longer reach.
+    expect(longestStretch([0, 3, 6], [0, 0, 0], [3, 3, 3], () => true)).toBe(3);
+    expect(longestStretch([0, 3, 6], [0, 0, 0], [3, 3, 3], () => true, 4.5)).toBe(9);
   });
 });

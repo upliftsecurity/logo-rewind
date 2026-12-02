@@ -24,6 +24,13 @@ export interface HardEdges {
   band: Uint8Array;
   /** 1 on the band's centre line (local maxima across the edge), 1 px wide. */
   thin: Uint8Array;
+  /**
+   * For centre-line pixels, where the edge's ridge lies relative to the
+   * pixel's centre (a parabola through the gradient across the edge), in
+   * pixels; 0 elsewhere.
+   */
+  offsetX: Float32Array;
+  offsetY: Float32Array;
 }
 
 /** Gradient magnitude of three blurred colour planes (central differences, one-sided at the border). */
@@ -94,6 +101,8 @@ export function hardEdges(lab: Float32Array, w: number, h: number, options: Part
     if (g > o.MIN_GRADIENT && g > o.MIN_SHARPNESS * coarse[i]!) band[i] = 1;
   }
   const thin = new Uint8Array(w * h);
+  const offsetX = new Float32Array(w * h);
+  const offsetY = new Float32Array(w * h);
   const at = (xx: number, yy: number) => fine[Math.min(h - 1, Math.max(0, yy)) * w + Math.min(w - 1, Math.max(0, xx))]!;
   const sample = (sx: number, sy: number) => {
     const x0 = Math.floor(sx);
@@ -110,8 +119,16 @@ export function hardEdges(lab: Float32Array, w: number, h: number, options: Part
       if (!band[i]) continue;
       const [ddx, ddy] = direction(finePlanes, w, h, x, y);
       const v = fine[i]!;
-      if (v >= sample(x + ddx, y + ddy) && v > sample(x - ddx, y - ddy)) thin[i] = 1;
+      const ahead = sample(x + ddx, y + ddy);
+      const behind = sample(x - ddx, y - ddy);
+      if (v >= ahead && v > behind) {
+        thin[i] = 1;
+        const curve = behind - 2 * v + ahead;
+        const t = curve < 0 ? Math.max(-0.5, Math.min(0.5, (behind - ahead) / (2 * curve))) : 0;
+        offsetX[i] = t * ddx;
+        offsetY[i] = t * ddy;
+      }
     }
   }
-  return { band, thin };
+  return { band, thin, offsetX, offsetY };
 }

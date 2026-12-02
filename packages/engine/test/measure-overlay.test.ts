@@ -116,9 +116,32 @@ describe('overlay match', { timeout: 60_000 }, () => {
     });
     expect(report.edges.length).toBe(0);
     expect(report.edges.pass).toBe(true);
+    // Its outline is soft, but the umbrella judges IoU by size and thickness alone.
     const row = report.shapes[0]!;
-    expect(row.hardOutlineShare).toBeLessThan(0.9);
-    expect(row.iouJudged).toBe(false);
+    expect(row.hardOutlineShare).toBeLessThan(0.1);
+    expect(row.iouJudged).toBe(true);
+    expect(row.iouPass).toBe(false);
+  });
+
+  it('counts hard edges inside a shape, such as a fold in its shading', async () => {
+    // One shape (one label) whose two halves differ sharply: a fold.
+    const folded = logo(400, 400, [
+      shape('left', 1, { kind: 'rect', x: 50, y: 100, width: 150, height: 200, rotation: 0 }, solid(90, 90, 110), 1),
+      shape('right', 2, { kind: 'rect', x: 200, y: 100, width: 150, height: 200, rotation: 0 }, solid(170, 170, 190), 1),
+    ]);
+    const original = await drawOriginal(folded, 400, 400);
+    const labels = await drawLabels(folded, 1400, 1400);
+    const kept = await measureOverlay({ result: folded, original, labels, background: folded.background, rasterizer });
+    // The fold is 200 units long: 200 x 1024 / 300 px on the frame.
+    expect(kept.edges.insideShapes.length).toBeGreaterThan(600);
+    expect(kept.edges.insideShapes.within2Share).toBe(1);
+    expect(kept.edges.pass).toBe(true);
+    // Drawn flat, the fold is lost.
+    const flat = logo(400, 400, [shape('all', 1, { kind: 'rect', x: 50, y: 100, width: 300, height: 200, rotation: 0 }, solid(130, 130, 150), 1)]);
+    const lost = await measureOverlay({ result: flat, original, labels, background: folded.background, rasterizer });
+    expect(lost.edges.insideShapes.within2Share).toBe(0);
+    expect(lost.edges.longestFarStretch).toBeGreaterThan(600);
+    expect(lost.edges.pass).toBe(false);
   });
 
   it('counts a fade chopped into bands as false edges', async () => {

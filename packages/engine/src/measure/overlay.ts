@@ -15,7 +15,8 @@ import {
 import { hardEdges } from './hard-edges.ts';
 import { dilate, erode, insideDistance, nearestRank } from './raster-ops.ts';
 import { elementRaster, renderOnFrame } from './render.ts';
-import { filterSites, findSites, longestStretch, nearestDistances, sitePositions, totalWeight, type Sites } from './sites.ts';
+import { filterSites, findSites, longestStretch, nearestDistances, sitePositions, type Sites } from './sites.ts';
+import { centreLinePoints } from './frame.ts';
 
 /** The umbrella issue's targets (upliftsecurity/logo-rewind#1, "How we know v1 works"). */
 export const TARGETS = {
@@ -23,10 +24,8 @@ export const TARGETS = {
   IOU: 0.98,
   /** Shapes are judged by IoU when larger than this share of the logo's area... */
   IOU_MIN_AREA_SHARE: 0.02,
-  /** ...at least this thick (the largest circle that fits inside, frame px)... */
+  /** ...and at least this thick (the largest circle that fits inside, frame px). */
   IOU_MIN_THICKNESS: 100,
-  /** ...and with at least this share of their outline on a hard edge. */
-  IOU_MIN_HARD_OUTLINE: 0.9,
   EDGE_NEAR: 2,
   EDGE_NEAR_SHARE: 0.99,
   EDGE_FAR: 4,
@@ -40,7 +39,10 @@ export const TARGETS = {
 };
 
 export interface EdgeReport {
-  /** Length of the original's hard edges along shape boundaries, frame px. */
+  /**
+   * Length of the original's hard edges, frame px: shape boundaries that are
+   * hard, and hard edges inside shapes.
+   */
   length: number;
   within2Share: number;
   within4Share: number;
@@ -51,10 +53,9 @@ export interface EdgeReport {
   longestFarStretch: number;
   pass: boolean;
   /**
-   * For information, not judged: the original's hard edges inside shapes
-   * (more than 2 px from every shape boundary), such as folds in metallic
-   * shading that phase 2 didn't split at. Their length in frame px, and the
-   * share within 2 px of a result edge.
+   * The part of `length` inside shapes (more than 3 px from every shape
+   * boundary), such as folds in shading that phase 2 didn't split at, and
+   * the share of it within 2 px of a result edge.
    */
   insideShapes: { length: number; within2Share: number };
 }
@@ -80,7 +81,7 @@ export interface ShapeReport {
   areaShare: number;
   /** Diameter of the largest circle that fits inside (twice the largest inside distance), frame px. */
   thickness: number;
-  /** Share of the outline's length on a hard edge of the original. */
+  /** Share of the outline's length on a hard edge of the original, for information. */
   hardOutlineShare: number;
   /** Ids of the result shapes matched to this label. */
   elements: string[];
@@ -157,6 +158,17 @@ function siteDistances(targets: Sites, seeds: Sites[], extra: readonly Point[] =
   return nearestDistances(q.x, q.y, xs, ys);
 }
 
+/** Site positions and lengths as growable arrays. */
+function pointsOf(s: Sites): { x: number[]; y: number[]; w: number[] } {
+  const p = { x: [] as number[], y: [] as number[], w: [] as number[] };
+  for (let k = 0; k < s.count; k++) {
+    p.x.push(s.gx[k]! / 2);
+    p.y.push(s.gy[k]! / 2);
+    p.w.push(s.weight[k]!);
+  }
+  return p;
+}
+
 function isHardSite(s: Sites, k: number, w: number, hard: HardEdgeLookup): boolean {
   const centre = (i: number): [number, number] => [(i % w) + 0.5, Math.floor(i / w) + 0.5];
   return hard.isHardAt(...centre(s.p[k]!)) || hard.isHardAt(...centre(s.q[k]!));
@@ -220,69 +232,100 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
   const resultLabel = new Uint16Array(n);
   for (let i = 0; i < n; i++) resultLabel[i] = elementLabel[elements[i]!]!;
 
-  // Reference edges: shape boundaries in the label map that are hard edges in the original.
+  // Reference edges: every hard edge of the original the umbrella doesn't
+  // leave out. That is the shape boundaries in the label map that are hard
+  // in the original, plus hard edges inside shapes (centre lines more than
+  // 3 px from every boundary), such as folds in shading. Boundaries that fade are the two
+  // exclusions: a shape fading into the background, and shading darkening to
+  // it beside a hard edge.
   const labelSites = findSites(labels, w, h);
   const hardLabel = new Uint8Array(labelSites.count);
   for (let k = 0; k < labelSites.count; k++) hardLabel[k] = isHardSite(labelSites, k, w, hard) ? 1 : 0;
-  const refSites = filterSites(labelSites, (k) => hardLabel[k] === 1);
-  const refLength = totalWeight(refSites);
+  const boundarySites = filterSites(labelSites, (k) => hardLabel[k] === 1);
+  const allBoundary = sitePositions(labelSites);
+  const toBoundary = nearestDistances(
+    hard.centreLines.map((p) => p.x),
+    hard.centreLines.map((p) => p.y),
+    allBoundary.x,
+    allBoundary.y,
+  );
+  const ref = pointsOf(boundarySites);
+  const boundaryCount = ref.x.length;
+  // A centre line runs through pixel centres, up to 1 px from its boundary's sites.
+  const onBoundary = TARGETS.EDGE_NEAR + 1;
+  hard.centreLines.forEach((p, k) => {
+    if (toBoundary[k]! <= onBoundary) return;
+    ref.x.push(p.x);
+    ref.y.push(p.y);
+    ref.w.push(hard.centreLineLengths[k]!);
+  });
+  const refLength = ref.w.reduce((a, b) => a + b, 0);
 
-  // Result edges: wherever the topmost element changes.
+  // Result edges: wherever the topmost shape changes, plus hard edges the
+  // drawing shows inside a shape (a gradient's sharp step), from chains at
+  // least 20 px long.
   const resultSites = findSites(elements, w, h);
+  const renderBand = new Uint8Array(n);
+  const renderThin = new Uint8Array(n);
+  for (const img of renders) {
+    const e = hardEdges(imageToLab(img), w, h);
+    for (let i = 0; i < n; i++) {
+      renderBand[i] = renderBand[i]! | e.band[i]!;
+      renderThin[i] = renderThin[i]! | e.thin[i]!;
+    }
+  }
+  const res = pointsOf(resultSites);
+  // Only the drawn edges away from shape changes: where both exist, the
+  // shapes' own outlines are exact and the detector's lines are not.
+  const drawnLines = centreLinePoints(renderThin, w, h).points;
+  const toShapes = nearestDistances(
+    drawnLines.map((p) => p.x),
+    drawnLines.map((p) => p.y),
+    res.x,
+    res.y,
+  );
+  drawnLines.forEach((p, k) => {
+    if (toShapes[k]! <= TARGETS.EDGE_NEAR) return;
+    res.x.push(p.x);
+    res.y.push(p.y);
+  });
 
   // Edge deviation.
-  const dist = siteDistances(refSites, [resultSites]);
-  let near = 0;
-  let mid = 0;
+  const dist = nearestDistances(ref.x, ref.y, res.x, res.y);
+  const sum = (from: number, to: number, keep: (d: number) => boolean) => {
+    let t = 0;
+    for (let k = from; k < to; k++) if (keep(dist[k]!)) t += ref.w[k]!;
+    return t;
+  };
+  const near = sum(0, ref.w.length, (d) => d <= TARGETS.EDGE_NEAR);
+  const mid = sum(0, ref.w.length, (d) => d <= TARGETS.EDGE_FAR);
   let max = 0;
-  for (let k = 0; k < refSites.count; k++) {
-    const d = dist[k]!;
-    if (d <= TARGETS.EDGE_NEAR) near += refSites.weight[k]!;
-    if (d <= TARGETS.EDGE_FAR) mid += refSites.weight[k]!;
-    if (d > max) max = d;
-  }
+  for (const d of dist) if (d > max) max = d;
   const within2Share = refLength ? near / refLength : 1;
   const within4Share = refLength ? mid / refLength : 1;
-  // Hard edges inside shapes, for information.
-  const allLabelSites = sitePositions(labelSites);
-  const centre = hard.centreLines;
-  const toBoundary = nearestDistances(
-    centre.map((p) => p.x),
-    centre.map((p) => p.y),
-    allLabelSites.x,
-    allLabelSites.y,
-  );
-  const inside = centre.filter((_, k) => toBoundary[k]! > TARGETS.EDGE_NEAR);
-  const resultPos = sitePositions(resultSites);
-  const insideDist = nearestDistances(
-    inside.map((p) => p.x),
-    inside.map((p) => p.y),
-    resultPos.x,
-    resultPos.y,
-  );
-  let insideNear = 0;
-  for (const d of insideDist) if (d <= TARGETS.EDGE_NEAR) insideNear++;
+  const insideLength = sum(boundaryCount, ref.w.length, () => true);
+  // Neighbouring points along a line: sites are at most √2 px apart; centre
+  // lines found on a coarser original are as far apart as its pixels.
+  let reach = 1.5;
+  for (const l of hard.centreLineLengths) reach = Math.max(reach, 1.1 * l);
+  const insideNear = sum(boundaryCount, ref.w.length, (d) => d <= TARGETS.EDGE_NEAR);
   const edges: EdgeReport = {
     length: refLength,
     within2Share,
     within4Share,
-    p99: refSites.count ? weightedQuantile(dist, refSites.weight, 0.99) : 0,
+    p99: ref.w.length ? weightedQuantile(dist, Float64Array.from(ref.w), 0.99) : 0,
     max,
-    longestFarStretch: longestStretch(refSites, (k) => dist[k]! > TARGETS.EDGE_FAR, w, h),
+    longestFarStretch: longestStretch(ref.x, ref.y, ref.w, (k) => dist[k]! > TARGETS.EDGE_FAR, reach),
     pass: within2Share >= TARGETS.EDGE_NEAR_SHARE && within4Share >= TARGETS.EDGE_FAR_SHARE,
-    insideShapes: { length: inside.length * hard.centreLineStep, within2Share: inside.length ? insideNear / inside.length : 1 },
+    insideShapes: { length: insideLength, within2Share: insideLength > 0 ? insideNear / insideLength : 1 },
   };
 
-  // False edges: result edges a person can see (hard in the drawing) that are
-  // far from every edge of the original, including hard edges inside shapes.
-  const renderHard = new Uint8Array(n);
-  for (const img of renders) {
-    const e = hardEdges(imageToLab(img), w, h);
-    for (let i = 0; i < n; i++) renderHard[i] = renderHard[i]! | e.band[i]!;
-  }
-  const renderNear = dilate(renderHard, w, h, 1.5);
+  // False edges: result edges a person can see (hard in the drawing) more
+  // than 4 px from every hard edge of the original: its hard boundaries and
+  // every hard-edge centre line, inside shapes or not.
+  const renderNear = dilate(renderBand, w, h, 1.5);
   const visible = filterSites(resultSites, (k) => renderNear[resultSites.p[k]!] === 1 || renderNear[resultSites.q[k]!] === 1);
-  const falseDist = siteDistances(visible, [refSites], hard.centreLines);
+  const falseDist = siteDistances(visible, [boundarySites], hard.centreLines);
   let falseLength = 0;
   for (let k = 0; k < visible.count; k++) if (falseDist[k]! > TARGETS.EDGE_FAR) falseLength += visible.weight[k]!;
   const falseShare = refLength ? falseLength / refLength : falseLength > 0 ? Infinity : 0;
@@ -354,10 +397,7 @@ export async function measureOverlay(input: OverlayInput): Promise<OverlayReport
     const thickness = 2 * maxInside;
     const hardOutlineShare = outline ? hardOutline / outline : 0;
     const iou = union ? inter / union : 0;
-    const iouJudged =
-      areaShare > TARGETS.IOU_MIN_AREA_SHARE &&
-      thickness >= TARGETS.IOU_MIN_THICKNESS &&
-      hardOutlineShare >= TARGETS.IOU_MIN_HARD_OUTLINE;
+    const iouJudged = areaShare > TARGETS.IOU_MIN_AREA_SHARE && thickness >= TARGETS.IOU_MIN_THICKNESS;
 
     // Colour, where both outlines (each shrunk by 2 px) overlap; for a
     // transparent original, the worse of the two backdrops per pixel.

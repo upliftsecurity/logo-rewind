@@ -1,8 +1,8 @@
 // Edge sites: the boundary between two 4-neighbouring pixels with different
-// ids (labels or elements), placed midway between their centres. Sites live
-// on a grid twice as fine as the frame: frame point (x, y) is grid point
-// (2x, 2y), so pixel centres are at odd coordinates and sites at one odd and
-// one even coordinate. Distances measured on that grid are exact to 0.5 px.
+// ids (labels or elements), placed midway between their centres. Positions
+// are kept doubled (frame point (x, y) is stored as (2x, 2y)), so they are
+// whole numbers: pixel centres are at odd coordinates and sites at one odd
+// and one even coordinate.
 
 export interface Sites {
   /** Number of sites. */
@@ -113,42 +113,48 @@ export function totalWeight(s: Sites): number {
   return t;
 }
 
-/** Size of the doubled grid for a w × h frame. */
-export function gridSize(w: number, h: number): { gw: number; gh: number } {
-  return { gw: 2 * w + 1, gh: 2 * h + 1 };
-}
-
 /**
- * The longest connected stretch, by edge length, of the sites `far` marks.
- * Sites connect when they are at most 1 px apart (2 grid steps each way),
- * which joins neighbours along straight and staircase boundaries.
+ * The longest connected stretch, by edge length, of the points `far` marks.
+ * Points connect when they are within `reach` px of each other, which joins
+ * neighbours along a line of sites or of centre-line pixels (at most √2 px
+ * apart).
  */
-export function longestStretch(s: Sites, far: (k: number) => boolean, w: number, h: number): number {
-  const { gw, gh } = gridSize(w, h);
-  const at = new Int32Array(gw * gh).fill(-1);
-  for (let k = 0; k < s.count; k++) if (far(k)) at[s.gy[k]! * gw + s.gx[k]!] = k;
-  const seen = new Uint8Array(s.count);
+export function longestStretch(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
+  lengths: ArrayLike<number>,
+  far: (k: number) => boolean,
+  reach = 1.5,
+): number {
+  const idx: number[] = [];
+  for (let k = 0; k < xs.length; k++) if (far(k)) idx.push(k);
+  if (!idx.length) return 0;
+  // Bucket the far points by cells of `reach` px.
+  const cells = new Map<string, number[]>();
+  const key = (cx: number, cy: number) => `${cx},${cy}`;
+  for (const k of idx) {
+    const c = key(Math.floor(xs[k]! / reach), Math.floor(ys[k]! / reach));
+    const list = cells.get(c);
+    if (list) list.push(k);
+    else cells.set(c, [k]);
+  }
+  const seen = new Set<number>();
   let longest = 0;
-  const stack: number[] = [];
-  for (let k0 = 0; k0 < s.count; k0++) {
-    if (seen[k0] || !far(k0)) continue;
-    seen[k0] = 1;
-    stack.push(k0);
+  for (const k0 of idx) {
+    if (seen.has(k0)) continue;
+    seen.add(k0);
+    const stack = [k0];
     let length = 0;
     while (stack.length) {
       const k = stack.pop()!;
-      length += s.weight[k]!;
-      const x = s.gx[k]!;
-      const y = s.gy[k]!;
-      for (let dy = -2; dy <= 2; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= gh) continue;
-        for (let dx = -2; dx <= 2; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= gw) continue;
-          const j = at[yy * gw + xx]!;
-          if (j >= 0 && !seen[j]) {
-            seen[j] = 1;
+      length += lengths[k]!;
+      const cx = Math.floor(xs[k]! / reach);
+      const cy = Math.floor(ys[k]! / reach);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          for (const j of cells.get(key(cx + dx, cy + dy)) ?? []) {
+            if (seen.has(j) || Math.hypot(xs[j]! - xs[k]!, ys[j]! - ys[k]!) > reach) continue;
+            seen.add(j);
             stack.push(j);
           }
         }

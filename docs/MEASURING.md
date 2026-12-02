@@ -61,6 +61,10 @@ one.
   frame pixels, where it would look like a fade.
 - A frame position is on a hard edge when a detected pixel is within 1.5
   detector pixels of it.
+- The band's centre line (the ridge of the colour change) is placed on the
+  frame to a fraction of a detector pixel, from a parabola through the
+  gradient across the edge. Only chains that span at least 20 frame px
+  across or down count, which keeps compact clumps of compression noise out.
 
 The umbrella leaves out edges where a shape fades into the background, and
 edges where shading darkens to the background colour right beside a hard
@@ -84,31 +88,32 @@ Tracers often draw such a backdrop rectangle.
 ## Overlay match (`measureOverlay`)
 
 - **Shapes.** Each label's IoU against the frame pixels of the result shapes
-  standing for it. IoU is judged (at least 0.98) for shapes that pass three
-  tests: larger than 2% of the logo's labelled area, at least 100 px thick
-  (twice the largest distance from a pixel inside to one outside), and with at
-  least 90% of their outline on a hard edge. A shape whose outline fades has
-  no exact outline to match. Every shape's IoU is reported. A result that
-  merges two shapes into one scores low on the shape it absorbed.
-- **Edges.** The reference is every shape-boundary site that is a hard edge
-  in the original. For each, the distance to the nearest result edge site
-  (any change of element) is taken. Reported: the share of edge length within
-  2 px and within 4 px (targets 99% and 99.5%), the distance 99% is within, the
-  largest, and the longest connected stretch beyond 4 px. That stretch tells a
-  lost edge from a stray junction.
-- **Hard edges inside shapes** (reported, not judged). Some hard edges in the
-  original lie more than 2 px from every shape boundary, such as the folds of
-  the knot's metallic shading, where phase 2 didn't split. They belong to the
-  shape's paint, and v1 approximates such shading and warns about it. Phase
-  0's own measure counted them as edges. That is most of why it scored the
-  tracers lower on the knot (95.5 to 96.5% within 2 px, against 98.1 to 99.6%
-  here): about 550 px of folds, of which the tracers come within 2 px of 42%.
+  standing for it. IoU is judged (at least 0.98) for shapes larger than 2% of
+  the logo's labelled area and at least 100 px thick (twice the largest
+  distance from a pixel inside to one outside), whether or not their outline
+  is hard. Every shape's IoU is reported, with the share of its outline on a
+  hard edge for information. A result that merges two shapes into one scores
+  low on the shape it absorbed.
+- **Edges.** The reference is every hard edge of the original that the
+  umbrella doesn't leave out:
+  - the shape-boundary sites that are hard in the original, and
+  - hard edges inside shapes: centre lines more than 3 px from every shape
+    boundary, such as the folds of the knot's metallic shading, where phase 2
+    didn't split. Their length and share within 2 px are also reported on
+    their own (`insideShapes`).
+
+  The result's edges are its edge sites (any change of shape) plus the hard
+  edges its drawing shows away from them, such as a gradient's sharp step,
+  from chains spanning at least 20 px. For each reference point, the distance
+  to the nearest result edge is taken. Reported: the share of edge length
+  within 2 px and within 4 px (targets 99% and 99.5%), the distance 99% is
+  within, the largest, and the longest connected stretch beyond 4 px. That
+  stretch tells a lost edge from a stray junction.
 - **False edges.** These are result edge sites a person can see (hard in the
-  drawing) that lie more than 4 px from every edge of the original. "Every
-  edge" means the hard shape boundaries plus the detector's centre lines
-  anywhere, from chains at least 20 px long, so a result may draw a fold the
-  original has. Their length, as a share of the reference edge length, must
-  be at most 5%. This catches fades chopped into bands.
+  drawing) that lie more than 4 px from every hard edge of the original: its
+  hard shape boundaries and every centre line, so a result may draw a fold
+  the original has. Their length, as a share of the reference edge length,
+  must be at most 5%. This catches fades chopped into bands.
 - **Silhouette IoU**: the logo against the background, for information.
 
 ## Colour
@@ -163,8 +168,8 @@ person sees.
 
 `packages/engine/test/measure-phase0.test.ts` measures phase 0's tracer
 results with these tools and checks them against phase 0's numbers in
-`experiments/phase-0/results/metrics.json`. On Kansei, VTracer's edge and
-false-edge shares are within a point of phase 0's. On the lotus, both lose the
-flame's top edge. The test also checks that the two hard-edge settings agree
-along each logo's shape boundaries. It runs when `experiments/phase-0` is
-present.
+`experiments/phase-0/results/metrics.json`. The edge and false-edge shares
+come within a point of phase 0's. Kansei's edges pass, while the lotus (its
+flame's lost top) and the knot (its folds) fail. The test also checks that the
+two hard-edge settings agree along each logo's shape boundaries. It runs when
+`experiments/phase-0` is present.
