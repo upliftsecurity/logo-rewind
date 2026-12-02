@@ -1,17 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { RgbaImage } from '@logo-rewind/engine';
+import type { JsonValue, RgbaImage } from '@logo-rewind/engine';
 import { CanvasRasterizer } from './canvas-rasterizer.ts';
 import { EngineClient } from './engine-client.ts';
 import type { TestLogo } from './fixtures.ts';
-import type { ImageFormat, OpenedImage } from './protocol.ts';
+import { HistoryPanel } from './history-panel.tsx';
+import { detectPlatform, historyKey, inTextField } from './keys.ts';
+import { drawPicture, pictureLayer } from './picture.ts';
+import type { History, ImageFormat, ImageInfo } from './protocol.ts';
+import { TestStepsMenu } from './test-steps-menu.tsx';
 
-/** The test logos are offered in development and the fixtures build, never in production (see vite.config.ts). */
-const SHOW_TEST_LOGOS = import.meta.env.DEV || import.meta.env.MODE === 'fixtures';
+/** The test logos and test steps are offered in development and the fixtures build, never in production (see vite.config.ts). */
+const SHOW_TEST_TOOLS = import.meta.env.DEV || import.meta.env.MODE === 'fixtures';
 const ACCEPT = 'image/png,image/jpeg,image/webp';
 const FORMAT_NAMES: Record<ImageFormat, string> = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' };
 
-const engine = new EngineClient();
+const engine = new EngineClient({
+  // The browser tests' switch for storage that won't open: the fixtures build only.
+  failStorage: import.meta.env.MODE === 'fixtures' && new URLSearchParams(location.search).get('storage') === 'off',
+});
 const rasterizer = new CanvasRasterizer();
+const platform = detectPlatform(navigator as Navigator & { userAgentData?: { platform?: string } });
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -23,32 +31,62 @@ function draw(canvas: HTMLCanvasElement | null, image: RgbaImage) {
 }
 
 export function App() {
-  const [opened, setOpened] = useState<{ image: OpenedImage; key: number } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<History | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [testLogos, setTestLogos] = useState<TestLogo[]>([]);
+  // The latest history, for the keyboard listener; how many requests are out.
+  const latest = useRef<History | null>(null);
+  latest.current = history;
+  const out = useRef(0);
 
   useEffect(() => {
-    if (SHOW_TEST_LOGOS) void import('virtual:test-logos').then((m) => setTestLogos(m.TEST_LOGOS));
+    if (SHOW_TEST_TOOLS) void import('virtual:test-logos').then((m) => setTestLogos(m.TEST_LOGOS));
   }, []);
 
-  async function openBytes(name: string, bytes: () => Promise<ArrayBuffer>) {
-    setBusy(true);
+  /** Sends a request to the engine, saying `status` (if any) until every request is answered, and shows the history it gives back. */
+  async function act(status: string, request: () => Promise<History | null>) {
+    out.current++;
+    if (status) setBusy(status);
     setError(null);
     try {
-      const image = await engine.open(name, await bytes());
-      setOpened((o) => ({ image, key: (o?.key ?? 0) + 1 }));
+      const h = await request();
+      if (h) setHistory(h);
     } catch (e) {
       setError(message(e));
     } finally {
-      setBusy(false);
+      if (--out.current === 0) setBusy(null);
     }
   }
+
+  const openBytes = (name: string, bytes: () => Promise<ArrayBuffer>) => act('Opening…', async () => engine.open(name, await bytes()));
   const openFile = (file: File) => openBytes(file.name || 'Pasted image', () => file.arrayBuffer());
+  const move = (to: 'back' | 'forward') => {
+    const h = latest.current;
+    if (h) void act('', () => engine[to](h.timeline));
+  };
 
   // Layout effects run as the page is updated, not a frame later, so the
-  // listener is there as soon as the page loads.
+  // listeners are there as soon as the page loads; and the last logo is asked
+  // for before anything the visitor opens.
+  useLayoutEffect(() => {
+    engine.onSaving = (timeline, saving) => setHistory((h) => (h?.timeline === timeline ? { ...h, saving } : h));
+    void act('', () => engine.resume());
+  }, []);
+
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !latest.current || inTextField(e.target)) return;
+      const to = historyKey(e, platform);
+      if (!to) return;
+      e.preventDefault();
+      move(to);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   useLayoutEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const file = e.clipboardData?.files[0];
@@ -119,20 +157,36 @@ export function App() {
           )}
         </section>
         <p class="status" role="status" data-testid="status">
-          {busy ? 'Opening…' : ''}
+          {busy ?? ''}
         </p>
         {error && (
           <p class="error" role="alert" data-testid="error">
             {error}
           </p>
         )}
-        {opened && <ImageView image={opened.image} key={opened.key} />}
+        {history && (
+          <div class="workspace">
+            <ImageView history={history} key={history.timeline} />
+            <div class="side">
+              <HistoryPanel
+                history={history}
+                platform={platform}
+                onGo={(version) => void act('', () => engine.go(history.timeline, version))}
+                onBack={() => move('back')}
+                onForward={() => move('forward')}
+              />
+              {SHOW_TEST_TOOLS && (
+                <TestStepsMenu history={history} onRun={(kind: string, params: JsonValue) => void act('Working…', () => engine.run(history.timeline, kind, params))} />
+              )}
+            </div>
+          </div>
+        )}
       </main>
     </>
   );
 }
 
-function describe(image: OpenedImage): string {
+function describe(image: ImageInfo): string {
   const parts = [image.name, FORMAT_NAMES[image.format], `${image.originalWidth} × ${image.originalHeight} px`];
   if (image.width !== image.originalWidth || image.height !== image.originalHeight) {
     parts.push(`working copy ${image.width} × ${image.height} px`);
@@ -141,18 +195,36 @@ function describe(image: OpenedImage): string {
   return parts.join(' · ');
 }
 
-/** The opened image, with an SVG drawn over it to compare. */
-function ImageView({ image }: { image: OpenedImage }) {
+/** The current version's picture, with an SVG drawn over it to compare. */
+function ImageView({ history }: { history: History }) {
+  const { image, picture, current } = history;
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
   const [overlay, setOverlay] = useState<{ name: string; pixels: RgbaImage } | null>(null);
   const [overlayError, setOverlayError] = useState<string | null>(null);
   const [opacity, setOpacity] = useState(50);
   const [difference, setDifference] = useState(false);
+  const [drawError, setDrawError] = useState(false);
 
   // Draw in the same step that puts the canvases on the page, so a canvas is
-  // never on show blank, even for a frame.
-  useLayoutEffect(() => draw(base.current, { width: image.width, height: image.height, data: new Uint8ClampedArray(image.pixels) }), [image]);
+  // never on show blank, even for a frame. Shapes are drawn as vectors first,
+  // and the previous picture stays until they are ready.
+  useLayoutEffect(() => {
+    let live = true;
+    const show = (layer: Parameters<typeof drawPicture>[2]) => {
+      const canvas = base.current;
+      if (!live || !canvas) return;
+      setDrawError(false);
+      drawPicture(canvas, picture, layer);
+      canvas.dataset['version'] = current;
+    };
+    const layer = pictureLayer(picture, rasterizer);
+    if (layer instanceof Promise) layer.then(show, () => live && setDrawError(true));
+    else show(layer);
+    return () => {
+      live = false;
+    };
+  }, [picture, current]);
   useLayoutEffect(() => {
     if (overlay) draw(top.current, overlay.pixels);
   }, [overlay]);
@@ -160,7 +232,8 @@ function ImageView({ image }: { image: OpenedImage }) {
   async function compare(file: File) {
     setOverlayError(null);
     try {
-      const pixels = await rasterizer.rasterize(await file.text(), image.width, image.height);
+      const canvas = base.current;
+      const pixels = await rasterizer.rasterize(await file.text(), canvas?.width ?? image.width, canvas?.height ?? image.height);
       setOverlay({ name: file.name, pixels });
     } catch {
       setOverlayError('This SVG could not be drawn.');
@@ -190,6 +263,11 @@ function ImageView({ image }: { image: OpenedImage }) {
           />
         )}
       </div>
+      {drawError && (
+        <p class="error" role="alert">
+          This version could not be drawn.
+        </p>
+      )}
       <div class="compare">
         <label class="button">
           Compare with an SVG

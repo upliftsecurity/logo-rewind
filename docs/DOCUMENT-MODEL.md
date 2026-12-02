@@ -225,10 +225,17 @@ is stored as its plain data, with each typed array replaced by a reference
 store. A store saves a version, the arrays it adds and the timeline's record
 all at once, and refuses a version whose parent or arrays it doesn't hold.
 
+Saving happens behind the steps: a step's version is current, and can be
+shown, as soon as the step has run, and the saves follow one at a time in
+the order they were asked for. `saved()` resolves once every save asked for
+so far is done.
+
 If the store refuses a save (the disk is full, say), the step still
 succeeds, and the timeline stops saving: that version and every later one
 stay in memory only, and `notSaving` holds the store's error. What was saved
-before stays, so a reload comes back at the last version saved.
+before stays, so a reload comes back at the last version saved:
+`savedCurrent` names it, and is null when the store refused the first
+version, so nothing of the timeline was kept.
 
 `versionPicture(document)` says what a version shows: its shapes if it has
 any; otherwise its shape-label map, each label in its flat colour and the

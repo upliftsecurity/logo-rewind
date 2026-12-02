@@ -96,10 +96,12 @@ no DOM or canvas globals exist while the engine works.
 
 - **The engine runs in a Web Worker.** The page reads the file's bytes and
   hands them to the worker, which decodes them, makes the working copy with
-  `prepareImage()` and keeps the document; the page gets the working image
-  back to show. Later phases run their steps in the same worker. The worker
-  is built into the page's script and started from a `blob:` URL so that the
-  page's Content Security Policy covers it (see Privacy).
+  `prepareImage()` and starts the logo's timeline; the page gets the current
+  version's picture back to show. Steps run in the same worker, which
+  answers requests one at a time, in the order they came. The step kinds it
+  runs are registered in `apps/web/src/worker/steps.ts`. The worker is built
+  into the page's script and started from a `blob:` URL so that the page's
+  Content Security Policy covers it (see Privacy).
 - **Opening images.** Drag and drop, the file picker, or paste. The format is
   read from the file's first bytes, not its name: PNG, JPEG and WebP open,
   anything else gets a message saying so. PNGs are decoded by the engine
@@ -110,16 +112,48 @@ no DOM or canvas globals exist while the engine works.
   canvas. It sizes the SVG with the engine's `sizeSvg()`, as the Node
   rasterizer does, so both draw vectors at the target size; a browser test
   checks that the two give near-identical pixels.
-- **Comparing with an SVG.** The opened image can show any SVG drawn over it,
-  at an adjustable opacity or as a difference, for checking a result by eye.
-- **Test logos.** The dev server (`npm run dev -w @logo-rewind/web`) and the
-  fixtures build (`vite build --mode fixtures`, used by the browser tests)
-  offer the logos in `fixtures/logos` from a menu. The production build
-  leaves them out, so the owner's logos are not published with the site.
+- **History.** The worker keeps the open logo's `Timeline`, stored in
+  IndexedDB (`apps/web/src/worker/idb-store.ts`) so it survives a reload: on
+  start, the worker reopens the logo used last, at the version that was
+  current. The database has three object stores: `timelines`, `versions`
+  (keyed by timeline and version) and `pixels` (keyed by timeline and pixel
+  id), with each pixel array gzip-compressed (`CompressionStream`) and kept
+  with its type and length. Each save is one transaction. Saves happen
+  behind the steps, so a version shows as soon as its step has run, and
+  compressing gives way to the next request between chunks. If IndexedDB
+  won't open, the timeline is kept in memory (`MemoryStore`); if the browser
+  refuses a save (out of room, or any other error), the timeline stops
+  saving, as the engine describes. Either way the history panel says history
+  won't survive a reload, and why. The engine's store tests run against the
+  IndexedDB store too, through `fake-indexeddb`.
+- **The history panel** lists each version by its step's label, with
+  branches indented under the version they start from and the current
+  version marked; choosing one goes to it. Back and Forward are buttons and
+  keys: ⌘Z and ⇧⌘Z on a Mac, Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) elsewhere.
+  The platform is read from `navigator.userAgentData.platform`, else
+  `navigator.platform`, and the buttons' titles name its keys. A text field
+  with focus keeps the keys for its own undo. The main view shows the
+  current version's picture (`versionPicture()`): its shapes, else its
+  shape-label map, else the opened image.
+- **Comparing with an SVG.** The current version's picture can show any SVG
+  drawn over it, at an adjustable opacity or as a difference, for checking a
+  result by eye.
+- **Test logos and test steps.** The dev server (`npm run dev -w
+  @logo-rewind/web`) and the fixtures build (`vite build --mode fixtures`,
+  used by the browser tests) offer the logos in `fixtures/logos` from a
+  menu, and three steps for trying the timeline
+  (`apps/web/src/worker/test-steps.ts`): `test-shapes` puts an SVG's shapes
+  into the version, `test-crop` crops and scales the logo's coordinates as
+  separation does, and `test-labels` makes a shape-label map from the
+  image's colours. The production build leaves all of them out, so the
+  owner's logos are not published with the site. In the fixtures build
+  only, `?storage=off` makes opening IndexedDB fail, for the browser tests.
 
 ## Privacy
 
-Images never leave the visitor's computer. Two things make sure of it:
+Images never leave the visitor's computer. A logo's history, the opened
+image's pixels included, is kept in the browser's IndexedDB for this site, on
+the visitor's computer. Two things make sure nothing is sent anywhere:
 
 1. **A Content Security Policy** in a `<meta>` tag in every build, so it
    holds wherever the site is hosted:
@@ -144,8 +178,8 @@ Every dependency, direct or indirect, dev or not, must carry a license that
 is MIT or compatible with distributing this project under MIT. The allowed
 licenses are listed in [`license-allowlist.json`](../license-allowlist.json):
 MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, CC0-1.0,
-Unlicense and BlueOak-1.0.0. Apache-2.0 is there for TypeScript and
-Playwright.
+Unlicense and BlueOak-1.0.0. Apache-2.0 is there for TypeScript,
+Playwright and fake-indexeddb.
 
 `scripts/check-licenses.mjs` reads the license npm records for each package in
 `package-lock.json`, so it also checks optional platform packages that aren't

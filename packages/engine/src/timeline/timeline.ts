@@ -2,7 +2,9 @@
 // the first version; each step makes a new version from the current one. A
 // step run on a version that already has later ones starts a branch, and the
 // later ones stay on theirs. Every version is stored whole (see snapshot.ts),
-// so going back loads it and never runs a step again.
+// so going back loads it and never runs a step again. Saving happens behind
+// the steps: a version is there to show as soon as its step has run, and the
+// saves follow one at a time, in the order they were asked for.
 import { labelFromKind, type JsonValue, type StepRegistry } from '../model/step.ts';
 import type { LogoDocument, VersionId } from '../model/types.ts';
 import { assertValidDocument } from '../model/validate.ts';
@@ -52,11 +54,15 @@ export class Timeline {
 
   /** Saved versions' documents recently used, least recent first. */
   private readonly cache = new Map<VersionId, LogoDocument>();
-  /** Versions the store doesn't have: they live only here. */
+  /** Versions the store doesn't have yet, or won't: they live only here. */
   private readonly held = new Map<VersionId, LogoDocument>();
   private stopped: Error | null = null;
+  /** The current version as the store last accepted it; null while it holds none of this timeline. */
+  private storedCurrent: VersionId | null = null;
   /** Steps and moves run one at a time, in the order they were asked for. */
   private tail: Promise<unknown> = Promise.resolve();
+  /** So do saves, behind them. */
+  private saves: Promise<void> = Promise.resolve();
 
   /** The timeline's id in its store. */
   readonly id: string;
@@ -75,9 +81,9 @@ export class Timeline {
   }
 
   /**
-   * Starts a timeline with an opened image as its first version, and saves
-   * it. If the store refuses, the timeline still works but isn't saved (see
-   * `notSaving`).
+   * Starts a timeline with an opened image as its first version, and starts
+   * saving it (see `saved`). If the store refuses, the timeline still works
+   * but isn't saved (see `notSaving`).
    */
   static async start(options: TimelineOptions, opened: OpenedImage): Promise<Timeline> {
     const t = new Timeline(options, options.newId(), opened.name);
@@ -94,7 +100,7 @@ export class Timeline {
     t.created = entry.made;
     t.add(entry);
     t.currentVersion = version;
-    await t.save(entry, document, snapshot);
+    t.save(entry, document, snapshot);
     return t;
   }
 
@@ -107,6 +113,7 @@ export class Timeline {
     for (const e of stored.entries) t.add(e);
     t.forwardTo = { ...stored.timeline.forward };
     t.currentVersion = t.versions.has(stored.timeline.current) ? stored.timeline.current : stored.entries.at(-1)!.version;
+    t.storedCurrent = t.currentVersion;
     return t;
   }
 
@@ -116,13 +123,31 @@ export class Timeline {
   }
 
   /**
-   * Null while every version is saved. Once the store refuses a save, the
-   * error it gave: that version and every later one stay in memory only, so
-   * the store never holds a version without its parent, and a reload comes
-   * back at the last version saved.
+   * Null while every version is saved or being saved. Once the store refuses
+   * a save, the error it gave: that version and every later one stay in
+   * memory only, so the store never holds a version without its parent, and
+   * a reload comes back at the last version saved.
    */
   get notSaving(): Error | null {
     return this.stopped;
+  }
+
+  /**
+   * Resolves once every save asked for so far is done: stored, or refused
+   * (see `notSaving`). Steps and moves don't wait for their saves; wait for
+   * this before reading the store, or to learn whether a save was refused.
+   */
+  saved(): Promise<void> {
+    return this.saves;
+  }
+
+  /**
+   * The version a reload comes back at, as far as saves have landed: the
+   * current version the store last accepted. Null while the store holds none
+   * of this timeline, as when it refused the first version.
+   */
+  get savedCurrent(): VersionId | null {
+    return this.storedCurrent;
   }
 
   /** Every version, in the order they were made. */
@@ -189,9 +214,9 @@ export class Timeline {
 
   /**
    * Runs a step on the current version and makes the version it makes
-   * current. A step that throws, or makes a document that breaks the model's
-   * rules or can't be stored (see PixelIds.split), adds nothing and leaves
-   * the current version as it was.
+   * current, then starts saving it (see `saved`). A step that throws, or
+   * makes a document that breaks the model's rules or can't be stored (see
+   * PixelIds.split), adds nothing and leaves the current version as it was.
    */
   apply(kind: string, params: JsonValue): Promise<VersionEntry> {
     return this.exclusive(async () => {
@@ -203,7 +228,7 @@ export class Timeline {
       const entry: VersionEntry = { version, step, label: this.label(kind, step.params, document), made: this.now() };
       this.add(entry);
       this.moveTo(version);
-      await this.save(entry, document, snapshot);
+      this.save(entry, document, snapshot);
       return entry;
     });
   }
@@ -213,7 +238,7 @@ export class Timeline {
     return this.exclusive(async () => {
       if (!this.versions.has(version)) throw new Error(`Version ${version} isn't on this timeline`);
       this.moveTo(version);
-      await this.saveRecord();
+      this.saveRecord();
     });
   }
 
@@ -230,7 +255,7 @@ export class Timeline {
   private async step(to: VersionId | null): Promise<VersionId | null> {
     if (to === null) return null;
     this.moveTo(to);
-    await this.saveRecord();
+    this.saveRecord();
     return to;
   }
 
@@ -280,27 +305,37 @@ export class Timeline {
     while (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value!);
   }
 
-  private async save(entry: VersionEntry, document: LogoDocument, { record, pixelIds, added }: Snapshot): Promise<void> {
-    if (!this.stopped) {
+  /** Holds a new version in memory and queues its save, with the timeline's record as it is now. */
+  private save(entry: VersionEntry, document: LogoDocument, { record, pixelIds, added }: Snapshot): void {
+    this.held.set(entry.version, document);
+    const timeline = this.record();
+    this.queueSave(async () => {
+      await this.store.saveVersion(timeline, { entry, document: record, pixelIds }, added);
+      this.storedCurrent = timeline.current;
+      this.held.delete(entry.version);
+      this.keep(entry.version, document);
+    });
+  }
+
+  /** Queues a save of the current version and the way Forward goes. A refusal stops saving, as for a version. */
+  private saveRecord(): void {
+    const timeline = this.record();
+    this.queueSave(async () => {
+      await this.store.saveTimeline(timeline);
+      this.storedCurrent = timeline.current;
+    });
+  }
+
+  /** Runs a save after those before it, unless saving has stopped; a refusal stops it. */
+  private queueSave(save: () => Promise<void>): void {
+    this.saves = this.saves.then(async () => {
+      if (this.stopped) return;
       try {
-        await this.store.saveVersion(this.record(), { entry, document: record, pixelIds }, added);
-        this.keep(entry.version, document);
-        return;
+        await save();
       } catch (e) {
         this.stopped = asError(e);
       }
-    }
-    this.held.set(entry.version, document);
-  }
-
-  /** Saves the current version and the way Forward goes. A refusal stops saving, as for a version. */
-  private async saveRecord(): Promise<void> {
-    if (this.stopped) return;
-    try {
-      await this.store.saveTimeline(this.record());
-    } catch (e) {
-      this.stopped = asError(e);
-    }
+    });
   }
 
   private exclusive<T>(f: () => Promise<T>): Promise<T> {

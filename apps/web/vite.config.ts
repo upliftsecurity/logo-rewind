@@ -51,13 +51,33 @@ function testLogos(include: boolean): Plugin {
   };
 }
 
-export default defineConfig(({ command, mode }) => ({
-  plugins: [contentSecurityPolicy(), testLogos(command === 'serve' || mode === 'fixtures')],
-  esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
-  worker: { format: 'es' },
-  build: {
-    // The fixtures build (for the browser tests) goes beside the production one.
-    outDir: process.env.LR_OUT_DIR ?? 'dist',
-    emptyOutDir: true,
-  },
-}));
+/**
+ * `virtual:test-steps`: the test steps (src/worker/test-steps.ts), which the
+ * engine's worker registers, in the dev server and the fixtures build; an
+ * empty list in production.
+ */
+function testSteps(include: boolean): Plugin {
+  const id = 'virtual:test-steps';
+  const steps = fileURLToPath(new URL('./src/worker/test-steps.ts', import.meta.url));
+  return {
+    name: 'logo-rewind:test-steps',
+    resolveId: (source) => (source === id ? `\0${id}` : null),
+    load: (resolved) =>
+      resolved !== `\0${id}` ? null : include ? `export { TEST_STEPS } from ${JSON.stringify(steps)};` : 'export const TEST_STEPS = [];',
+  };
+}
+
+export default defineConfig(({ command, mode }) => {
+  const testTools = command === 'serve' || mode === 'fixtures';
+  return {
+    plugins: [contentSecurityPolicy(), testLogos(testTools), testSteps(testTools)],
+    esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
+    // The page's plugins reach the worker in the dev server only; a build needs them here.
+    worker: { format: 'es', plugins: () => [testSteps(testTools)] },
+    build: {
+      // The fixtures build (for the browser tests) goes beside the production one.
+      outDir: process.env.LR_OUT_DIR ?? 'dist',
+      emptyOutDir: true,
+    },
+  };
+});
