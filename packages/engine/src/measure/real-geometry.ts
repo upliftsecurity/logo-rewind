@@ -6,7 +6,7 @@ import { arcToCenter, geometryTransform, pointOnCenterArc } from '../model/geome
 import { multiply } from '../model/matrix.ts';
 import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
 import { frameFromLabels, frameMatrix, labelsOnFrame, type Frame } from './frame.ts';
-import { across, along, outlineCircle, straightRuns, traceOutlines, type Circle, type Line } from './outline.ts';
+import { CIRCLE, STRAIGHT_RUN, across, along, outlineCircle, straightRuns, traceOutlines, type Circle, type Line } from './outline.ts';
 
 export const REAL_GEOMETRY = {
   /** px: a result segment or anchor this close to a run's line (or a circle) lies on it. */
@@ -20,6 +20,25 @@ export const REAL_GEOMETRY = {
   /** Most arcs one element may use for one circle. */
   MAX_ARCS: 4,
 };
+
+/** Changes to the limits checkRealGeometry uses; the rest stay at their defaults. */
+export interface RealGeometryOptions {
+  limits?: Partial<typeof REAL_GEOMETRY>;
+  /** What counts as a straight run. */
+  straightRun?: Partial<typeof STRAIGHT_RUN>;
+  /** What counts as a circle. */
+  circle?: Partial<typeof CIRCLE>;
+}
+
+interface Limits {
+  g: typeof REAL_GEOMETRY;
+  run: typeof STRAIGHT_RUN;
+  circle: typeof CIRCLE;
+}
+
+function limitsOf(o: RealGeometryOptions): Limits {
+  return { g: { ...REAL_GEOMETRY, ...o.limits }, run: { ...STRAIGHT_RUN, ...o.straightRun }, circle: { ...CIRCLE, ...o.circle } };
+}
 
 /** One drawn segment of a result shape, in frame pixels. */
 interface DrawnSegment {
@@ -128,11 +147,11 @@ export interface RealGeometryReport {
   pass: boolean;
 }
 
-function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Line; t0: number; t1: number }): boolean {
+function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Line; t0: number; t1: number }, band: number): boolean {
   const cos = Math.abs(a.line.dx * b.line.dx + a.line.dy * b.line.dy);
   if (cos < Math.cos((2 * Math.PI) / 180)) return false;
   const mb = { x: b.line.cx, y: b.line.cy };
-  if (Math.abs(across(a.line, mb)) > REAL_GEOMETRY.BAND) return false;
+  if (Math.abs(across(a.line, mb)) > band) return false;
   const b0 = along(a.line, { x: b.line.cx + b.line.dx * b.t0, y: b.line.cy + b.line.dy * b.t0 });
   const b1 = along(a.line, { x: b.line.cx + b.line.dx * b.t1, y: b.line.cy + b.line.dy * b.t1 });
   const lo = Math.max(a.t0, Math.min(b0, b1));
@@ -141,7 +160,14 @@ function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Line; t0:
 }
 
 /** The straight runs and circles of a label map's outlines, on the frame, each listed once. */
-export function outlineFeatures(labels: Uint16Array, w: number, h: number): { runs: { line: Line; t0: number; t1: number }[]; circles: Circle[] } {
+export function outlineFeatures(
+  labels: Uint16Array,
+  w: number,
+  h: number,
+  options: RealGeometryOptions = {},
+): { runs: { line: Line; t0: number; t1: number }[]; circles: Circle[] } {
+  const L = limitsOf(options);
+  const band = L.g.BAND;
   const ids = [...new Set(labels)].filter((l) => l !== 0);
   const runs: { line: Line; t0: number; t1: number }[] = [];
   const circles: Circle[] = [];
@@ -149,39 +175,39 @@ export function outlineFeatures(labels: Uint16Array, w: number, h: number): { ru
     const mask = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) mask[i] = labels[i] === l ? 1 : 0;
     for (const outline of traceOutlines(mask, w, h)) {
-      const c = outlineCircle(outline);
+      const c = outlineCircle(outline, L.circle);
       if (c) {
-        if (!circles.some((d) => Math.hypot(d.cx - c.cx, d.cy - c.cy) <= REAL_GEOMETRY.BAND && Math.abs(d.r - c.r) <= REAL_GEOMETRY.BAND)) {
+        if (!circles.some((d) => Math.hypot(d.cx - c.cx, d.cy - c.cy) <= band && Math.abs(d.r - c.r) <= band)) {
           circles.push(c);
         }
         continue;
       }
-      for (const run of straightRuns(outline)) {
+      for (const run of straightRuns(outline, L.run)) {
         const r = { line: run.line, t0: run.t0, t1: run.t1 };
-        if (!runs.some((q) => sameRun(q, r))) runs.push(r);
+        if (!runs.some((q) => sameRun(q, r, band))) runs.push(r);
       }
     }
   }
   return { runs, circles };
 }
 
-function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn): StraightRunCheck {
+function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: typeof REAL_GEOMETRY): StraightRunCheck {
   const { line, t0, t1 } = run;
-  const m = REAL_GEOMETRY.END_MARGIN;
+  const m = g.END_MARGIN;
   const onLine = (p: Point, lo: number, hi: number) => {
     const t = along(line, p);
-    return Math.abs(across(line, p)) <= REAL_GEOMETRY.BAND && t >= lo && t <= hi;
+    return Math.abs(across(line, p)) <= g.BAND && t >= lo && t <= hi;
   };
   const anchorsInside = drawn.anchors.filter((p) => {
     const t = along(line, p);
-    return Math.abs(across(line, p)) <= REAL_GEOMETRY.BAND && t > t0 + m && t < t1 - m;
+    return Math.abs(across(line, p)) <= g.BAND && t > t0 + m && t < t1 - m;
   }).length;
   const inner = Math.max(1, Math.ceil(t1 - t0 - 2 * m));
   const covered = new Uint8Array(inner);
   const kinds = new Set<Segment['kind']>();
   for (const seg of drawn.segments) {
-    const on = seg.samples.filter((p) => onLine(p, t0 - REAL_GEOMETRY.BAND, t1 + REAL_GEOMETRY.BAND));
-    if (on.length < 2 || on.length < REAL_GEOMETRY.ON_SHARE * seg.samples.length) continue;
+    const on = seg.samples.filter((p) => onLine(p, t0 - g.BAND, t1 + g.BAND));
+    if (on.length < 2 || on.length < g.ON_SHARE * seg.samples.length) continue;
     kinds.add(seg.kind);
     for (const p of on) {
       const b = Math.floor(along(line, p) - (t0 + m));
@@ -200,12 +226,12 @@ function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn): St
     anchorsInside,
     segmentKinds,
     coverage,
-    pass: anchorsInside === 0 && segmentKinds.length > 0 && segmentKinds.every((k) => k === 'line') && coverage >= REAL_GEOMETRY.MIN_COVERAGE,
+    pass: anchorsInside === 0 && segmentKinds.length > 0 && segmentKinds.every((k) => k === 'line') && coverage >= g.MIN_COVERAGE,
   };
 }
 
-function checkCircle(c: Circle, drawn: Drawn): CircleCheck {
-  const near = (p: Point) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= REAL_GEOMETRY.BAND;
+function checkCircle(c: Circle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCheck {
+  const near = (p: Point) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= g.BAND;
   const bins = 360;
   const covered = new Uint8Array(bins);
   const drawnBy = new Set<string>();
@@ -213,7 +239,7 @@ function checkCircle(c: Circle, drawn: Drawn): CircleCheck {
   let ok = true;
   for (const seg of drawn.segments) {
     const on = seg.samples.filter(near);
-    if (on.length < 2 || on.length < REAL_GEOMETRY.ON_SHARE * seg.samples.length) continue;
+    if (on.length < 2 || on.length < g.ON_SHARE * seg.samples.length) continue;
     drawnBy.add(`${seg.shapeKind}/${seg.kind}`);
     if (seg.kind !== 'arc') ok = false;
     else arcs.set(seg.shapeId, (arcs.get(seg.shapeId) ?? 0) + 1);
@@ -233,17 +259,18 @@ function checkCircle(c: Circle, drawn: Drawn): CircleCheck {
     drawnBy: [...drawnBy].sort(),
     arcsPerShape,
     coverage,
-    pass: ok && drawnBy.size > 0 && arcsPerShape <= REAL_GEOMETRY.MAX_ARCS && coverage >= REAL_GEOMETRY.MIN_COVERAGE,
+    pass: ok && drawnBy.size > 0 && arcsPerShape <= g.MAX_ARCS && coverage >= g.MIN_COVERAGE,
   };
 }
 
 /** Checks that the result draws the original's straight runs and circles with real geometry. */
-export function checkRealGeometry(result: LogoDocument, labels: LabelLayer): RealGeometryReport {
+export function checkRealGeometry(result: LogoDocument, labels: LabelLayer, options: RealGeometryOptions = {}): RealGeometryReport {
   const f = frameFromLabels(labels);
   const onFrame = labelsOnFrame(f, labels);
-  const features = outlineFeatures(onFrame, f.width, f.height);
+  const features = outlineFeatures(onFrame, f.width, f.height, options);
   const drawn = drawnOnFrame(result, f);
-  const straight = features.runs.map((r) => checkRun(r, drawn));
-  const circles = features.circles.map((c) => checkCircle(c, drawn));
+  const g = limitsOf(options).g;
+  const straight = features.runs.map((r) => checkRun(r, drawn, g));
+  const circles = features.circles.map((c) => checkCircle(c, drawn, g));
   return { straightRuns: straight, circles, pass: straight.every((r) => r.pass) && circles.every((c) => c.pass) };
 }

@@ -5,7 +5,11 @@ and phase 2's shape-label map, to the targets in the umbrella issue's "How we
 know v1 works" (upliftsecurity/logo-rewind#1). The targets and phase 0's
 measured baselines are in `experiments/phase-0/FINDINGS.md`, "The targets,
 tested". The code is in `packages/engine/src/measure`, and the target values
-are its `TARGETS` and `REAL_GEOMETRY` constants.
+are its `TARGETS`, `REAL_GEOMETRY`, `STRAIGHT_RUN` and `CIRCLE` constants.
+Each can be changed for one call, so a change to the targets is a small
+one: `measureOverlay` takes `targets`, and `checkRealGeometry` takes
+`limits`, `straightRun` and `circle`. `measureResult` takes `targets` and
+`realGeometry`, which holds the other three.
 
 ```ts
 const report = await measureResult({ result, original, labels, background, rasterizer });
@@ -102,10 +106,10 @@ Tracers often draw such a backdrop rectangle.
 - **Edges.** The reference is every hard edge of the original, where the
   original puts it: the detector's centre lines, as phase 0 measured. Edges
   that fade aren't hard, which leaves out the umbrella's two exclusions. Hard
-  edges inside shapes count too: centre lines more than 3 px from every shape
-  boundary, such as the folds of the knot's metallic shading, where phase 2
-  didn't split. Their length and share within 2 px are also reported on their
-  own (`insideShapes`).
+  edges inside shapes count too: centre lines more than 3 edge px (below)
+  from every shape boundary, such as the folds of the knot's metallic
+  shading, where phase 2 didn't split. Their length and share within 2 px
+  are also reported on their own (`insideShapes`).
 
   The result's edges are its edge sites (any change of shape) plus the hard
   edges its drawing shows away from them, such as a gradient's sharp step,
@@ -115,32 +119,37 @@ Tracers often draw such a backdrop rectangle.
   within, the largest, and the longest connected stretch beyond 4 px. That
   stretch tells a lost edge from a stray junction.
 
-  Edges are judged only when the original is enlarged at most 4 times onto
-  the frame, so its logo is at least 256 px across. Beyond that, its own
-  pixels can't place every edge to within 2 px. Anti-aliasing that measures
-  coverage in quarter pixels, as the tests' drawing does across horizontal
-  edges, puts an edge up to an eighth of a pixel off. Where two stacked
-  shapes share an outline, the lower one shows through the edge pixels.
-  Together they put an edge up to about 0.45 of a pixel off, which at 5
-  times is 2.3 frame px. The report still gives the numbers, with `judged`
-  false and `pass` null, and the enlargement. An exact redraw of two stacked
-  shapes sharing an outline passes both lines at every pixel alignment from
-  3.91 to 4 times. At 4.93 times, its worst alignment reads 82% within 2 px.
-  Phase 0's originals are enlarged at most 2.6 times.
+  Edge distances are in edge px. When the original is enlarged at most 4
+  times onto the frame, so its logo is at least 256 px across, an edge px is
+  a frame px. When it is enlarged more, an edge px is a px of the frame
+  scaled down until the original is enlarged exactly 4 times. The 2 px and
+  4 px lines are then half and one of the original's pixels: at 8 times, 4
+  and 8 frame px. An original's own pixels can't place an edge more finely.
+  Anti-aliasing that measures coverage in quarter pixels, as the tests'
+  drawing does across horizontal edges, puts an edge up to an eighth of a
+  pixel off. Where two stacked shapes share an outline, the lower one shows
+  through the edge pixels. Together they put an edge up to about 0.45 of a
+  pixel off, which at 5 times is 2.3 frame px. The distances are measured on
+  the frame and scaled down, which is the same as measuring on the smaller
+  frame with the result drawn more finely. The report gives the enlargement
+  and `edgePx`, the frame px in an edge px. The distance 99% is within and
+  the largest are in edge px; lengths are in frame px. An exact redraw of
+  two stacked shapes sharing an outline passes both lines at 96 sizes from
+  3.9 to 21 times, reading at worst 99.6% within 2 edge px. Measured in
+  frame px instead, its worst pixel alignment at 4.93 times reads 82% within
+  2 px. Phase 0's originals are enlarged at most 2.6 times.
 - **False edges.** These are result edge sites a person can see (hard in the
-  drawing) that lie more than 4 px from every hard edge of the original: its
-  hard shape boundaries and every centre line, so a result may draw a fold
-  the original has. Their length, as a share of the reference edge length,
-  must be at most 5%. This catches fades chopped into bands.
+  drawing) that lie more than 4 edge px from every hard edge of the
+  original: its hard shape boundaries and every centre line, so a result may
+  draw a fold the original has. Their length, as a share of the reference
+  edge length, must be at most 5%. This catches fades chopped into bands.
 
-  False edges are judged at every enlargement: an original too small to
-  place an edge to 2 px still shows where it is to 4 px. Centre lines found
-  on an enlarged original are followed between their points, which are as
-  far apart as its pixels. A line also stops a pixel or two short of where
-  it meets another edge, so each end is carried on along the original's
-  hard-edge band for up to 3 of its pixels. An exact redraw of a square with
-  a hard diagonal inside it reads at most 0.34% false edges from 3.4 to 13.7
-  times.
+  Centre lines found on an enlarged original are followed between their
+  points, which are as far apart as its pixels. A line also stops a pixel or
+  two short of where it meets another edge, so each end is carried on along
+  the original's hard-edge band for up to 3 of its pixels. An exact redraw
+  of a square with a hard diagonal inside it reads at most 0.34% false edges
+  from 3.4 to 13.7 times.
 - **Silhouette IoU**: the logo against the background, for information.
 
 ## Colour

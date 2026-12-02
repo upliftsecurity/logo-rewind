@@ -40,26 +40,34 @@ describe('overlay match', { timeout: 60_000 }, () => {
     expect(dotRow.elements).toEqual(['dot']);
   });
 
-  it('judges a small original’s edges up to 4x enlargement, and its colour at its own pixel size', async () => {
+  it('measures a small original’s edges at 4x its size, and its colour at its own pixel size', async () => {
     const doc = ringAndDot();
     const labels = await drawLabels(doc, 1400, 1400);
     // 360 px: the logo is 270 px across, enlarged 3.8x onto the frame.
     const small = await measureOverlay({ result: doc, original: await drawOriginal(doc, 360, 360), labels, background: doc.background, rasterizer });
     expect(small.edges.enlargement).toBeCloseTo(1024 / 270, 6);
-    expect(small.edges.judged).toBe(true);
+    expect(small.edges.edgePx).toBe(1);
     expect(small.edges.within2Share).toBeGreaterThanOrEqual(0.99);
     expect(small.edges.within4Share).toBe(1);
     expect(small.edges.pass).toBe(true);
     // The thin ring's colour, even though every edge of the original is blurred over 3.8 px.
     for (const s of small.shapes) expect(s.color!.p95).toBeLessThan(2);
     expect(small.pass).toBe(true);
-    // 160 px: 8.5x. The edges are reported but not judged.
-    const tiny = await measureOverlay({ result: doc, original: await drawOriginal(doc, 160, 160), labels, background: doc.background, rasterizer });
+    // 160 px: 8.5x. Edges are measured in px of a frame where it is enlarged 4x.
+    const tinyOriginal = await drawOriginal(doc, 160, 160);
+    const tiny = await measureOverlay({ result: doc, original: tinyOriginal, labels, background: doc.background, rasterizer });
     expect(tiny.edges.enlargement).toBeGreaterThan(8);
-    expect(tiny.edges.judged).toBe(false);
-    expect(tiny.edges.pass).toBeNull();
+    expect(tiny.edges.edgePx).toBeCloseTo(tiny.edges.enlargement / 4, 6);
+    expect(tiny.edges.within2Share).toBeGreaterThanOrEqual(0.99);
     expect(tiny.edges.within4Share).toBe(1);
+    expect(tiny.edges.pass).toBe(true);
     expect(tiny.pass).toBe(true);
+    // The dot moved by 3 units, 1.2 of the original's pixels (4.8 edge px), fails.
+    const moved = structuredClone(doc);
+    moved.shapes[1]!.geometry = { kind: 'circle', cx: 203, cy: 200, r: 90 };
+    const off = await measureOverlay({ result: moved, original: tinyOriginal, labels, background: doc.background, rasterizer });
+    expect(off.edges.within4Share).toBeLessThan(0.995);
+    expect(off.edges.pass).toBe(false);
   });
 
   it('passes an exact redraw of stacked shapes with a fold at any enlargement', { timeout: 120_000 }, async () => {
@@ -80,17 +88,19 @@ describe('overlay match', { timeout: 60_000 }, () => {
       measureOverlay({ result: doc, original: await drawOriginal(doc, size, size), labels, background: doc.background, rasterizer });
     // 349 px: 3.91x, with the shared sides at the pixel alignment worst for them.
     const small = await measure(349);
-    expect(small.edges.judged).toBe(true);
+    expect(small.edges.edgePx).toBe(1);
     expect(small.edges.insideShapes.length).toBeGreaterThan(1400);
     expect(small.edges.within2Share).toBeGreaterThanOrEqual(0.99);
     expect(small.edges.pass).toBe(true);
     expect(small.falseEdges.share).toBe(0);
     expect(small.pass).toBe(true);
-    // 277 px (4.93x), where the shared sides read 82% within 2 px, and 160 px
-    // (8.5x): edges aren't judged; false edges are.
+    // 277 px (4.93x), where the shared sides read 82% within 2 frame px, and
+    // 160 px (8.5x): measured in px of a frame where the original is enlarged 4x.
     for (const size of [277, 160]) {
       const report = await measure(size);
-      expect(report.edges.judged).toBe(false);
+      expect(report.edges.edgePx).toBeGreaterThan(1);
+      expect(report.edges.within2Share).toBeGreaterThanOrEqual(0.99);
+      expect(report.edges.pass).toBe(true);
       expect(report.falseEdges.share).toBe(0);
       expect(report.falseEdges.pass).toBe(true);
       expect(report.pass).toBe(true);
@@ -270,6 +280,21 @@ describe('overlay match', { timeout: 60_000 }, () => {
     };
     const dot = report.shapes.find((s) => s.labelId === 2)!;
     expect(dot.color!.mean).toBeCloseTo(Math.max(over(255), over(0)), 0);
+  });
+
+  it('takes changes to its targets', async () => {
+    const doc = ringAndDot();
+    const input = { result: doc, original: await drawOriginal(doc, 400, 400), labels: await drawLabels(doc, 1400, 1400), background: doc.background, rasterizer };
+    const standard = await measureOverlay(input);
+    const changed = await measureOverlay({ ...input, targets: { IOU_MIN_THICKNESS: 0, COLOR_INSET: 0 } });
+    const ringOf = (r: typeof standard) => r.shapes.find((s) => s.labelId === 1)!;
+    expect(ringOf(standard).iouJudged).toBe(false);
+    expect(ringOf(changed).iouJudged).toBe(true);
+    // Outlines not shrunk: more pixels compared.
+    expect(ringOf(changed).color!.pixels).toBeGreaterThan(ringOf(standard).color!.pixels);
+    // A stricter edge line fails the exact redraw the standard one passes.
+    expect(standard.edges.pass).toBe(true);
+    expect((await measureOverlay({ ...input, targets: { EDGE_NEAR: 0.25 } })).edges.pass).toBe(false);
   });
 
   it('rejects a label map coarser than the label contract', async () => {

@@ -53,14 +53,16 @@ export {
   type OverlayInput,
   type OverlayReport,
   type ShapeReport,
+  type Targets,
 } from './measure/overlay.ts';
 export {
   REAL_GEOMETRY,
   checkRealGeometry,
   type CircleCheck,
+  type RealGeometryOptions,
   type RealGeometryReport,
   type StraightRunCheck,
 } from './measure/real-geometry.ts';
 export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/outline.ts';
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
-export { measureResult, type MeasureReport } from './measure/measure.ts';
+export { measureResult, type MeasureInput, type MeasureReport } from './measure/measure.ts';

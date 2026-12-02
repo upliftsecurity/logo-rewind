@@ -62,6 +62,8 @@ describe('real geometry', { timeout: 60_000 }, () => {
       expect(r.anchorsInside).toBe(0);
     }
     expect(report.pass).toBe(true);
+    // What counts as a straight run is a parameter: the square's 338 px sides are too short for 400.
+    expect(checkRealGeometry(doc, labels, { straightRun: { MIN_LENGTH: 400 } }).straightRuns).toHaveLength(0);
   });
 
   it('fails a straight side with an anchor point part-way along it', async () => {
@@ -120,6 +122,7 @@ describe('real geometry', { timeout: 60_000 }, () => {
     const dot = report.circles.find((c) => c.arcsPerShape === 8);
     expect(dot).toBeDefined();
     expect(dot!.pass).toBe(false);
+    expect(checkRealGeometry(eight, labels, { limits: { MAX_ARCS: 8 } }).pass).toBe(true);
   });
 
   it('fails a circle drawn with cubic curves', async () => {
