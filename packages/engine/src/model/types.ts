@@ -1,0 +1,279 @@
+/**
+ * The document model: what every phase consumes and produces. See
+ * docs/DOCUMENT-MODEL.md for the full description.
+ *
+ * Coordinates are "logo coordinates": pixels of the working image, x to the
+ * right and y down, origin at the top left. The SVG form uses them as its
+ * viewBox.
+ */
+
+/** An sRGB colour, each channel an integer 0–255. */
+export interface Color {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * An affine transform [a, b, c, d, e, f], as in SVG's matrix(a b c d e f):
+ * x' = a·x + c·y + e, y' = b·x + d·y + f.
+ */
+export type Matrix = [number, number, number, number, number, number];
+
+/** An axis-aligned rectangle. */
+export interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// ---------------------------------------------------------------------------
+// Geometry
+
+export interface LineSegment {
+  kind: 'line';
+  to: Point;
+}
+
+export interface CubicSegment {
+  kind: 'cubic';
+  c1: Point;
+  c2: Point;
+  to: Point;
+}
+
+/** An elliptical arc in SVG's endpoint form (the path command A). */
+export interface ArcSegment {
+  kind: 'arc';
+  rx: number;
+  ry: number;
+  /** Rotation of the ellipse's x-axis, in degrees. */
+  rotation: number;
+  largeArc: boolean;
+  sweep: boolean;
+  to: Point;
+}
+
+export type Segment = LineSegment | CubicSegment | ArcSegment;
+
+/**
+ * One subpath: a start point and the segments that follow it. A closed
+ * contour returns to its start, with a straight line if its last segment
+ * ends elsewhere (SVG's Z).
+ */
+export interface Contour {
+  start: Point;
+  segments: Segment[];
+  closed: boolean;
+}
+
+export type FillRule = 'nonzero' | 'evenodd';
+
+export interface PathGeometry {
+  kind: 'path';
+  contours: Contour[];
+  fillRule: FillRule;
+}
+
+export interface CircleGeometry {
+  kind: 'circle';
+  cx: number;
+  cy: number;
+  r: number;
+}
+
+/** `rotation` turns the ellipse about its centre, in degrees (clockwise on screen). */
+export interface EllipseGeometry {
+  kind: 'ellipse';
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  rotation: number;
+}
+
+/** `rotation` turns the rectangle about its centre, in degrees (clockwise on screen). */
+export interface RectGeometry {
+  kind: 'rect';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+}
+
+/** A rectangle with elliptical corners of radii rx, ry, as SVG's rect. */
+export interface RoundedRectGeometry {
+  kind: 'roundedRect';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rx: number;
+  ry: number;
+  rotation: number;
+}
+
+export type Geometry =
+  | PathGeometry
+  | CircleGeometry
+  | EllipseGeometry
+  | RectGeometry
+  | RoundedRectGeometry;
+
+// ---------------------------------------------------------------------------
+// Paint
+
+/** A colour stop: offset 0–1, colour, opacity 0–1 (0 is fully transparent). */
+export interface GradientStop {
+  offset: number;
+  color: Color;
+  opacity: number;
+}
+
+export interface LinearGradient {
+  kind: 'linear';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** 2 or 3 stops, offsets non-decreasing. */
+  stops: GradientStop[];
+  /** Applied to the gradient's coordinates (SVG's gradientTransform). */
+  transform?: Matrix;
+}
+
+/** A radial gradient centred on (cx, cy): offset 0 at the centre, 1 at radius r. */
+export interface RadialGradient {
+  kind: 'radial';
+  cx: number;
+  cy: number;
+  r: number;
+  /** 2 or 3 stops, offsets non-decreasing. */
+  stops: GradientStop[];
+  /** Applied to the gradient's coordinates (SVG's gradientTransform). */
+  transform?: Matrix;
+}
+
+export type Gradient = LinearGradient | RadialGradient;
+
+export interface SolidPaint {
+  kind: 'solid';
+  color: Color;
+  opacity: number;
+}
+
+/**
+ * The shape's own gradient. Its coordinates are in the shape's box units
+ * (SVG's objectBoundingBox: 0,0 is the top left of the shape's bounding box
+ * and 1,1 its bottom right), so it moves and scales with the shape. Use a
+ * transform to keep a radial fade circular on a shape that isn't square; see
+ * ownGradientFromLogoSpace().
+ */
+export interface OwnGradientPaint {
+  kind: 'gradient';
+  gradient: Gradient;
+}
+
+/** A reference to one of the document's shared gradients. */
+export interface SharedGradientPaint {
+  kind: 'shared';
+  gradientId: string;
+}
+
+export type Paint = SolidPaint | OwnGradientPaint | SharedGradientPaint;
+
+/**
+ * A gradient placed in logo coordinates and referenced by several shapes, so
+ * a glow spanning them stays continuous.
+ */
+export interface SharedGradient {
+  id: string;
+  gradient: Gradient;
+}
+
+// ---------------------------------------------------------------------------
+// Shapes and regions
+
+export interface Shape {
+  id: string;
+  /** Painting order: lower is further back. Unique within a document. */
+  order: number;
+  geometry: Geometry;
+  /** How the shape is painted at full size. */
+  paint: Paint;
+  /** The one flat colour used at small sizes. */
+  flat: SolidPaint;
+  /** The ID this shape has in the document's shape-label map, if it has one. */
+  labelId?: number;
+}
+
+/** Known region flags. Other strings are allowed for flags later phases add. */
+export type RegionFlag = 'lettering' | (string & {});
+
+/** A group of shapes (and their label IDs) that carries flags. */
+export interface Region {
+  id: string;
+  flags: RegionFlag[];
+  shapeIds: string[];
+  labelIds: number[];
+}
+
+// ---------------------------------------------------------------------------
+// Raster layers
+
+/** Pixels with straight (not premultiplied) alpha, 4 bytes per pixel, row by row. */
+export interface RgbaImage {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+/** A raster image, such as the working copy of the original. */
+export interface ImageLayer {
+  kind: 'image';
+  id: string;
+  /** Where the image sits, in logo coordinates. */
+  bounds: Bounds;
+  image: RgbaImage;
+}
+
+/**
+ * A shape-label map: one ID per pixel, 0 for background, every other ID one
+ * shape. It may be finer than the working image: `bounds` says where it sits.
+ */
+export interface LabelLayer {
+  kind: 'labels';
+  id: string;
+  bounds: Bounds;
+  width: number;
+  height: number;
+  data: Uint16Array;
+}
+
+export type RasterLayer = ImageLayer | LabelLayer;
+
+// ---------------------------------------------------------------------------
+// The document
+
+/** Identifies one version of a document on the timeline. */
+export type VersionId = string;
+
+export interface LogoDocument {
+  version: VersionId;
+  /** Size of the logo coordinate space (the SVG's viewBox is 0 0 width height). */
+  width: number;
+  height: number;
+  /** The original's background colour, or null when it is transparent or not yet known. */
+  background: Color | null;
+  layers: RasterLayer[];
+  gradients: SharedGradient[];
+  shapes: Shape[];
+  regions: Region[];
+}

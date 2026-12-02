@@ -1,0 +1,33 @@
+# The product's CI: licenses, the engine's import boundary, types, tests and
+# the build, on every pull request and on main. Phase 0's experiment has its
+# own workflow (phase-0.yml).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Licenses (MIT-compatible only)
+        run: npm run check:licenses
+      - name: Engine imports nothing outside itself
+        run: npm run check:engine-imports
+      - name: Types
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build

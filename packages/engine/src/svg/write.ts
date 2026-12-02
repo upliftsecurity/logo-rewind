@@ -1,0 +1,174 @@
+import type { Geometry, Gradient, LogoDocument, Paint, RasterLayer, Shape, SolidPaint } from '../model/types.ts';
+import { colorToHex } from '../model/color.ts';
+import { rotationCenter } from '../model/geometry.ts';
+import { assertValidDocument, ownGradientElementId } from '../model/validate.ts';
+import { encodePng, encodeLabelPng } from '../image/png.ts';
+import { encodeBase64 } from './base64.ts';
+import { formatNumber as n, formatPathData } from './path-data.ts';
+import { formatMatrix } from './transform.ts';
+import { element, writeXml, type XmlElement } from './xml.ts';
+import { FORMAT_VERSION, LR_NAMESPACE, SVG_NAMESPACE } from './namespace.ts';
+
+function gradientElement(id: string, g: Gradient, units: 'objectBoundingBox' | 'userSpaceOnUse', owner?: string): XmlElement {
+  const stops = g.stops.map((s) =>
+    element('stop', { offset: n(s.offset), 'stop-color': colorToHex(s.color), 'stop-opacity': n(s.opacity) }),
+  );
+  const common = {
+    id,
+    gradientUnits: units,
+    gradientTransform: g.transform ? formatMatrix(g.transform) : undefined,
+    'lr:owner': owner,
+  };
+  if (g.kind === 'linear') {
+    return element('linearGradient', { ...common, x1: n(g.x1), y1: n(g.y1), x2: n(g.x2), y2: n(g.y2) }, stops);
+  }
+  return element('radialGradient', { ...common, cx: n(g.cx), cy: n(g.cy), r: n(g.r) }, stops);
+}
+
+function geometryAttributes(g: Geometry): { name: string; attrs: Record<string, string | undefined> } {
+  const rotate = (rotation: number) => {
+    if (rotation === 0) return undefined;
+    const c = rotationCenter(g);
+    return `rotate(${n(rotation)} ${n(c.x)} ${n(c.y)})`;
+  };
+  switch (g.kind) {
+    case 'path':
+      return { name: 'path', attrs: { d: formatPathData(g.contours), 'fill-rule': g.fillRule } };
+    case 'circle':
+      return { name: 'circle', attrs: { cx: n(g.cx), cy: n(g.cy), r: n(g.r) } };
+    case 'ellipse':
+      return {
+        name: 'ellipse',
+        attrs: { cx: n(g.cx), cy: n(g.cy), rx: n(g.rx), ry: n(g.ry), transform: rotate(g.rotation) },
+      };
+    case 'rect':
+      return {
+        name: 'rect',
+        attrs: { x: n(g.x), y: n(g.y), width: n(g.width), height: n(g.height), transform: rotate(g.rotation) },
+      };
+    case 'roundedRect':
+      return {
+        name: 'rect',
+        attrs: {
+          x: n(g.x),
+          y: n(g.y),
+          width: n(g.width),
+          height: n(g.height),
+          rx: n(g.rx),
+          ry: n(g.ry),
+          transform: rotate(g.rotation),
+        },
+      };
+  }
+}
+
+function paintAttributes(shape: Shape, paint: Paint): Record<string, string | undefined> {
+  switch (paint.kind) {
+    case 'solid':
+      return { fill: colorToHex(paint.color), 'fill-opacity': paint.opacity === 1 ? undefined : n(paint.opacity) };
+    case 'gradient':
+      return { fill: `url(#${ownGradientElementId(shape.id)})` };
+    case 'shared':
+      return { fill: `url(#${paint.gradientId})` };
+  }
+}
+
+function flatAttributes(flat: SolidPaint): Record<string, string | undefined> {
+  return { 'lr:flat': colorToHex(flat.color), 'lr:flat-opacity': flat.opacity === 1 ? undefined : n(flat.opacity) };
+}
+
+function layerElement(layer: RasterLayer): XmlElement {
+  const b = layer.bounds;
+  const base = { 'lr:id': layer.id, kind: layer.kind, x: n(b.x), y: n(b.y), width: n(b.width), height: n(b.height) };
+  if (layer.kind === 'image') {
+    const png = encodePng(layer.image);
+    return element('lr:layer', {
+      ...base,
+      'pixel-width': String(layer.image.width),
+      'pixel-height': String(layer.image.height),
+      href: `data:image/png;base64,${encodeBase64(png)}`,
+    });
+  }
+  const png = encodeLabelPng(layer.width, layer.height, layer.data);
+  return element('lr:layer', {
+    ...base,
+    'pixel-width': String(layer.width),
+    'pixel-height': String(layer.height),
+    href: `data:image/png;base64,${encodeBase64(png)}`,
+  });
+}
+
+// Layer and region ids are written as lr:id, not id: a plain id attribute is
+// an element ID to browsers even in metadata, and could capture a url(#...)
+// meant for a gradient.
+
+/**
+ * Writes the whole document as SVG: a normal SVG that any viewer draws, plus
+ * Logo Rewind's own data (flat colours, painting order, label IDs, regions,
+ * raster layers) in the lr: namespace. svgToDocument() reads it back
+ * exactly. Throws InvalidDocumentError for a document that breaks the
+ * model's rules.
+ */
+export function documentToSvg(doc: LogoDocument): string {
+  assertValidDocument(doc);
+  const children: XmlElement[] = [];
+
+  const meta: XmlElement[] = [];
+  if (doc.layers.length) meta.push(element('lr:layers', {}, doc.layers.map(layerElement)));
+  if (doc.regions.length) {
+    meta.push(
+      element(
+        'lr:regions',
+        {},
+        doc.regions.map((r) =>
+          element('lr:region', {
+            'lr:id': r.id,
+            flags: r.flags.join(' '),
+            shapes: r.shapeIds.join(' '),
+            labels: r.labelIds.join(' '),
+          }),
+        ),
+      ),
+    );
+  }
+  if (meta.length) children.push(element('metadata', {}, meta));
+
+  const shapes = [...doc.shapes].sort((a, b) => a.order - b.order);
+  const defs: XmlElement[] = doc.gradients.map((sg) => gradientElement(sg.id, sg.gradient, 'userSpaceOnUse'));
+  for (const s of shapes) {
+    if (s.paint.kind === 'gradient') {
+      defs.push(gradientElement(ownGradientElementId(s.id), s.paint.gradient, 'objectBoundingBox', s.id));
+    }
+  }
+  if (defs.length) children.push(element('defs', {}, defs));
+
+  for (const s of shapes) {
+    const { name, attrs } = geometryAttributes(s.geometry);
+    children.push(
+      element(name, {
+        id: s.id,
+        ...attrs,
+        ...paintAttributes(s, s.paint),
+        'lr:order': n(s.order),
+        ...flatAttributes(s.flat),
+        'lr:label': s.labelId === undefined ? undefined : String(s.labelId),
+      }),
+    );
+  }
+
+  const root = element(
+    'svg',
+    {
+      xmlns: SVG_NAMESPACE,
+      'xmlns:lr': LR_NAMESPACE,
+      width: n(doc.width),
+      height: n(doc.height),
+      viewBox: `0 0 ${n(doc.width)} ${n(doc.height)}`,
+      'lr:format': FORMAT_VERSION,
+      'lr:version': doc.version,
+      'lr:background': doc.background ? colorToHex(doc.background) : undefined,
+    },
+    children,
+  );
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${writeXml(root)}\n`;
+}

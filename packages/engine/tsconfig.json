@@ -1,0 +1,11 @@
+{
+  // The engine's own sources. No DOM library and no Node types: using either
+  // fails typechecking, so the engine stays usable anywhere JavaScript runs.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": [],
+    "rootDir": "src"
+  },
+  "include": ["src"]
+}

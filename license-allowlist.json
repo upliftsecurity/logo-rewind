@@ -1,0 +1,17 @@
+{
+  "$comment": "Licenses every dependency (direct or indirect, dev or not) must have: MIT and licenses compatible with distributing this project under MIT. Checked by scripts/check-licenses.mjs. 'packages' lists per-package exceptions as \"name@version\": \"reason\"; keep it empty unless the owner agrees to one.",
+  "allowed": [
+    "MIT",
+    "MIT-0",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "Apache-2.0",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    "BlueOak-1.0.0"
+  ],
+  "packages": {}
+}

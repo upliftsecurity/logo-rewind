@@ -1,0 +1,9 @@
+{
+  // The engine's tests run in Node, so they may use Node's APIs.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}
