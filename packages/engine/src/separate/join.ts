@@ -561,7 +561,13 @@ type Crosses = (c: number, mid: Vec, strokeDir: Vec, width: number, facePx?: num
 /** Every candidate join between the pieces of `ids`, each with whether it holds. */
 export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: number, ids: number[]): { pieces: Map<number, Piece>; joins: Join[] } {
   const P = pieces(lab, labels, W, H, ids);
-  const same: SameColour = (a, b) => labDE(P.get(a)!.lab, P.get(b)!.lab) <= JOIN.COLOUR_DE;
+  const sameCache = new Map<number, boolean>();
+  const same: SameColour = (a, b) => {
+    const key = a * 65536 + b;
+    let v = sameCache.get(key);
+    if (v === undefined) sameCache.set(key, (v = labDE(P.get(a)!.lab, P.get(b)!.lab) <= JOIN.COLOUR_DE));
+    return v;
+  };
   const holeCache = new Map<number, Set<number>>();
   const holesOf = (k: number) => {
     let s = holeCache.get(k);
@@ -602,8 +608,11 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
   const famDist = (c: number) => {
     let d = famCache.get(c);
     if (!d) {
+      // Which pieces are of C's colour, once per piece rather than per pixel.
+      const family = new Set<number>();
+      for (const k of P.keys()) if (same(k, c)) family.add(k);
       const m = new Uint8Array(W * H);
-      for (let i = 0; i < W * H; i++) if (labels[i] && P.has(labels[i]!) && same(labels[i]!, c)) m[i] = 1;
+      for (let i = 0; i < W * H; i++) if (labels[i] && family.has(labels[i]!)) m[i] = 1;
       famCache.set(c, (d = distanceTransform(m, W, H)));
     }
     return d;
@@ -832,15 +841,35 @@ function cutFaces(labels: Int32Array, W: number, H: number, P: Map<number, Piece
     if (!list) px.set(l, (list = []));
     list.push(i);
   }
-  const dtCache = new Map<number, Float64Array>();
-  const distTo = (c: number) => {
-    let d = dtCache.get(c);
-    if (!d) {
-      const m = new Uint8Array(W * H);
-      for (const i of px.get(c)!) m[i] = 1;
-      dtCache.set(c, (d = distanceTransform(m, W, H)));
+  // Whether a pixel is within MARGIN of piece c: a distance transform over
+  // c's box grown by MARGIN + 1, since no pixel outside it is that close.
+  const nearCache = new Map<number, (i: number) => boolean>();
+  const nearTo = (c: number) => {
+    let near = nearCache.get(c);
+    if (!near) {
+      const g = JOIN.MARGIN + 1;
+      const [bx0, by0, bx1, by1] = P.get(c)!.box;
+      const x0 = Math.max(0, bx0 - g);
+      const y0 = Math.max(0, by0 - g);
+      const ww = Math.min(W - 1, bx1 + g) - x0 + 1;
+      const hh = Math.min(H - 1, by1 + g) - y0 + 1;
+      const m = new Uint8Array(ww * hh);
+      for (const i of px.get(c)!) m[(Math.floor(i / W) - y0) * ww + (i % W) - x0] = 1;
+      const d = distanceTransform(m, ww, hh);
+      near = (i: number) => {
+        const x = (i % W) - x0;
+        const y = Math.floor(i / W) - y0;
+        return x >= 0 && y >= 0 && x < ww && y < hh && d[y * ww + x]! <= JOIN.MARGIN;
+      };
+      nearCache.set(c, near);
     }
-    return d;
+    return near;
+  };
+  // Pieces whose boxes are more than MARGIN apart have no pixels within MARGIN of each other.
+  const apart = (p: Piece, q: Piece) => {
+    const [a0, b0, a1, b1] = p.box;
+    const [c0, d0, c1, d1] = q.box;
+    return c0 - a1 > JOIN.MARGIN || a0 - c1 > JOIN.MARGIN || d0 - b1 > JOIN.MARGIN || b0 - d1 > JOIN.MARGIN;
   };
   const ids = [...P.keys()];
   const out: Join[] = [];
@@ -852,9 +881,12 @@ function cutFaces(labels: Int32Array, W: number, H: number, P: Map<number, Piece
       if (Math.max(A.width, B.width) / Math.max(1, Math.min(A.width, B.width)) > JOIN.WIDTH_RATIO) continue;
       for (const c of ids) {
         if (c === A.id || c === B.id || same(c, A.id)) continue;
-        const d = distTo(c);
-        const zA = px.get(A.id)!.filter((i) => d[i]! <= JOIN.MARGIN);
-        const zB = px.get(B.id)!.filter((i) => d[i]! <= JOIN.MARGIN);
+        // A face needs pixels within MARGIN of C: skip C when either piece has none (as the zone check below would).
+        const C = P.get(c)!;
+        if ((apart(A, C) && A.width > 0) || (apart(B, C) && B.width > 0)) continue;
+        const near = nearTo(c);
+        const zA = px.get(A.id)!.filter(near);
+        const zB = px.get(B.id)!.filter(near);
         if (zA.length < 2 * A.width || zB.length < 2 * B.width) continue;
         const centre = (z: number[]): Vec => {
           let x = 0;
