@@ -2,7 +2,7 @@
   "name": "@logo-rewind/raster-node",
   "version": "0.0.0",
   "private": true,
-  "description": "The engine's Rasterizer for Node, used by tests and command-line tools.",
+  "description": "The engine's Rasterizer and Tracer for Node, used by tests and command-line tools.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@logo-rewind/engine": "^0.0.0",
-    "@napi-rs/canvas": "^1.2.1"
+    "@napi-rs/canvas": "^1.2.1",
+    "@visioncortex/vtracer": "1.0.0"
   }
 }

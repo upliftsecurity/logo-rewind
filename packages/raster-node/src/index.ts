@@ -1,7 +1,10 @@
-// The engine's Rasterizer for Node, on @napi-rs/canvas (Skia, the library
-// Chrome draws with, so results stay close to the browser app's).
+// The engine's adapters for Node: its Rasterizer, on @napi-rs/canvas (Skia,
+// the library Chrome draws with, so results stay close to the browser app's),
+// and its Tracer, VTracer's WebAssembly file from @visioncortex/vtracer.
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createCanvas, Image } from '@napi-rs/canvas';
-import { sizeSvg, type Rasterizer, type RgbaImage } from '@logo-rewind/engine';
+import { createTracer, sizeSvg, type Rasterizer, type RgbaImage, type Tracer } from '@logo-rewind/engine';
 
 /** A 1 px SVG an Image is given once it has been drawn, so it lets go of the drawing. */
 const RELEASED = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
@@ -33,4 +36,14 @@ export class NodeRasterizer implements Rasterizer {
     image.src = RELEASED;
     return { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
   }
+}
+
+/** VTracer's WebAssembly file, from @visioncortex/vtracer (pinned to the version the engine's loader is made for). */
+export const VTRACER_WASM = createRequire(import.meta.url).resolve('@visioncortex/vtracer/pkg/vtracer_wasm_bg.wasm');
+
+/** The engine's Tracer, from VTracer's WebAssembly file. Each call compiles the file again, which takes a few milliseconds. */
+export function loadTracer(): Tracer {
+  // Node has WebAssembly, though its types here (ES2023, Node's) don't declare it.
+  const wasm = (globalThis as unknown as { WebAssembly: { Module: new (bytes: Uint8Array) => object } }).WebAssembly;
+  return createTracer(new wasm.Module(readFileSync(VTRACER_WASM)));
 }

@@ -72,7 +72,7 @@ export {
 } from './measure/real-geometry.ts';
 export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/outline.ts';
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
-export { measureResult, type MeasureInput, type MeasureReport } from './measure/measure.ts';
+export { POINT_TARGET, measureResult, type MeasureInput, type MeasureReport, type PointReport } from './measure/measure.ts';
 
 export { FLAT_MIN_OPACITY, SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, shapePaints, splitShapes, type GlowOver } from './separate/separate.ts';
 export { CorrectionError, mergeShapes, mergeShapesStep, splitShape, splitShapeStep, type MergeParams, type SplitParams } from './separate/correct.ts';
@@ -85,6 +85,24 @@ export { SEGMENT } from './separate/segment.ts';
 export { CLEANUP, cleanUp } from './separate/cleanup.ts';
 export { JOIN } from './separate/join.ts';
 export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from './separate/paint.ts';
+
+export {
+  MAX_TRACE_SHAPES,
+  TRACE,
+  TraceError,
+  baselinePoints,
+  createTracer,
+  labelImage,
+  labelImageColor,
+  phase0LabelColor,
+  shapeId,
+  traceShapes,
+  traceStep,
+  tracedLabels,
+  type LabelImage,
+  type Tracer,
+} from './trace/trace.ts';
+export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
 export { ExportError, SVG_EXPORT, exportSvg, type SvgExportOptions, type SvgVersion } from './export/svg.ts';

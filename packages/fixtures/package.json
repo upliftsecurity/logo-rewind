@@ -15,5 +15,8 @@
   },
   "dependencies": {
     "@logo-rewind/engine": "^0.0.0"
+  },
+  "devDependencies": {
+    "@logo-rewind/raster-node": "^0.0.0"
   }
 }
