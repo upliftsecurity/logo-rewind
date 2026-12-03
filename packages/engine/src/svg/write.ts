@@ -96,7 +96,7 @@ function sharedCopyIds(doc: LogoDocument, shapes: Shape[]): Map<string, string> 
   const used = new Set<string>(doc.gradients.map((g) => g.id));
   for (const s of shapes) {
     used.add(s.id);
-    if (s.paint.kind === 'gradient') used.add(ownGradientElementId(s.id));
+    if (s.paint.kind === 'gradient' || s.fitted) used.add(ownGradientElementId(s.id));
   }
   const copies = new Map<string, string>();
   for (const s of shapes) {
@@ -240,9 +240,9 @@ export function documentToSvg(doc: LogoDocument): string {
   const copies = sharedCopyIds(doc, shapes);
   const defs: XmlElement[] = doc.gradients.map((sg) => gradientElement(sg.id, sg.gradient, 'userSpaceOnUse'));
   for (const s of shapes) {
-    if (s.paint.kind === 'gradient') {
-      defs.push(gradientElement(ownGradientElementId(s.id), s.paint.gradient, 'objectBoundingBox', s.id));
-    }
+    // A fitted gradient sits where the shape's own gradient would, which its fill doesn't use.
+    const own = s.paint.kind === 'gradient' ? s.paint.gradient : s.fitted;
+    if (own) defs.push(gradientElement(ownGradientElementId(s.id), own, 'objectBoundingBox', s.id));
     const copy = copies.get(s.id);
     if (copy !== undefined && s.paint.kind === 'shared') {
       const { gradientId } = s.paint;

@@ -197,6 +197,16 @@ export function validateDocument(doc: LogoDocument): string[] {
     orders.add(s.order);
     checkGeometry(s.geometry, where, errors);
     checkPaint(s.paint, s.geometry, where, shared, errors, claim, s.id);
+    if (s.fitted !== undefined) {
+      // Kept in the SVG form where an own gradient would be, so it claims that id.
+      if (s.paint.kind === 'gradient') errors.push(`${where}: a shape painted with its own gradient keeps no fitted one`);
+      else {
+        claim(ownGradientElementId(s.id), `${where} fitted gradient`);
+        checkGradient(s.fitted, `${where} fitted gradient`, errors);
+        const b = localBounds(s.geometry);
+        if (!b || b.width === 0 || b.height === 0) errors.push(`${where}: a shape with a flat bounding box cannot keep a fitted gradient`);
+      }
+    }
     checkSolid(s.flat, `${where} flat colour`, errors);
     if (s.labelId !== undefined && !isLabelId(s.labelId)) errors.push(`${where}: labelId must be an integer 1-65535`);
   }

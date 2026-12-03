@@ -7,6 +7,7 @@ import {
   RepaintError,
   StepRegistry,
   chooseFill,
+  chooseGradient,
   coverOf,
   coverShapes,
   documentToSvg,
@@ -217,6 +218,19 @@ describe('repainting', () => {
     expect(shapes.find((s) => s.shapeId === 'shape-2')!.reading).toBe('covering');
     expect(stopsOf(doc, 'shape-2').opacities.every((o) => o === 1)).toBe(true);
     expect(shapes.find((s) => s.shapeId === 'shape-3')!.reading).toBe('fading');
+  });
+
+  it('keeps, for a shape it paints solid, the gradient it would take otherwise, to be switched to by hand; a shape it paints with a gradient keeps none', () => {
+    const input = logo();
+    input.shapes[1] = { ...input.shapes[1]!, fitted: { kind: 'linear', x1: 0, y1: 0, x2: 1, y2: 0, stops: [{ offset: 0, color: RED, opacity: 1 }, { offset: 1, color: RED, opacity: 1 }] } };
+    const { doc, shapes } = repaintAndReport(input);
+    const red = doc.shapes[0]!;
+    expect(red.paint.kind).toBe('solid');
+    const kept = chooseGradient(shapes[0]!.candidates)!;
+    expect(kept.fit.kind).not.toBe('solid');
+    expect(ownGradientToLogoSpace(red.geometry, red.fitted!)).toEqual(kept.fit);
+    expect(doc.shapes[1]!.paint.kind).toBe('gradient');
+    expect('fitted' in doc.shapes[1]!).toBe(false);
   });
 
   it('leaves the paint of a shape that shows on too few pixels to fit', () => {

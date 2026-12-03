@@ -494,18 +494,36 @@ class Reader {
       return;
     }
     if (!paint) return;
+    const fitted = paint.kind === 'gradient' ? null : this.fitted(el, geometry, baked, transform, elementSpace);
 
     const order = this.lrAttr(el, 'order');
     const shape: Shape = {
-      id: this.shapeId(el.attributes.get('id'), paint.kind === 'gradient'),
+      id: this.shapeId(el.attributes.get('id'), paint.kind === 'gradient' || fitted !== null),
       order: order !== undefined && PLAIN_NUMBER.test(order) ? Number(order) : this.shapes.length,
       geometry: baked,
       paint,
       flat: this.flat(el, paint),
     };
+    if (fitted) shape.fitted = fitted;
     const label = this.lrAttr(el, 'label');
     if (label !== undefined) shape.labelId = Number(label);
     this.shapes.push(shape);
+  }
+
+  /**
+   * The fitted gradient a shape not painted with its own gradient keeps, as
+   * documentToSvg() writes it: the gradient its own would be (<id>-paint,
+   * lr:owner naming it, in box units), which its fill doesn't use. Null when
+   * it has none.
+   */
+  private fitted(el: XmlElement, geometry: Geometry, baked: Geometry, transform: Matrix, elementSpace: Matrix): Gradient | null {
+    const id = el.attributes.get('id');
+    const g = id === undefined ? undefined : this.gradientsById.get(ownGradientElementId(id));
+    if (id === undefined || !g || this.lrAttr(g, 'owner') !== id || this.lrAttr(g, 'shared') !== undefined || g.attributes.get('gradientUnits') !== 'objectBoundingBox') return null;
+    const p = this.paint(`url(#${ownGradientElementId(id)})`, 1, geometry, baked, transform, elementSpace, id);
+    if (p?.kind === 'gradient') return p.gradient;
+    this.warn(`The fitted gradient of shape "${id}" can't be read as one and was left out`);
+    return null;
   }
 
   /**

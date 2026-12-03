@@ -1,11 +1,11 @@
-// Repainting the test logos (#13, "Done when", pull requests 1 and 2): each
+// Repainting the test logos (#13, "Done when", pull requests 1 to 3): each
 // separated and corrected as phase 2's tests do, traced as phase 3's do,
 // fitted and stacked as phase 4's do, then repainted. The colour target on
 // every shape it judges, with the lotus's glow drawn; the reading of fading
 // out and shading; complex shading; the glow drawn once over its shapes'
 // visible parts; #6's seam checks in the new paint, the shared boundaries
 // with the glow left out and, as a guard, drawn; the outlines kept; the SVG
-// round trip; the step and its time.
+// round trip; the step and its time; painting by hand.
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import {
@@ -25,6 +25,9 @@ import {
   validateDocument,
   withoutGlows,
   measureOverlay,
+  paintGradientStep,
+  paintSolidStep,
+  setFlatColorStep,
   type FitAndStack,
   type LogoDocument,
   type OverlayReport,
@@ -369,6 +372,48 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
     expect(digest({ ...out.document, version: doc.version })).toStrictEqual(digest(doc));
     expect(digest(steps.replay(out.step, fitted))).toStrictEqual(digest(out.document));
     expect(steps.label(out.step.kind, out.step.params, out.document)).toBe(`Repainted ${doc.shapes.length} shapes`);
+  });
+
+  const byHand = new StepRegistry().register(paintSolidStep).register(paintGradientStep).register(setFlatColorStep);
+
+  test.each(ids)('%s: by steps that replay, every shape repainted switches to its gradient, to solid in its flat colour, and back; each version reads back exactly from its SVG form', (id) => {
+    const { out, doc } = repaint(id);
+    const repainted = out.shapes.map((r) => r.shapeId);
+    const shapesOf = (d: LogoDocument, ids: string[]) => d.shapes.filter((s) => ids.includes(s.id));
+    const run = (kind: string, shapes: string[], input: LogoDocument, version: string) => {
+      const { step, document } = byHand.apply(kind, { shapes }, input, version);
+      expect(digest(byHand.replay(JSON.parse(JSON.stringify(step)), input))).toStrictEqual(digest(document));
+      expect(validateDocument(document)).toEqual([]);
+      const read = svgToDocument(documentToSvg(document));
+      expect(read.warnings).toEqual([]);
+      expect(digest(read.document)).toStrictEqual(digest(document));
+      return document;
+    };
+    // Each shape repainting painted solid kept a gradient to switch to; those it painted with one keep it.
+    const solidBefore = doc.shapes.filter((s) => repainted.includes(s.id) && s.paint.kind !== 'gradient');
+    const faded = solidBefore.length ? run('paint-gradient', repainted, doc, `${id}-gradients`) : doc;
+    for (const s of shapesOf(faded, repainted)) expect(s.paint.kind, s.id).toBe('gradient');
+    for (const s of solidBefore) expect(shapesOf(faded, [s.id])[0]!.paint).toEqual({ kind: 'gradient', gradient: s.fitted });
+    const gradientsBefore = doc.shapes.filter((s) => repainted.includes(s.id) && s.paint.kind === 'gradient').map((s) => s.id);
+    expect(digest(shapesOf(faded, gradientsBefore))).toStrictEqual(digest(shapesOf(doc, gradientsBefore)));
+    const solid = run('paint-solid', repainted, faded, `${id}-solid`);
+    for (const s of shapesOf(solid, repainted)) expect(s.paint, s.id).toEqual(s.flat);
+    const back = run('paint-gradient', repainted, solid, `${id}-back`);
+    expect(digest(back.shapes)).toStrictEqual(digest(faded.shapes));
+  });
+
+  test("a flat colour changed by a step that replays is the shape's colour in the flat version, and in the gradient version where the shape is solid: the knot's star", () => {
+    const id = 'concept-b-knot';
+    const { doc } = repaint(id);
+    const star = fittedShape(doc, separation(id).manifest, 'star');
+    expect(star.paint.kind).toBe('solid');
+    const { step, document } = byHand.apply('set-flat-color', { shapes: [star.id], color: '#1a2b3c' }, doc, `${id}-recoloured`);
+    expect(digest(byHand.replay(step, doc))).toStrictEqual(digest(document));
+    expect(byHand.label(step.kind, step.params, document)).toBe(`Set the flat colour of shape ${star.labelId} to #1a2b3c`);
+    const colour = { r: 0x1a, g: 0x2b, b: 0x3c };
+    expect(flatVersion(document).shapes.find((s) => s.id === star.id)!.paint).toEqual({ ...star.flat, color: colour });
+    expect(document.shapes.find((s) => s.id === star.id)!.paint).toEqual({ ...star.paint, color: colour });
+    expect(document.shapes.filter((s) => s.id !== star.id)).toEqual(doc.shapes.filter((s) => s.id !== star.id));
   });
 
   test.each(ids)(`%s: repainting takes at most ${REPAINT_TIME_SHARE * 100}% of the time separating takes`, (id) => {

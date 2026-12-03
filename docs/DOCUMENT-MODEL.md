@@ -51,6 +51,10 @@ A `Shape` has:
 - `geometry`: its outline (below).
 - `paint`: how it is painted at full size (below).
 - `flat`: a single solid colour used at small sizes.
+- `fitted` (optional): the shape's own gradient while it is painted
+  otherwise, in its box units as an own gradient's are: what switching the
+  shape to its gradient paints it with (see "Painting by hand"). A shape
+  painted with its own gradient has none.
 - `labelId` (optional): the shape's ID in the shape-label map, linking it to
   the pixels it was found in.
 
@@ -143,7 +147,8 @@ parts as one outline, so it has no edge where two of them meet:
 | `gradientIds` | The shared gradients that fill it, at least one. Its outline is drawn once for each, filled with it, in order, so they lie one over another. |
 
 Glows above the same shape are drawn in the order the document lists them.
-The flat version (`flatVersion()`) has none. A document with no glows may
+The flat version (`flatVersion()`) has none, nor any shape's `fitted`
+gradient. A document with no glows may
 leave `glows` out, and one read from SVG does; `withoutGlows()` gives a
 document without its glows, to draw its shapes alone (as silhouettes, say).
 
@@ -335,9 +340,10 @@ each side of it apart. Sizes here are in the map's pixels.
   2 px of a rectangle or a rounded rectangle, with its sides drawn as four
   lines at right angles, becomes a `rect` or `roundedRect`.
 
-Every shape keeps its `id`, `order`, `labelId`, `flat` colour and `paint`;
-an own gradient is re-expressed in the new outline's box
-(`ownGradientFromLogoSpace` of where it drew), so it draws where it drew. A
+Every shape keeps its `id`, `order`, `labelId`, `flat` colour, `paint` and
+any `fitted` gradient; an own or fitted gradient is re-expressed in the new
+outline's box (`ownGradientFromLogoSpace` of where it drew), so it draws
+where it drew. A
 shape with no label, or whose label the map has lost, keeps its geometry.
 The lettering is found afresh (see "Lettering"); layers, shared gradients
 and other regions stay as they are. The step stops, saying why, when there
@@ -480,7 +486,11 @@ stay as they are.
   simplest gradient that meets the target, 2 stops before 3, the lowest
   95th percentile among those as simple; and when none meets it, the
   closest fill, by 95th percentile and then mean. A gradient becomes the
-  shape's own (`ownGradientFromLogoSpace`).
+  shape's own (`ownGradientFromLogoSpace`). A shape painted solid keeps, as
+  its `fitted` gradient, the gradient it would take were the flat colour
+  left out: the simplest that meets the target, or else the closest
+  (`chooseGradient()`), so it can be switched to by hand. A shape painted
+  with a gradient keeps none.
 - **Complex shading.** A shape whose closest fill misses the 95th
   percentile cap keeps that fill and is flagged. Repainting replaces any
   region flagged `complex-shading` with one, `complex-shading`, holding
@@ -528,6 +538,27 @@ gradient to. The constants are `REPAINT` in
 `packages/engine/src/repaint/repaint.ts`, `GLOW_PAINT` in
 `packages/engine/src/repaint/glow.ts` and `PAINT` in
 `packages/engine/src/separate/paint.ts`.
+
+### Painting by hand
+
+Three steps change a shape's paint by hand, each with the shapes it changes
+by id in `shapes`. They change nothing else: outlines, glows, regions (the
+`complex-shading` flag stays) and separation's label paints stay as they
+are.
+
+| Step | Params | What it does | Its label |
+|------|--------|--------------|-----------|
+| `paint-solid` | `{ shapes }` | Paints each shape solid in its flat colour, at the flat colour's opacity. A shape painted with its own gradient keeps it as its `fitted` gradient; one painted otherwise keeps any it had. | "Painted shape 3 solid" |
+| `paint-gradient` | `{ shapes }` | Paints each shape with its `fitted` gradient, as its own gradient, which leaves it no `fitted` one. | "Painted shapes 3 and 4 with their gradients" |
+| `set-flat-color` | `{ shapes, color }`, the colour as `#rrggbb` | Changes each shape's flat colour, keeping its opacity. A shape painted solid is painted in its flat colour, so it takes the new colour too, at its own opacity; a shape painted with a gradient keeps it. | "Set the flat colour of shape 3 to #1a2b3c" |
+
+So switching a shape solid and back gives back the shape it was. Shapes
+already as a step would make them are left as they are. A step stops,
+saying why, when it names no shape or one the version doesn't have, when
+every shape it names is already as it would make it, when a shape it would
+switch to its gradient has none (a shape repainting left alone, say), or
+when its colour isn't `#rrggbb`. The code is
+`packages/engine/src/repaint/by-hand.ts`.
 
 ## Steps and versions
 
@@ -646,6 +677,9 @@ document that has any:
   radial radius, and a transform that can be inverted.
 - A shape with its own gradient has a bounding box of positive width and
   height; a shared paint names an existing shared gradient.
+- A shape's `fitted` gradient is valid, as above, on a shape not painted
+  with its own gradient, whose bounding box has positive width and height;
+  it claims `<shape id>-paint`, as an own gradient does.
 - A glow lies over at least one shape, each existing and named once; is
   filled with at least one shared gradient, each existing; and has a valid
   outline that isn't a turned ellipse or rectangle.
@@ -678,6 +712,7 @@ The file is ordinary SVG that any viewer draws:
 | Rotation | `transform="rotate(angle cx cy)"` about the shape's centre |
 | Solid paint | `fill="#rrggbb"`, plus `fill-opacity` when not 1 |
 | Own gradient | `fill="url(#<shape id>-paint)"`, a gradient in `<defs>` with `gradientUnits="objectBoundingBox"` |
+| Fitted gradient | The gradient the shape's own would be, `<shape id>-paint` in `<defs>`, which the shape's fill doesn't use |
 | Shared gradient | `fill="url(#<gradient id>)"`, a gradient in `<defs>` with `gradientUnits="userSpaceOnUse"` |
 | Shared gradient on a turned ellipse or rectangle | `fill="url(#<shape id>-paint)"`: a copy of the shared gradient, turned back by the shape's rotation (below) |
 | Gradient transform | `gradientTransform="matrix(a b c d e f)"` |
@@ -692,7 +727,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | `<svg>` | `lr:format` (the SVG form's version, `1`), `lr:version`, `lr:background` |
 | Each shape | `lr:order`, `lr:flat` (+ `lr:flat-opacity` when not 1), `lr:label` |
 | Each glow's `<g>` | `lr:glow`: the shapes it lies over, space-separated |
-| Own gradients | `lr:owner`: the shape it belongs to |
+| Own and fitted gradients | `lr:owner`: the shape it belongs to |
 | Copies of shared gradients | `lr:owner`: the turned shape it belongs to; `lr:shared`: the shared gradient it copies |
 | `<metadata>` → `<lr:layers>` | One `<lr:layer>` per raster layer: `lr:id`, `kind`, bounds (`x`, `y`, `width`, `height`), `pixel-width`, `pixel-height`, an image's `role` when it has one, and the pixels as a PNG data URL in `href`. Images are 8-bit RGBA PNGs, label maps 16-bit greyscale PNGs, edges maps 8-bit greyscale PNGs. |
 | `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |

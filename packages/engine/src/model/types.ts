@@ -210,6 +210,12 @@ export interface Shape {
   paint: Paint;
   /** The one flat colour used at small sizes. */
   flat: SolidPaint;
+  /**
+   * The shape's own gradient while it is painted otherwise, in its box units
+   * as an own gradient's are: what switching it to its gradient paints it
+   * with. A shape painted with its own gradient has none.
+   */
+  fitted?: Gradient;
   /** The ID this shape has in the document's shape-label map, if it has one. */
   labelId?: number;
 }

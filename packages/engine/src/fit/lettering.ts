@@ -270,7 +270,7 @@ export type LetteringParams = {
 };
 
 /** Shapes in a timeline label, by their numbers in the shape-label map where they have one: "shapes 3, 4 and 5". */
-function shapeList(doc: LogoDocument, shapes: string[]): string {
+export function shapeList(doc: LogoDocument, shapes: string[]): string {
   const names = [...new Set(shapes)].map((id) => {
     const l = doc.shapes.find((s) => s.id === id)?.labelId;
     return l === undefined ? id : String(l);
