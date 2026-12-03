@@ -190,16 +190,18 @@ frame.
 - **Straight runs** are stretches at least 80 px long that stay within 2 px of
   their best-fit line and bow less than a circle of radius 1,500 px would
   over that length (phase 0's `straightRuns`). A segment draws a run when at
-  least half of it lies within 2 px of the run's line, between its ends. A
-  run passes when the segments drawing it are all straight (lines, or a
-  rectangle's sides), cover at least 90% of it, and no anchor point within
-  2 px of the line between its ends breaks it: an anchor breaks a run where
-  its own shape's outline draws the run on both sides of it, whether the two
-  pieces meet there or the outline turns off the run and comes back. Where
-  another shape's corner touches the run, that shape's outline draws the run
-  on one side of the corner at most, so its anchor doesn't break the run
-  (`cornersTouching` counts them). Anchors within 6 px of an end belong to
-  the corner.
+  least half of it lies within 2 px of the run's line, between its ends. The
+  run's segment is the one that draws most of it. A run passes when the
+  segments drawing it are all straight (lines, or a rectangle's sides), the
+  run's segment alone draws at least 90% of it, and no anchor point within
+  2 px of the line between its ends breaks it. An anchor breaks the run when
+  it is on the outline the run's segment belongs to, or where the run's
+  segment doesn't draw the run on both sides of it: there the run is drawn
+  in two pieces, whether its own outline turns off the run and comes back or
+  another shape's outline carries it on. Where another shape's corner
+  touches the run and the run's segment draws straight across it, the
+  anchor doesn't break the run (`cornersTouching` counts them). Anchors
+  within 6 px of an end belong to the corner.
 - **Circles** are whole outlines within 2 px of a circle of radius 10 px or
   more. A circle passes when the result draws it with arcs only (a circle or
   round ellipse shape, or a path's arcs), at most four per shape, covering at

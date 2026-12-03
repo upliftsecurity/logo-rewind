@@ -1,8 +1,9 @@
 // The umbrella's "uses real geometry" check: every straight run of the
 // original's outlines is drawn by one straight segment with no anchor points
-// between its ends, and every circle by one circle or at most four arcs. An
-// anchor between a run's ends counts where it breaks the segment drawing the
-// run, not where another shape's corner touches the run (#6).
+// between its ends, and every circle by one circle or at most four arcs. The
+// anchors that count are those on the segment drawing the run, and the run
+// must not be split between pieces; another shape's corner touching the run
+// doesn't count (#6).
 import type { Geometry, LabelLayer, LogoDocument, Point, Segment } from '../model/types.ts';
 import { arcToCenter, geometryTransform, pointOnCenterArc } from '../model/geometry.ts';
 import { multiply } from '../model/matrix.ts';
@@ -130,20 +131,21 @@ export interface StraightRunCheck {
   to: Point;
   length: number;
   /**
-   * Result anchor points that break the run: on it, away from its ends, with
-   * their own shape's outline drawing the run on both sides of them, whether
-   * it meets them directly or after turning off the run and coming back.
+   * Result anchor points that break the run: on it, away from its ends, and
+   * either on the outline of the run's segment (the result segment drawing
+   * most of it) or where that segment doesn't draw the run on both sides of
+   * them, so the run is drawn in two pieces there.
    */
   anchorsInside: number;
   /**
-   * Result anchor points on the run, away from its ends, whose shape's outline
-   * draws the run on one side of them at most: another shape's corner
-   * touching the run, which doesn't break it.
+   * Result anchor points on the run, away from its ends, on another shape's
+   * outline, that the run's segment draws straight across: another shape's
+   * corner touching the run, which doesn't break it.
    */
   cornersTouching: number;
   /** Kinds of the result segments drawing the run. */
   segmentKinds: Segment['kind'][];
-  /** Share of the run's length (away from its ends) the result draws. */
+  /** Share of the run's length (away from its ends) the run's segment draws on its own. */
   coverage: number;
   pass: boolean;
 }
@@ -214,57 +216,62 @@ export function outlineFeatures(
   return { runs, circles };
 }
 
+/** A result segment drawing a run: whose it is, where along the run it lies, and how much of the run it draws. */
+interface RunPiece {
+  shapeId: string;
+  kind: Segment['kind'];
+  lo: number;
+  hi: number;
+  coverage: number;
+}
+
 function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: typeof REAL_GEOMETRY): StraightRunCheck {
   const { line, t0, t1 } = run;
   const m = g.END_MARGIN;
-  const onLine = (p: Point, lo: number, hi: number) => {
+  const onLine = (p: Point) => {
     const t = along(line, p);
-    return Math.abs(across(line, p)) <= g.BAND && t >= lo && t <= hi;
+    return Math.abs(across(line, p)) <= g.BAND && t >= t0 - g.BAND && t <= t1 + g.BAND;
   };
   // The segments that draw the run: at least ON_SHARE of each lies on it.
-  const draws = drawn.segments.map((seg) => {
-    const on = seg.samples.filter((p) => onLine(p, t0 - g.BAND, t1 + g.BAND));
-    return on.length >= 2 && on.length >= g.ON_SHARE * seg.samples.length;
-  });
-  // Where along the run each shape's outline draws it.
-  const drawnAt = new Map<string, number[]>();
-  for (const [i, seg] of drawn.segments.entries()) {
-    if (!draws[i]) continue;
-    const ts = drawnAt.get(seg.shapeId) ?? [];
-    for (const p of seg.samples) if (onLine(p, t0 - g.BAND, t1 + g.BAND)) ts.push(along(line, p));
-    drawnAt.set(seg.shapeId, ts);
+  // Coverage is counted in 1 px bins between the run's end margins.
+  const inner = Math.max(1, Math.ceil(t1 - t0 - 2 * m));
+  const pieces: RunPiece[] = [];
+  for (const seg of drawn.segments) {
+    const ts = seg.samples.filter(onLine).map((p) => along(line, p));
+    if (ts.length < 2 || ts.length < g.ON_SHARE * seg.samples.length) continue;
+    const covered = new Uint8Array(inner);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const t of ts) {
+      lo = Math.min(lo, t);
+      hi = Math.max(hi, t);
+      const b = Math.floor(t - (t0 + m));
+      if (b >= 0 && b < inner) covered[b] = 1;
+    }
+    let c = 0;
+    for (const v of covered) c += v;
+    pieces.push({ shapeId: seg.shapeId, kind: seg.kind, lo, hi, coverage: c / inner });
   }
+  // #1 asks for one segment per run: the run's segment is the one drawing most of it.
+  const own = pieces.reduce<RunPiece | undefined>((best, p) => (!best || p.coverage > best.coverage ? p : best), undefined);
   const onRun = drawn.anchors.filter(({ at }) => {
     const t = along(line, at);
     return Math.abs(across(line, at)) <= g.BAND && t > t0 + m && t < t1 - m;
   });
-  // An anchor breaks the run where its own shape's outline draws the run on
-  // both sides of it: two pieces meeting on the line, directly or after a
-  // detour off it. Another shape's corner touching the run has its outline
-  // draw the run on one side at most.
+  // An anchor breaks the run when it is on the outline the run's segment
+  // belongs to, or where that segment doesn't draw the run on both sides of
+  // it: there the run is two pieces, whether the outline leaves the run and
+  // comes back or another shape carries it on. Another shape's corner that
+  // the run's segment draws straight across only touches the run.
   const breaks = (a: DrawnAnchor) => {
+    if (!own || a.shapeId === own.shapeId) return true;
     const t = along(line, a.at);
-    const ts = drawnAt.get(a.shapeId) ?? [];
-    return ts.some((u) => u < t - g.BAND) && ts.some((u) => u > t + g.BAND);
+    return !(own.lo < t - g.BAND && own.hi > t + g.BAND);
   };
   const anchorsInside = onRun.filter(breaks).length;
   const cornersTouching = onRun.length - anchorsInside;
-  const inner = Math.max(1, Math.ceil(t1 - t0 - 2 * m));
-  const covered = new Uint8Array(inner);
-  const kinds = new Set<Segment['kind']>();
-  for (const [i, seg] of drawn.segments.entries()) {
-    if (!draws[i]) continue;
-    const on = seg.samples.filter((p) => onLine(p, t0 - g.BAND, t1 + g.BAND));
-    kinds.add(seg.kind);
-    for (const p of on) {
-      const b = Math.floor(along(line, p) - (t0 + m));
-      if (b >= 0 && b < inner) covered[b] = 1;
-    }
-  }
-  let c = 0;
-  for (const v of covered) c += v;
-  const coverage = c / inner;
-  const segmentKinds = [...kinds].sort();
+  const coverage = own?.coverage ?? 0;
+  const segmentKinds = [...new Set(pieces.map((p) => p.kind))].sort();
   const pt = (t: number): Point => ({ x: line.cx + line.dx * t, y: line.cy + line.dy * t });
   return {
     from: pt(t0),
