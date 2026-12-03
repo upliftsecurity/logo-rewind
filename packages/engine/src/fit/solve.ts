@@ -395,6 +395,9 @@ export function applyConstraints(g: BoundaryGraph, work: ChainWork[], features: 
     }
     const pts: Point[] = [];
     for (const k of pieces) pts.push(...fitSamples(work[unkey(k).c]!, unkey(k).i));
+    // Too few to fit: a line through its ends, where it has no samples of its own.
+    if (pts.length < 2) for (const k of pieces) pts.push(...ends(work[unkey(k).c]!, unkey(k).i));
+    if (shape !== 'line' && pts.length < 6) throw new SolveError(`A stretch of outline this short can’t be made ${SHAPE_WORDS[shape]}.`);
     pieces.forEach((k) => curveOf.set(k, curves.length));
     curves.push({ shape, pieces, pts });
   }
@@ -446,9 +449,16 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 /** The shape a piece is drawn as, or null for curves. */
 function drawnShape(p: Piece): Shape | null {
   if (p.kind === 'ellipse') return 'ellipse';
-  if (p.line) return 'line';
+  // A stub of a few pixel edges between corners is a line with no fitted line of its own (knots.ts).
+  if (p.line || p.kind === 'line') return 'line';
   if (p.circle && p.kind !== 'curve') return 'circle';
   return null;
+}
+
+/** A piece's ends: its knots, or its first and last samples. */
+function ends(cw: ChainWork, i: number): Point[] {
+  if (!cw.knots.length) return [cw.samples[0]!, cw.samples[cw.samples.length - 1]!];
+  return [cw.knots[i]!.pos, cw.knots[(i + 1) % cw.knots.length]!.pos];
 }
 
 /** A piece's samples a curve is fitted to: without its fades, where it has more, and the few a corner rounds at either end. */

@@ -24,7 +24,7 @@ import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
 import { balanceDepths } from './balance.ts';
 import { findLettering } from './lettering.ts';
-import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type StackNote, type StackOrder } from './stack.ts';
+import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type Reach, type StackNote, type StackOrder } from './stack.ts';
 import { fillOutlines, type FilledOutlines } from './fill.ts';
 import { SolveError, applyConstraints, type SolveInput } from './solve.ts';
 import type { ChainWork } from './work.ts';
@@ -78,29 +78,49 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
 
   // Each shape below another carries on under it, its own boundaries with anything else drawn as fitted.
   const stacked = new Map(cut);
-  const boxes = labelBoxes(data, w, h);
-  let x0 = w, y0 = h, x1 = 0, y1 = 0;
-  for (const b of boxes.values()) [x0, y0, x1, y1] = [Math.min(x0, b.x0), Math.min(y0, b.y0), Math.max(x1, b.x1), Math.max(y1, b.y1)];
-  const longer = Math.max(x1 - x0, y1 - y0);
-  // The fit's lines that draw straight runs.
-  const runLines: { a: Point; b: Point; id: number }[] = [];
-  for (const d of drawn) {
-    let at = d.start;
-    for (const x of d.segs) {
-      if (x.seg.kind === 'line' && x.line >= 0) runLines.push({ a: at, b: x.seg.to, id: x.line });
-      at = x.seg.to;
-    }
-  }
-  const measured = measuredRuns(base ? { ...layer, data } : layer);
   const inWindow = (r: { x0: number; y0: number; w: number; h: number }, a: Point, b: Point) => Math.max(a.x, b.x) >= r.x0 && Math.min(a.x, b.x) <= r.x0 + r.w && Math.max(a.y, b.y) >= r.y0 && Math.min(a.y, b.y) <= r.y0 + r.h;
-  for (const [label, loops] of g.outlines) {
-    const covered = (other: number) => other !== 0 && order.above(other, label) && order.opaque(other);
-    if (!loops.some((loop) => loop.some((u) => covered(u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left)))) continue;
-    const r = reachOf(label, data, w, h, boxes.get(label)!, longer, order, (upper) => depth?.(label, upper) ?? STACK.DEPTH);
-    if (!r) continue;
-    r.lines = runLines.filter(({ a, b }) => inWindow(r, a, b));
-    r.runs = { ...measured, runs: measured.runs.filter(({ a, b }) => inWindow(r, a, b)) };
-    if (!depth) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, drawn, covered), data, w, { x0, y0, x1, y1 }, order.rank)) depths.set(`${label}:${upper}`, share);
+  /** Where each shape others cover may carry on, on a map with its drawing, the fit's lines and the runs measured near it; and the logo's box. */
+  const reaches = (map: Uint16Array, d: ChainDrawing[], runLayer: LabelLayer, share: (lower: number, upper: number) => number) => {
+    const boxes = labelBoxes(map, w, h);
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (const b of boxes.values()) [x0, y0, x1, y1] = [Math.min(x0, b.x0), Math.min(y0, b.y0), Math.max(x1, b.x1), Math.max(y1, b.y1)];
+    const longer = Math.max(x1 - x0, y1 - y0);
+    // The fit's lines that draw straight runs.
+    const runLines: { a: Point; b: Point; id: number }[] = [];
+    for (const c of d) {
+      let at = c.start;
+      for (const x of c.segs) {
+        if (x.seg.kind === 'line' && x.line >= 0) runLines.push({ a: at, b: x.seg.to, id: x.line });
+        at = x.seg.to;
+      }
+    }
+    const measured = measuredRuns(runLayer);
+    const out: { label: number; r: Reach; covered: (other: number) => boolean }[] = [];
+    for (const [label, loops] of g.outlines) {
+      const covered = (other: number) => other !== 0 && order.above(other, label) && order.opaque(other);
+      if (!loops.some((loop) => loop.some((u) => covered(u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left)))) continue;
+      const r = reachOf(label, map, w, h, boxes.get(label)!, longer, order, (upper) => share(label, upper));
+      if (!r) continue;
+      r.lines = runLines.filter(({ a, b }) => inWindow(r, a, b));
+      r.runs = { ...measured, runs: measured.runs.filter(({ a, b }) => inWindow(r, a, b)) };
+      out.push({ label, r, covered });
+    }
+    return { out, logo: { x0, y0, x1, y1 } };
+  };
+  // Solved, each shape carries on at the depths the fit balanced on the map as
+  // fitted, so the depths depend on the map alone and a shape the solve leaves
+  // alone stacks as fitting stacks it.
+  let depthOf = depth;
+  if (base && !depth) {
+    const fittedDepths = new Map<string, number>();
+    const { out, logo } = reaches(fitted, base, layer, () => STACK.DEPTH);
+    for (const { label, r, covered } of out) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, base, covered), fitted, w, logo, order.rank)) fittedDepths.set(`${label}:${upper}`, share);
+    for (const [k, v] of fittedDepths) depths.set(k, v);
+    depthOf = (lower, upper) => fittedDepths.get(`${lower}:${upper}`) ?? STACK.DEPTH;
+  }
+  const { out, logo } = reaches(data, drawn, base ? { ...layer, data } : layer, (lower, upper) => depthOf?.(lower, upper) ?? STACK.DEPTH);
+  for (const { label, r, covered } of out) {
+    if (!depthOf) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, drawn, covered), data, w, logo, order.rank)) depths.set(`${label}:${upper}`, share);
     const { contours, pieces } = stackShape(r, g, drawn, covered, notes);
     if (!pieces.length) continue;
     stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
