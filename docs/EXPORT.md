@@ -160,7 +160,7 @@ site needs for its tab icon and app icons, and the same files in one zip.
 
 ```ts
 const set = await faviconSet(doc, rasterizer);
-// set.files: [{ name, type, bytes }], set.zip, set.snippet, set.colors, set.tabPaints
+// set.files: [{ name, type, bytes }], set.zip, set.snippet, set.colors, set.tabPaints, set.tabIcons
 ```
 
 | File | What it is |
@@ -237,6 +237,9 @@ backgrounds and minimum (upliftsecurity/logo-rewind#9).
   each class in its dark-mode colour. `style` is the only element it adds to
   those the clean SVGs use.
 - **The .ico** can't switch, so it draws the light-mode colours.
+- **For previews**, `set.tabIcons.light` and `set.tabIcons.dark` are the tab
+  icon as each mode shows it: the SVG favicon in that mode's colours, with no
+  `<style>`.
 
 ### How the favicon set is checked
 
@@ -261,7 +264,9 @@ of its own (`favicon-documents.ts`):
   a pale disc that only touches the ring around it, gets none. The SVG
   favicon's fills and `<style>` hold exactly the light and dark colours
   picked, and every solid colour inside the .ico's shapes is a light one,
-  including a failing colour kept as it is.
+  including a failing colour kept as it is. `set.tabIcons` is the SVG
+  favicon without its `<style>` and classes, in light mode, and the same
+  with each shape filled in its dark-mode colour, in dark mode.
 
 `apps/web/e2e/favicon.spec.ts` serves each sample set as a site's root, in
 Chromium and Firefox. A page with only the snippet in its head loads every
@@ -275,3 +280,77 @@ in a tab is part of the owner's check.
 The sample sets are in `fixtures/exports/favicon/`, each with a page for the
 owner's check in Chrome and Firefox tabs
 ([README](../fixtures/exports/README.md)).
+
+## In the app
+
+The export panel (`apps/web/src/export-panel.tsx`), below the history panel,
+works on the current version once it has shapes. A version with none says
+there is nothing to export yet.
+
+- **SVGs.** *Gradient SVG* and *Flat SVG* download `exportSvg`'s two
+  versions, named after the opened image: `logo-gradient.svg` and
+  `logo-flat.svg` for `logo.png`.
+- **App icons.** Each size, 180, 192 and 512 px, is drawn in the gradient
+  version or the flat one. *Tile behind the logo* starts as the logo's
+  background colour, off when it has none, and takes any colour. Turned off
+  and on again, it comes back in the colour it had: the one picked, or else
+  the logo's background.
+- **Tab icons.** Each flat colour is listed in painting order with its
+  contrast on the light and the dark tab. Where it needs a variant, the
+  visitor picks what the tab icons draw it in: the suggestion (the default),
+  the colour as it is, another colour of the logo, or any colour at the
+  colour's own opacity. The pick's contrast shows beside it, in red when it
+  falls short.
+- **The set.** The worker makes the set again each time a choice changes,
+  a quarter of a second after the last change, so a colour dragged across
+  the picker makes it once. *Favicon set (.zip)* downloads the set made for
+  the current choices (`logo-favicon.zip`), and waits while one is being made.
+- **At real size.** *See the icons at real size* shows, in the main view, the
+  icons on a light tab and on a dark tab, each at its own size in CSS pixels:
+  the tab icon at 16, 32 and 48 px as Chrome and Firefox show the SVG favicon
+  in that mode (`set.tabIcons`), the .ico's three images, and the three app
+  icons. The view follows the current version, and shows the logo again for a
+  version with no shapes. The logo's view is hidden meanwhile, not closed, so
+  an SVG opened to compare and its small-size check are still there after.
+
+The worker draws through the page (the raster bridge, see
+[ARCHITECTURE.md](ARCHITECTURE.md), Rasterizing) and makes each export beside
+its queue of other requests, so moving through history doesn't wait for a
+favicon set.
+
+### How the panel is checked
+
+`apps/web/e2e/export.spec.ts`, in Chromium, on the test logo given four
+shapes: a grey band in a fade, a yellow disc too pale for a light tab, a navy
+block too dark for a dark one, and a white dot inside the block. What the app
+downloads is checked against what the engine makes in Node from the same
+document.
+
+- Both SVGs download under the image's name, exactly as `exportSvg` writes
+  them.
+- The panel lists the four colours in painting order: the band kept in both
+  modes, the yellow and the navy each needing one variant, the dot inside.
+  The zip holds the set's files in order, with the SVG favicon, the manifest
+  and the snippet exactly as the engine makes them by default and for the
+  colours picked: the yellow kept as it is, the navy in the yellow, then in
+  any colour. The 512 px icon in the flat version on a tile shows the tile at
+  its corner and the band's flat grey at its left end, while the 192 px icon
+  shows the fade's dark end there; with the tile off, the corner is clear and
+  the manifest offers nothing maskable.
+- On the same shapes over a teal background, the tile starts on, in the teal,
+  and the 512 px icon's corner shows it. Turned off, the corner is clear;
+  turned on again, the tile is teal again. A colour picked instead comes back
+  the same way.
+- The icons show at their sizes on each tab, and the 48 px tab icon draws the
+  yellow and the navy in each mode's colour.
+- Back to the opened image shows the logo again; Forward brings the icons
+  back once they are made.
+- A version whose shapes are too small to draw says so, for the SVGs and the
+  set.
+- With 40 shapes, Back while a set is being made takes under half the time
+  the set takes to make.
+
+`apps/web/src/raster-bridge.test.ts` checks that the bridge answers each
+request with its own pixels, moving their buffer, and passes on the page's
+error. `apps/web/src/export-choices.test.ts` checks what the choices send the
+worker, and the panel's contrast figures and file names.

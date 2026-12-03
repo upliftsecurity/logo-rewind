@@ -1,8 +1,10 @@
 // The page's side of the engine worker: one promise per request. It also
 // draws the SVG the worker's engine work asks for (raster-bridge.ts).
-import type { Color, JsonValue, Rasterizer, RgbaImage, SmallSizeVersion, SmallSizeWarning, VersionId, VersionPicture } from '@logo-rewind/engine';
+import type { Color, JsonValue, Rasterizer, RgbaImage, SmallSizeVersion, SmallSizeWarning, SvgVersion, VersionId, VersionPicture } from '@logo-rewind/engine';
 import {
   HISTORY_CAP,
+  type FaviconChoices,
+  type FaviconExport,
   type History,
   type Logos,
   type RasterRequest,
@@ -139,6 +141,22 @@ export class EngineClient {
   /** Opens a kept logo at the version that was current. */
   async reopen(timeline: string): Promise<History> {
     return (await this.request({ type: 'reopen', timeline }, [], 'Something went wrong while opening this logo.'))!;
+  }
+
+  /** A version as a clean SVG for editors: its text. */
+  async exportSvg(timeline: string, version: VersionId, svg: SvgVersion): Promise<string> {
+    const failure = 'Something went wrong while making this SVG.';
+    const res = await this.ask({ type: 'export-svg', timeline, version, svg }, [], failure);
+    if (res.type !== 'svg') throw new Error(failure);
+    return res.text;
+  }
+
+  /** A version's favicon set, made with the choices given. */
+  async favicon(timeline: string, version: VersionId, choices: FaviconChoices): Promise<FaviconExport> {
+    const failure = 'Something went wrong while making the favicon set.';
+    const res = await this.ask({ type: 'favicon', timeline, version, choices }, [], failure);
+    if (res.type !== 'favicon') throw new Error(failure);
+    return res.favicon;
   }
 
   /** Removes a logo's history from the browser, closing it if it is open; the logos left. */

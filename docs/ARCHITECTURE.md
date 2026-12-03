@@ -146,7 +146,8 @@ no DOM or canvas globals exist while the engine works.
   check runs there too, beside that queue rather than in it: a request
   waits only while the check works between two drawings, up to a few
   seconds as it sets up a version, not for the minutes a check can take at
-  the largest sizes (docs/SMALL-SIZES.md, "In the app"). The step kinds it
+  the largest sizes (docs/SMALL-SIZES.md, "In the app"). The export itself
+  also runs beside the queue (see Exporting). The step kinds it
   runs are registered in `apps/web/src/worker/steps.ts`. The worker is built
   into the page's script and started from a `blob:` URL so that the page's
   Content Security Policy covers it (see Privacy).
@@ -245,6 +246,16 @@ no DOM or canvas globals exist while the engine works.
 - **Comparing with an SVG.** The current version's picture can show any SVG
   drawn over it, at an adjustable opacity or as a difference, for checking a
   result by eye.
+- **Exporting.** The export panel, below the history panel, works on the
+  current version once it has shapes: it downloads the gradient and the flat
+  SVG and the favicon set (as a zip), with the choices
+  [EXPORT.md](EXPORT.md) describes, and shows the icons at their real size
+  in the main view, on a light and a dark tab. Making a favicon set takes
+  seconds, so the worker reads the version's document in turn with the
+  other requests but makes the export beside them, one export at a time;
+  moves through history don't wait for it. A favicon set asked for while
+  another is being made stops the older one at its next drawing. The panel
+  is made afresh, with the default choices, for each version.
 - **Test logos and test steps.** The dev server (`npm run dev -w
   @logo-rewind/web`) and the fixtures build (`vite build --mode fixtures`,
   used by the browser tests) offer the logos in `fixtures/logos` from a

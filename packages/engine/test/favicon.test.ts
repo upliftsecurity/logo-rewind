@@ -399,6 +399,31 @@ describe('faviconSet: light and dark', { timeout: 60_000 }, () => {
     expect(swapped).toBeGreaterThan(5);
   });
 
+  it('tabIcons: the SVG favicon as each mode shows it, with no <style>', async () => {
+    const doc = fixtures.find(([name]) => name === 'every-kind')![1];
+    const set = await setOf('every-kind', doc);
+    // Light: the SVG favicon without its <style> and its classes.
+    const favicon = text(file(set, 'favicon.svg'));
+    expect(set.tabIcons.light).toBe(favicon.replace(/ {2}<style>.*<\/style>\n/, '').replace(/ class="dark-\d+"/g, ''));
+    // Dark: the same, each shape filled with its dark-mode colour.
+    const keyOf = new Map(doc.shapes.map((s) => [s.id, paintKey(s.flat)]));
+    const light = elements(parseXml(set.tabIcons.light));
+    const dark = elements(parseXml(set.tabIcons.dark));
+    expect(dark.map((e) => e.name)).toEqual(light.map((e) => e.name));
+    expect(dark.some((e) => e.name === 'style')).toBe(false);
+    let changed = 0;
+    dark.forEach((el, i) => {
+      const id = el.attributes.get('id');
+      if (!id) return expect(el.attributes).toEqual(light[i]!.attributes);
+      const t = set.tabPaints.find((p) => p.key === keyOf.get(id))!;
+      expect(`${el.attributes.get('fill')}/${el.attributes.get('fill-opacity') ?? 1}`).toBe(paintKey(t.dark));
+      const rest = (e: XmlElement) => [...e.attributes].filter(([k]) => k !== 'fill' && k !== 'fill-opacity');
+      expect(rest(el)).toEqual(rest(light[i]!));
+      if (paintKey(t.dark) !== paintKey(t.light)) changed++;
+    });
+    expect(changed).toBeGreaterThan(5);
+  });
+
   it('colours that pass, and colours that do not border the background, keep their colour in both modes', async () => {
     const doc = tabColorShapes();
     const set = await faviconSet(doc, rasterizer, { date: DATE });

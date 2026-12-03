@@ -2,9 +2,23 @@
 // file's bytes; the worker decodes them, makes the working copy and keeps the
 // logo's timeline. Every answer about a timeline carries what the page shows:
 // its versions, the current one, and that version's picture. Pixel buffers
-// move rather than copy (transferables). Engine work that draws SVG asks the
-// page to draw it (RasterRequest), since a worker can't.
-import type { Color, JsonValue, RgbaImage, SmallSizeVersion, SmallSizeWarning, VersionId, VersionPicture } from '@logo-rewind/engine';
+// and file bytes move rather than copy (transferables). Engine work that draws
+// SVG asks the page to draw it (RasterRequest), since a worker can't.
+import type {
+  AppIconSize,
+  Color,
+  JsonValue,
+  RgbaImage,
+  SmallSizeVersion,
+  SmallSizeWarning,
+  SolidPaint,
+  SvgVersion,
+  TabColor,
+  TabMode,
+  TabPaint,
+  VersionId,
+  VersionPicture,
+} from '@logo-rewind/engine';
 
 export type ImageFormat = 'png' | 'jpeg' | 'webp';
 
@@ -37,7 +51,42 @@ export type WorkerRequest =
   /** Opens a kept logo at the version that was current. */
   | { id: number; type: 'reopen'; timeline: string }
   /** Removes a logo's history from the browser, closing the logo if it is open. Answered with the logos left. */
-  | { id: number; type: 'delete'; timeline: string };
+  | { id: number; type: 'delete'; timeline: string }
+  /** A version as a clean SVG for editors. */
+  | { id: number; type: 'export-svg'; timeline: string; version: VersionId; svg: SvgVersion }
+  /** A version's favicon set, made with the choices given. */
+  | { id: number; type: 'favicon'; timeline: string; version: VersionId; choices: FaviconChoices };
+
+/** What the visitor picks for a favicon set; see the engine's FaviconOptions. */
+export interface FaviconChoices {
+  /** The version each app icon is drawn in. */
+  appVersions: Record<AppIconSize, SvgVersion>;
+  /** The tile's colour, null for none, or 'background' for the document's background (none when it has none). */
+  tile: Color | null | 'background';
+  /** The colour picked for each flat colour that needs a variant, by TabColor key; one not named gets its suggestion. */
+  light: Record<string, SolidPaint>;
+  dark: Record<string, SolidPaint>;
+}
+
+/** One file of a favicon set. Its bytes move to the page. */
+export interface ExportFile {
+  name: string;
+  type: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+/** A version's favicon set, as the page shows and downloads it. */
+export interface FaviconExport {
+  version: VersionId;
+  files: ExportFile[];
+  zip: Uint8Array<ArrayBuffer>;
+  /** The flat colours' light and dark check. */
+  colors: TabColor[];
+  /** The colours the tab icons draw, in the order of `colors`. */
+  tabPaints: TabPaint[];
+  /** The tab icon's SVG in each mode's colours. */
+  tabIcons: Record<TabMode, string>;
+}
 
 /** The opened image, as its timeline's first step recorded it. */
 export interface ImageInfo {
@@ -113,6 +162,8 @@ export type WorkerResponse =
   /** Its pixels are the page's own copy. */
   | { id: number; type: 'picture'; version: VersionId; picture: VersionPicture }
   | { id: number; type: 'logos'; logos: Logos }
+  | { id: number; type: 'svg'; text: string }
+  | { id: number; type: 'favicon'; favicon: FaviconExport }
   | { id: number; type: 'error'; message: string };
 
 /**
