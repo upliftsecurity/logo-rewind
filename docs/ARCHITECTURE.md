@@ -118,6 +118,17 @@ connector) gets the same results.
   own and runs on any traced version. The test logos are fitted in Node
   (`packages/fixtures/test/fit.test.ts`) and measured as traces are, against
   the targets in `packages/fixtures/src/fit.ts`.
+- **Stacking.** The fit then stacks the shapes (`stack.ts`; see
+  [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Stacking"): each shape below
+  another carries on under it. For each shape it finds, on a window of the
+  label map, where it may go (under shapes above it that hide it) and how
+  far from what it may not go under, follows each run of boundaries it
+  shares with shapes above it, and draws a continuation at the depth chosen
+  for each shape above (`balance.ts`, which models the coverage at 16 and
+  32 px over placements across a pixel), keeping straight runs one line and
+  its anchor points off the runs the measuring tools read. The test logos
+  are stacked and checked in Node (`packages/fixtures/test/stack.test.ts`)
+  against the limits in `packages/fixtures/src/stack.ts`.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

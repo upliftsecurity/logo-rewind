@@ -297,8 +297,11 @@ each side of it apart. Sizes here are in the map's pixels.
   ring's outer edge round its hole).
 - **Curves.** The rest is drawn with the fewest cubic Béziers that stay
   within 1 px of the midpoints of the pixel edges, each leaving where the
-  last arrived and in its direction, so they join smoothly. Corners are
-  sharp only where the outline turns one. A boundary with no corners that an
+  last arrived and in its direction, so they join smoothly. A curve also
+  keeps within that and half a pixel of the outline all the way between
+  them, and where its end is free to turn it never arrives turned back on
+  the outline, so it can't loop past its end. Corners are sharp only where
+  the outline turns one. A boundary with no corners that an
   ellipse fits is two elliptical arcs.
 - **Fades.** Where the `outlines` layer marks a fade, the outline may lie
   2 px off, and turns no sharp corner, except where two straight runs meet:
@@ -318,7 +321,47 @@ Layers, shared gradients and regions stay as they are. The step stops,
 saying why, when there is no label map or no traced shape. Its tolerances
 are `FIT` in `packages/engine/src/fit/params.ts`.
 
-Fitted shapes still meet edge to edge, with the same seams as traced ones.
+### Stacking
+
+Fitted shapes are stacked (#6): where two share a boundary, the upper one,
+later in painting order, draws it, and the lower one carries on underneath,
+as a designer draws it, so no line of background shows between them. The
+lower shape's path, nonzero, keeps its fitted outline along straight runs,
+with each continuation there an outline of its own, and leaves the shared
+boundary elsewhere.
+
+- **Along a straight run** its outline keeps the run's line whole, and each
+  continuation is a closed outline of its own: from 3 px inside the shape,
+  straight across the run, along the shapes above at its depth, and back.
+  Its anchor points lie more than the measuring tools' 2 px from the run,
+  except within 6 px of the run's ends, where they read no anchor point.
+- **Elsewhere** its outline leaves the shared boundary and runs under the
+  shapes above at the continuation's depth, crossing a straight run's line
+  straight where one ends there.
+- **How far.** A share of the way across the shapes above toward their edges
+  with anything it may not go under (the background, shapes below it, shapes
+  whose paint doesn't hide it), chosen for each pair of shapes from 0.35 to
+  1 to balance background against the lower shape's colour at 16 and 32 px;
+  no further than 64 px at the 1024 scale, a pixel of a 16 px icon; and
+  clear of those edges by a pixel's diagonal at 16, 32, 512 and 2048 px,
+  wherever it lies more than a pixel at that size from a shared boundary. It
+  carries on only under shapes painted above it whose paint is opaque, and
+  where there is no room, as where a shape above narrows to a point, there
+  is none. It stays wholly under the shapes above, but between those sizes
+  a continuation reaching more than about two fifths of the way across a
+  thin shape above can tint that shape's far edge pixel with its colour, as
+  a designer's own stacked drawing does (#6 decided this on 2026-12-03: the
+  depth that keeps tab sizes clear comes first). The test logos' tint stays
+  within 40 of 255.
+- **Never a hole.** A continuation's outline never crosses itself or turns
+  straight back on itself, which in the shape's path would cut a hole in it,
+  so each stacked shape covers exactly its cut shape and its continuations.
+
+`fitShapes` and the `fit` step give the stacked shapes. `fitAndStack` also
+gives the same shapes cut at their shared boundaries, and the cut shapes
+with each shape's continuations drawn as a shape of their own just above it
+(`<id>-continuations`), which the stacking checks compare. Its constants are
+`STACK` in `packages/engine/src/fit/stack.ts`.
 
 ## Steps and versions
 

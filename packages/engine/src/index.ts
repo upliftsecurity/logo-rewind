@@ -50,7 +50,7 @@ export {
 } from './measure/color-math.ts';
 export { HARD_EDGE, hardEdges, type HardEdges } from './measure/hard-edges.ts';
 export { FRAME, LabelContractError, frameFromLabels, frameMatrix, labelsOnFrame, logoToFrame, type Frame } from './measure/frame.ts';
-export { elementRaster, frameSvg, renderOnFrame } from './measure/render.ts';
+export { elementRaster, frameSvg, renderOnFrame, viewSvg } from './measure/render.ts';
 export {
   TARGETS,
   measureOverlay,
@@ -73,6 +73,7 @@ export {
 export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/outline.ts';
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
 export { POINT_TARGET, measureResult, type MeasureInput, type MeasureReport, type PointReport } from './measure/measure.ts';
+export { SEAMS, placement, seamView, seamsAlongBoundaries, seamsInside, sharedBoundarySites, type BoundarySeam, type InsideSeam } from './measure/seams.ts';
 
 export { FLAT_MIN_OPACITY, SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, shapePaints, splitShapes, type GlowOver } from './separate/separate.ts';
 export { CorrectionError, mergeShapes, mergeShapesStep, splitShape, splitShapeStep, type MergeParams, type SplitParams } from './separate/correct.ts';
@@ -103,7 +104,8 @@ export {
   type Tracer,
 } from './trace/trace.ts';
 export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
-export { FIT, FitError, fitShapes, fitStep } from './fit/fit.ts';
+export { FIT, FitError, fitAndStack, fitShapes, fitStep, type FitAndStack } from './fit/fit.ts';
+export { STACK } from './fit/stack.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
 export { ExportError, SVG_EXPORT, exportSvg, type SvgExportOptions, type SvgVersion } from './export/svg.ts';

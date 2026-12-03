@@ -3,13 +3,19 @@
 // its boundaries.
 import { STRAIGHT_RUN } from '../measure/outline.ts';
 import type { ArcSegment, Contour, Point, Segment } from '../model/types.ts';
-import { circleProject, cross, dist, ellipseAt, fitCubic, lineAlong, lineOffset, midTangent, scale, sub, toSegment, unit, type Circle } from './curves.ts';
+import { circleProject, cross, cubicAt, dist, dot, ellipseAt, fitCubic, lineAlong, lineOffset, midTangent, scale, sub, toSegment, unit, type Circle } from './curves.ts';
 import type { BoundaryGraph, ChainUse } from './graph.ts';
 import { DEG, FIT, angleBetween } from './params.ts';
 import { between, type ChainWork, type Drawn, type Knot } from './work.ts';
 
+/** A boundary or other stretch of outline drawn as segments from its start, each tagged with the run it draws, if any. */
+export interface ChainDrawing {
+  start: Point;
+  segs: Drawn[];
+}
+
 /** A chain drawn as segments from its first knot, each tagged with the run it draws, if any. */
-export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number): { start: Point; segs: Drawn[] } {
+export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number): ChainDrawing {
   const chain = g.chains[c]!;
   if (!cw.knots.length && cw.pieces[0]!.ellipse) {
     // A whole ellipse: two half arcs from the end of its long axis.
@@ -211,17 +217,65 @@ function bestSegment(pts: Point[], tol: number[], p0: Point, p1: Point, t0: Poin
     const b = t1 ?? unit(chord);
     return { seg: { kind: 'cubic', c1: { x: p0.x + (a.x * len) / 3, y: p0.y + (a.y * len) / 3 }, c2: { x: p1.x - (b.x * len) / 3, y: p1.y - (b.y * len) / 3 }, to: p1 }, error: 0 };
   }
-  const fit = fitCubic(pts, p0, p1, t0, t1 ? scale(t1, -1) : null, tol);
+  let fit = fitCubic(pts, p0, p1, t0, t1 ? scale(t1, -1) : null, tol);
+  // An end left free to turn may come out turned back on the outline, so the
+  // curve passes its end and loops back to it: there it leaves or arrives in
+  // the outline's own direction instead.
+  const first = pts[0]!;
+  const last = pts[pts.length - 1]!;
+  const backAtStart = !t0 && dot(sub(fit.cubic.c1, p0), sub(first, p0)) < 0;
+  const backAtEnd = !t1 && dot(sub(p1, fit.cubic.c2), sub(p1, last)) < 0;
+  if (backAtStart || backAtEnd) {
+    const a = backAtStart && dist(first, p0) > 1e-9 ? unit(sub(first, p0)) : t0;
+    const b = backAtEnd && dist(last, p1) > 1e-9 ? unit(sub(last, p1)) : t1 ? scale(t1, -1) : null;
+    fit = fitCubic(pts, p0, p1, a, b, tol);
+  }
   return { seg: { kind: 'cubic', c1: fit.cubic.c1, c2: fit.cubic.c2, to: p1 }, error: fit.error };
 }
 
-/** bestSegment when it fits within tolerance, else null; `force` returns it regardless. */
+/** bestSegment when it fits within tolerance and keeps to the outline all the way, else null; `force` returns it regardless. */
 function trySegment(pts: Point[], tol: number[], p0: Point, p1: Point, t0: Point | null, t1: Point | null, force = false): Segment | null {
   const { seg, error } = bestSegment(pts, tol, p0, p1, t0, t1);
-  return force || error <= 1 ? seg : null;
+  return force || (error <= 1 && keepsTo(p0, seg, pts, p1, tol)) ? seg : null;
 }
 
-function reverseDrawn(start: Point, segs: Drawn[]): { start: Point; segs: Drawn[] } {
+/** Points along a curve at which keepsTo looks. */
+const KEEP_SAMPLES = 32;
+
+/**
+ * Whether a curve from p0 lies within tolerance of the outline it was fitted
+ * to (p0, its points, p1, joined) all the way along, and half a pixel more for
+ * the corners of the pixel edges between them: one can pass near every point
+ * and still loop out beyond them, as where it has to leave a straight run's
+ * end in the run's direction but the outline turns there.
+ */
+function keepsTo(p0: Point, seg: Segment, pts: Point[], p1: Point, tol: number[]): boolean {
+  if (seg.kind !== 'cubic') return true;
+  const poly = [p0, ...pts, p1];
+  let limit = FIT.TOLERANCE;
+  for (const t of tol) limit = Math.max(limit, t);
+  limit += 0.5;
+  const last = poly.length - 2;
+  for (let i = 1; i < KEEP_SAMPLES; i++) {
+    const q = cubicAt({ p0, c1: seg.c1, c2: seg.c2, p3: seg.to }, i / KEEP_SAMPLES);
+    // Outward from the piece of the outline as far along as the point is along the curve.
+    const guess = Math.round((i / KEEP_SAMPLES) * last);
+    let near = false;
+    for (let r = 0; !near && (guess - r >= 0 || guess + r <= last); r++) {
+      if (guess + r <= last && toSegment(q, poly[guess + r]!, poly[guess + r + 1]!) <= limit) near = true;
+      else if (r > 0 && guess - r >= 0 && toSegment(q, poly[guess - r]!, poly[guess - r + 1]!) <= limit) near = true;
+    }
+    if (!near) return false;
+  }
+  return true;
+}
+
+/** A drawing run the way a use of its chain runs it. */
+export function orient(d: ChainDrawing, reversed: boolean): ChainDrawing {
+  return reversed ? reverseDrawn(d.start, d.segs) : d;
+}
+
+function reverseDrawn(start: Point, segs: Drawn[]): ChainDrawing {
   const ends = [start, ...segs.map((d) => d.seg.to)];
   const out: Drawn[] = [];
   for (let i = segs.length - 1; i >= 0; i--) {
@@ -235,11 +289,15 @@ function reverseDrawn(start: Point, segs: Drawn[]): { start: Point; segs: Drawn[
 }
 
 /** One outline of a shape from its chains' drawings, a run that passes a junction joined into one line. */
-export function assemble(loop: ChainUse[], drawn: { start: Point; segs: Drawn[] }[]): Contour {
+export function assemble(loop: ChainUse[], drawn: ChainDrawing[]): Contour {
+  return assembleDrawn(loop.map((u) => orient(drawn[u.chain]!, u.reversed)));
+}
+
+/** One closed outline from drawings that follow on from each other, a run that passes a junction joined into one line. */
+export function assembleDrawn(pieces: ChainDrawing[]): Contour {
   const segs: Drawn[] = [];
   let start: Point | null = null;
-  for (const u of loop) {
-    const d = u.reversed ? reverseDrawn(drawn[u.chain]!.start, drawn[u.chain]!.segs) : drawn[u.chain]!;
+  for (const d of pieces) {
     if (!start) start = d.start;
     segs.push(...d.segs);
   }
@@ -260,8 +318,8 @@ export function assemble(loop: ChainUse[], drawn: { start: Point; segs: Drawn[] 
   const m = joined.length;
   const a = joined[0]!;
   const z = joined[m - 1]!;
-  if (m > 2 && a.line >= 0 && a.line === z.line && a.seg.kind === 'line' && z.seg.kind === 'line') {
-    // The run passes the outline's start: start where it starts instead.
+  if (m > 2 && a.line >= 0 && a.line === z.line && a.seg.kind === 'line' && z.seg.kind === 'line' && toSegment(start!, joined[m - 2]!.seg.to, a.seg.to) < 1e-6) {
+    // The run passes the outline's start: start where it starts instead (only where the start lies on the joined line).
     return { start: joined[m - 2]!.seg.to, segments: [a.seg, ...joined.slice(1, m - 1).map((d) => d.seg)], closed: true };
   }
   return { start: start!, segments: joined.map((d) => d.seg), closed: true };

@@ -25,7 +25,9 @@ or `null` when the original is transparent. `tracer` is VTracer
 (`createTracer`, or `loadTracer()` from `@logo-rewind/raster-node` in Node),
 for the point baseline; without it the report has none. Each part can also
 be run on its own: `measureOverlay`, `checkRealGeometry`, `countPoints`,
-`baselinePoints` and `contrastRatio`.
+`baselinePoints` and `contrastRatio`. The seam measures, `seamsInside` and
+`seamsAlongBoundaries`, are separate: they draw the shapes at a given size,
+for #6's stacking and for phase 9.
 
 ## The frame
 
@@ -214,6 +216,54 @@ frame.
 A run or circle two shapes share is listed once. Where two runs overlap,
 the longer is kept: a shape's long edge with a short one standing on part
 of it is checked whole.
+
+## Seams (`seamsInside`, `seamsAlongBoundaries`)
+
+Shapes that only meet at a shared boundary each anti-alias their own edge,
+so about a quarter of the background shows along it: a seam. Stacking
+removes it (#6; [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Stacking"). Both
+measures draw the shapes with no background at `size` px across the logo's
+longer side (`seamView`), and their constants are `SEAMS`.
+
+- **Inside the logo** (`seamsInside`): the most background any pixel lying
+  wholly inside the logo shows. Inside is the shape-label map shrunk by 2 px
+  at the 1024 scale, so no pixel the logo's own outline passes through is
+  judged, and covered whole by the shapes drawn as one path, which has no
+  edge where two shapes meet: a fit draws sharp a corner the map's pixels
+  round, by up to 4 px, and that isn't a seam. For stacked shapes the path
+  is the same shapes cut at their shared boundaries (`outline`), which cover
+  the same with no continuation's outline inside them for the renderer to
+  round. Pixels within 6 px at the 1024 scale of a pixel corner where three
+  regions meet are reported apart (`nearJunctions`, `worstNearJunctions`):
+  there a continuation stops short of the shared boundary's end, to stay
+  clear of the shape above's other edge or of a straight run.
+- **Along shared boundaries** (`seamsAlongBoundaries`): at tab sizes few
+  pixels lie wholly inside a logo of thin strokes, so the drawing is
+  compared with the same drawing made 16 times as large and averaged down,
+  where no seam can show. In the pixels the label map's shared boundaries
+  pass through (`sharedBoundarySites`), how much more covered the drawing
+  is, averaged along every shared boundary and over 256 placements of the
+  logo across a pixel (`placement`, a low-discrepancy sequence): negative
+  is a line of background, positive a continuation showing. A single
+  placement can move the figure by ten points, and a regular grid lines up
+  with the renderer's own sub-pixel sampling.
+
+The test logos' stacking checks (`packages/fixtures/src/stack.ts`) add one
+more: **hidden continuations**. The stacked shapes must match the same
+shapes cut at their shared boundaries to within 1 in 255, in every channel
+and in alpha, everywhere more than one pixel from a shared boundary
+(`continuationsShow`). Each shape's continuations are drawn there as a shape
+of their own, directly above its own cut shape and below every shape painted
+above it (`fitAndStack`'s `pieces`, at its shape's order + 0.5), and each
+stacked shape is checked to cover exactly its cut shape and its
+continuations (`sameRegion`): drawn as
+one path, the renderer rounds the same edge differently with the
+continuations in the path (a lotus edge pixel reads 154 of 255 with them,
+178 without, 173 exact), so comparing paths would measure the renderer.
+The same comparison at sixteen sizes between 20 and 448 px may differ by up
+to 40 in 255 (`TINT`): there a continuation that reaches more than about two
+fifths of the way across a thin shape above can share a pixel with that
+shape's far edge.
 
 ## Points (`countPoints`)
 

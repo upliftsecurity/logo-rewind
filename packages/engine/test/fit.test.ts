@@ -8,6 +8,7 @@ import {
   checkRealGeometry,
   countPoints,
   documentToSvg,
+  fitAndStack,
   fitShapes,
   fitStep,
   ownGradientFromLogoSpace,
@@ -198,10 +199,10 @@ describe('fitting whole shapes', { timeout: 60_000 }, () => {
 });
 
 describe('fitting boundaries', { timeout: 60_000 }, () => {
-  it('gives two shapes that touch one boundary, drawn the same in both', () => {
-    // A wavy boundary between two shapes.
+  it('gives two shapes that touch one boundary, drawn the same in both, cut at it', () => {
+    // A wavy boundary between two shapes; stacked, the lower one carries on under the other (stack.test.ts).
     const wave = (y: number) => 550 + 60 * Math.sin(y / 90);
-    const doc = fitShapes(traced(labelMap((x, y) => (y < 50 || y > 1050 || x < 50 || x > 1050 ? 0 : x < wave(y) ? 1 : 2))));
+    const doc = fitAndStack(traced(labelMap((x, y) => (y < 50 || y > 1050 || x < 50 || x > 1050 ? 0 : x < wave(y) ? 1 : 2)))).cut;
     const near = (p: Point) => p.y > 60 && p.y < 1040 && Math.abs(p.x - wave(p.y)) < 3;
     const key = (p: Point) => `${p.x},${p.y}`;
     const a = anchors(shapeOf(doc, 1).geometry).filter(near).map(key).sort();
