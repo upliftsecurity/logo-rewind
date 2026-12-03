@@ -85,7 +85,7 @@ export { GLOW, findGlows, glowLayer, glowOpacity, glowPairs, type Glow, type Glo
 export { SEGMENT } from './separate/segment.ts';
 export { CLEANUP, cleanUp } from './separate/cleanup.ts';
 export { JOIN } from './separate/join.ts';
-export { PAINT, fitPaint, gradientAt, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from './separate/paint.ts';
+export { PAINT, fitPaint, fittedOpacity, gradientAt, gradientRgbaAt, type FitOptions, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from './separate/paint.ts';
 
 export {
   MAX_TRACE_SHAPES,
@@ -106,6 +106,8 @@ export {
 export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
 export { FIT, FitError, fitAndStack, fitShapes, fitStep, type FitAndStack } from './fit/fit.ts';
 export { STACK } from './fit/stack.ts';
+export { REPAINT, RepaintError, chooseFill, repaintAndReport, repaintShapes, repaintStep, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
+export { coverOf, coverShapes, type Cover, type ShapeCover } from './repaint/cover.ts';
 export {
   LETTERING,
   LETTERING_FLAG,

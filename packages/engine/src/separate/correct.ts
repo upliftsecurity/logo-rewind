@@ -98,7 +98,7 @@ function numbers(ids: readonly number[]): string {
  * background colour, or over the stand-in separation lays an image with
  * transparency over.
  */
-function separationFrame(doc: LogoDocument, s: Separated): { frame: RgbaImage; background: Color } {
+export function separationFrame(doc: LogoDocument, s: { labels: LabelLayer; source: ImageLayer }): { frame: RgbaImage; background: Color } {
   const { width: w, height: h } = s.labels;
   const { source } = s;
   const scale = source.bounds.width / source.image.width;
@@ -115,7 +115,7 @@ function separationFrame(doc: LogoDocument, s: Separated): { frame: RgbaImage; b
  * each frame pixel (from its layer), and the shapes it lies over, as
  * `labelsOf` renames them.
  */
-function glowsOver(doc: LogoDocument, w: number, h: number, labelsOf: (l: number) => number[]): GlowOver[] {
+export function glowsOver(doc: LogoDocument, w: number, h: number, labelsOf: (l: number) => number[]): GlowOver[] {
   const glows: GlowOver[] = [];
   for (const r of doc.regions) {
     if (!r.flags.includes('glow')) continue;

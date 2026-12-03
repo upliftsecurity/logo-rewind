@@ -98,7 +98,9 @@ SVG becomes the cubic that draws exactly the same curve.
 
 A **gradient** is linear (`x1`, `y1` to `x2`, `y2`) or radial (centre `cx`,
 `cy`, radius `r`), with **2 or 3 stops**. Each stop has an `offset` from 0 to
-1, a `color` and an `opacity`, so a glow can fade to transparent. Offsets
+1, a `color` and an `opacity`, so a glow, or a shape, can fade to
+transparent. Colour and opacity are each interpolated between the stops on
+their own, as the Node rasterizer (Skia) draws SVG gradients. Offsets
 never decrease. Beyond the first and last stops the colour holds (SVG's
 `pad`).
 
@@ -121,7 +123,7 @@ A `Region` groups shapes and carries `flags`:
 | Field | What |
 |-------|------|
 | `id` | Unique among regions. |
-| `flags` | Words such as `lettering` (a line of text; see "Lettering") or `glow`. Later phases may add their own. |
+| `flags` | Words such as `lettering` (a line of text; see "Lettering"), `glow`, or `complex-shading` (shading no 2–3 stop gradient draws; see "Repainting"). Later phases may add their own. |
 | `shapeIds` | The shapes in the region. |
 | `labelIds` | The label IDs in the region, for work done on the label map before there are shapes. |
 | `layerIds` | Optional: raster layers that belong to the region. A `glow` region names the glow's own image layer and groups the shapes the glow lies over. |
@@ -413,6 +415,62 @@ shapes or one the version doesn't have, when every shape it flags is already
 lettering, or when none it unflags is. Fitting finds the lettering afresh, so
 flagging by hand comes after fitting. The constants are `LETTERING` in
 `packages/engine/src/fit/lettering.ts`.
+
+### Repainting
+
+The `repaint` step, with params `{}`, paints each shape again with the paint
+it has in the original (#13). It runs on a separated, traced version,
+normally a fitted one, and changes only the shapes' `paint` and the region
+flagged `complex-shading`: outlines, order, flat colours, layers, gradients
+and other regions stay as they are.
+
+- **Where a shape is fitted.** Where it shows: the pixels of its own label
+  in separation's map whose centres its outline covers, with no shape
+  painted above it there, 2 px in from their edges. A pixel centre on an
+  outline counts on one side of it only, so two shapes that share a boundary
+  don't both cover it. The original there is the frame separation split,
+  rebuilt as corrections rebuild it, and how see-through each pixel is comes
+  from the paint samples.
+- **Fading out, or shading.** Over an opaque background, a shape whose
+  colour runs to the background's may be fading out or darkening in its
+  shading, and the original looks the same either way. A shape a
+  shading-order warning names is read as shading: it stays opaque, and its
+  paint is fitted to the original as it looks, so its colour darkens. A
+  shape whose pixel centres a shape painted below it covers too (where that
+  shape carries on under it) stays opaque in the same way, so the other
+  stays hidden. Every other shape is fitted to its own colour, with the
+  background taken out, and to the paint samples' opacity: each stop carries
+  an opacity, kept to the nearest 0.01, so the shape fades out over any
+  background where it fades out in the original. In an image with
+  transparency no shape is read as shading: its own alpha says how
+  see-through each shape is.
+- **The fills tried** are separation's (see "Label paints"): the flat
+  colour, and straight, circular and oval gradients with 2 and 3 stops,
+  each judged by its CIEDE2000 mean and 95th percentile against the
+  original, drawn at its own opacity over the background. A glow stays in
+  its layer: a shape one lies over is fitted to its own colour with the glow
+  taken out, and judged with the glow laid back over it, as separation fits
+  it.
+- **The fill kept.** The flat colour, drawn at the shape's mean opacity,
+  when it meets the colour target (a mean of 5 or less and a 95th
+  percentile of 10 or less) and no gradient lowers the mean from it by 1 or
+  more, separation's test for a fade a person can see. Otherwise the
+  simplest gradient that meets the target, 2 stops before 3, the lowest
+  95th percentile among those as simple; and when none meets it, the
+  closest fill, by 95th percentile and then mean. A gradient becomes the
+  shape's own (`ownGradientFromLogoSpace`).
+- **Complex shading.** A shape whose closest fill misses the 95th
+  percentile cap keeps that fill and is flagged. Repainting replaces any
+  region flagged `complex-shading` with one, `complex-shading`, holding
+  every such shape and its label, or with none.
+
+Its label reads "Repainted 8 shapes", counting the shapes with labels. It
+stops, saying why, when the version has no separation or no shapes with
+labels, or when separation's layers don't line up with the logo. A shape
+that shows on fewer than 50 pixels keeps its paint, too few to fit a
+gradient to. The constants are `REPAINT` in
+`packages/engine/src/repaint/repaint.ts` and `PAINT` in
+`packages/engine/src/separate/paint.ts`.
 
 ## Steps and versions
 
