@@ -81,7 +81,7 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(report.pass).toBe(false);
   });
 
-  it("passes a run that another shape's corner touches, and keeps the longer of two runs that overlap", async () => {
+  it("passes a run that another shape's corner touches, fails one its own outline breaks, and keeps the longer of two runs that overlap", async () => {
     // A bar, with a block standing on part of its top edge.
     const doc = logo(1400, 1400, [
       shape('bar', 1, { kind: 'rect', x: 100, y: 600, width: 1200, height: 400, rotation: 0 }, solid(200, 0, 0), 1),
@@ -105,6 +105,24 @@ describe('real geometry', { timeout: 60_000 }, () => {
     const again = checkRealGeometry(broken, labels).straightRuns.find((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2 && r.cornersTouching > 0)!;
     expect(again.anchorsInside).toBe(1);
     expect(again.pass).toBe(false);
+    // Drawn in two pieces with a notch between them, it is broken however deep the notch.
+    for (const depth of [4, 10, 30]) {
+      const notched = structuredClone(doc);
+      notched.shapes[0]!.geometry = {
+        kind: 'path',
+        fillRule: 'nonzero',
+        contours: [
+          {
+            start: { x: 100, y: 600 },
+            segments: [line(690, 600), line(700, 600 + depth), line(710, 600), line(1300, 600), line(1300, 1000), line(100, 1000)],
+            closed: true,
+          },
+        ],
+      };
+      const run = checkRealGeometry(notched, labels).straightRuns.find((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2 && r.cornersTouching > 0)!;
+      expect(run.anchorsInside, `a notch ${depth} deep`).toBeGreaterThanOrEqual(2);
+      expect(run.pass).toBe(false);
+    }
   });
 
   it('passes a small circle drawn whole: its coverage is counted in bins no shorter than a pixel', async () => {
