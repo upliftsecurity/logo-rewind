@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRealGeometry, countGeometryPoints, countPoints, traceOutlines, type Geometry, type Segment } from '../src/index.ts';
+import { checkRealGeometry, countGeometryPoints, countPoints, traceOutlines, type Geometry, type LabelLayer, type LogoDocument, type Point, type Segment } from '../src/index.ts';
 import { drawLabels, logo, shape, solid } from './measure-helpers.ts';
 
 const line = (x: number, y: number): Segment => ({ kind: 'line', to: { x, y } });
@@ -79,6 +79,166 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(report.straightRuns.filter((r) => !r.pass)).toHaveLength(1);
     expect(report.straightRuns.find((r) => !r.pass)!.anchorsInside).toBe(1);
     expect(report.pass).toBe(false);
+  });
+
+  it("passes a run that another shape's corner touches, fails one its own outline breaks, and keeps the longer of two runs that overlap", async () => {
+    // A bar, with a block standing on part of its top edge.
+    const doc = logo(1400, 1400, [
+      shape('bar', 1, { kind: 'rect', x: 100, y: 600, width: 1200, height: 400, rotation: 0 }, solid(200, 0, 0), 1),
+      shape('block', 2, { kind: 'rect', x: 500, y: 300, width: 300, height: 300, rotation: 0 }, solid(0, 0, 200), 2),
+    ]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const report = checkRealGeometry(doc, labels);
+    // The bar's whole top edge is one run, not the block's shorter bottom edge on it.
+    const top = report.straightRuns.find((r) => Math.abs(r.from.y - r.to.y) < 2 && r.length > 1000 && r.from.y < report.straightRuns.reduce((m, q) => Math.max(m, q.from.y), 0))!;
+    expect(top).toBeDefined();
+    expect(top.anchorsInside).toBe(0);
+    expect(top.cornersTouching).toBe(2);
+    expect(report.pass).toBe(true);
+    // Drawn in two pieces where the block stands, the bar's edge is broken.
+    const broken = structuredClone(doc);
+    broken.shapes[0]!.geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [{ start: { x: 100, y: 600 }, segments: [line(500, 600), line(1300, 600), line(1300, 1000), line(100, 1000)], closed: true }],
+    };
+    const again = checkRealGeometry(broken, labels).straightRuns.find((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2 && r.cornersTouching > 0)!;
+    // The bar's own anchor at x 500 and the block's corner there, where the run is in two pieces.
+    expect(again.anchorsInside).toBe(2);
+    expect(again.pass).toBe(false);
+    // Drawn in two pieces with a notch between them, it is broken however deep the notch.
+    for (const depth of [4, 10, 30]) {
+      const notched = structuredClone(doc);
+      notched.shapes[0]!.geometry = {
+        kind: 'path',
+        fillRule: 'nonzero',
+        contours: [
+          {
+            start: { x: 100, y: 600 },
+            segments: [line(690, 600), line(700, 600 + depth), line(710, 600), line(1300, 600), line(1300, 1000), line(100, 1000)],
+            closed: true,
+          },
+        ],
+      };
+      const run = checkRealGeometry(notched, labels).straightRuns.find((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2 && r.cornersTouching > 0)!;
+      expect(run.anchorsInside, `a notch ${depth} deep`).toBeGreaterThanOrEqual(2);
+      expect(run.pass).toBe(false);
+    }
+  });
+
+  it('passes a run another shape touches in two places', async () => {
+    // An arch standing on the bar on two feet, with background under it.
+    const arch: Geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [
+        {
+          start: { x: 500, y: 300 },
+          segments: [line(800, 300), line(800, 600), line(750, 600), line(750, 500), line(550, 500), line(550, 600), line(500, 600)],
+          closed: true,
+        },
+      ],
+    };
+    const doc = logo(1400, 1400, [
+      shape('bar', 1, { kind: 'rect', x: 100, y: 600, width: 1200, height: 400, rotation: 0 }, solid(200, 0, 0), 1),
+      shape('arch', 2, arch, solid(0, 0, 200), 2),
+    ]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const top = checkRealGeometry(doc, labels)
+      .straightRuns.filter((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2)
+      .sort((a, b) => a.from.y - b.from.y)[0]!;
+    expect(top.cornersTouching).toBe(4);
+    expect(top.anchorsInside).toBe(0);
+    expect(top.pass).toBe(true);
+  });
+
+  it("fails a run where another shape's outline along it is split, though the run's segment draws it whole", async () => {
+    const bar = shape('bar', 1, { kind: 'rect', x: 100, y: 600, width: 1200, height: 400, rotation: 0 }, solid(200, 0, 0), 1);
+    // The k-th run over 1000 px long, counting horizontal runs from the top.
+    const longRun = (result: LogoDocument, labels: LabelLayer, k: number) =>
+      checkRealGeometry(result, labels)
+        .straightRuns.filter((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2)
+        .sort((a, b) => a.from.y - b.from.y)[k]!;
+    const path = (start: Point, segments: Segment[]): Geometry => ({ kind: 'path', fillRule: 'nonzero', contours: [{ start, segments, closed: true }] });
+    // A slab on the bar sharing its whole top edge, with the slab's bottom drawn in two pieces.
+    const slab = logo(1400, 1400, [bar, shape('slab', 2, { kind: 'rect', x: 100, y: 200, width: 1200, height: 400, rotation: 0 }, solid(0, 0, 200), 2)]);
+    const slabLabels = await drawLabels(slab, 1400, 1400);
+    expect(longRun(slab, slabLabels, 1).pass).toBe(true);
+    const slabSplit = structuredClone(slab);
+    slabSplit.shapes[1]!.geometry = path({ x: 100, y: 200 }, [line(1300, 200), line(1300, 600), line(700, 600), line(100, 600)]);
+    // Below the slab's top edge.
+    const shared = longRun(slabSplit, slabLabels, 1);
+    expect(shared.coverage).toBeGreaterThanOrEqual(0.9);
+    expect(shared.anchorsInside).toBe(1);
+    expect(shared.pass).toBe(false);
+    // The block standing on the bar, with its bottom drawn in two pieces.
+    const block = logo(1400, 1400, [bar, shape('block', 2, { kind: 'rect', x: 500, y: 300, width: 300, height: 300, rotation: 0 }, solid(0, 0, 200), 2)]);
+    const blockLabels = await drawLabels(block, 1400, 1400);
+    const blockSplit = structuredClone(block);
+    blockSplit.shapes[1]!.geometry = path({ x: 500, y: 300 }, [line(800, 300), line(800, 600), line(650, 600), line(500, 600)]);
+    const standing = longRun(blockSplit, blockLabels, 0);
+    expect(standing.cornersTouching).toBe(2);
+    expect(standing.anchorsInside).toBe(1);
+    expect(standing.pass).toBe(false);
+  });
+
+  it('fails a run drawn as two pieces from two shapes, wherever they meet and whether or not they overlap', async () => {
+    const doc = logo(1400, 1400, [
+      shape('bar', 1, { kind: 'rect', x: 100, y: 600, width: 1200, height: 400, rotation: 0 }, solid(200, 0, 0), 1),
+      shape('block', 2, { kind: 'rect', x: 500, y: 300, width: 300, height: 300, rotation: 0 }, solid(0, 0, 200), 2),
+    ]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const piece = (id: string, x0: number, x1: number) =>
+      shape(id, 1, { kind: 'rect', x: x0, y: 600, width: x1 - x0, height: 400, rotation: 0 }, solid(200, 0, 0), 1);
+    // The bar's top edge: the topmost run over 1000 px long.
+    const barTop = (result: typeof doc) =>
+      checkRealGeometry(result, labels)
+        .straightRuns.filter((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2)
+        .sort((a, b) => a.from.y - b.from.y)[0]!;
+    const split = (pieces: [number, number][]) => {
+      const result = structuredClone(doc);
+      result.shapes = [...pieces.map(([x0, x1], i) => piece(`bar-${i}`, x0, x1)), result.shapes[1]!];
+      return barTop(result);
+    };
+    // Collinear pieces meeting at x 700: together they draw the whole run and
+    // neither has an anchor between its own ends.
+    const even = split([
+      [100, 700],
+      [700, 1300],
+    ]);
+    expect(even.coverage).toBeLessThan(0.9);
+    expect(even.anchorsInside).toBeGreaterThanOrEqual(2);
+    expect(even.pass).toBe(false);
+    // One piece draws over 90% of the run; where it stops, the run is still in two pieces.
+    const uneven = split([
+      [100, 1240],
+      [1240, 1300],
+    ]);
+    expect(uneven.coverage).toBeGreaterThanOrEqual(0.9);
+    expect(uneven.cornersTouching).toBe(2);
+    expect(uneven.anchorsInside).toBe(2);
+    expect(uneven.pass).toBe(false);
+    // Overlapping pieces cross each other's ends, but neither is the run's one segment.
+    const overlapping = split([
+      [100, 760],
+      [640, 1300],
+    ]);
+    expect(overlapping.coverage).toBeLessThan(0.9);
+    expect(overlapping.pass).toBe(false);
+    // The bar drawn whole, with the block's corners touching its edge, passes.
+    expect(split([[100, 1300]]).pass).toBe(true);
+  });
+
+  it('passes a small circle drawn whole: its coverage is counted in bins no shorter than a pixel', async () => {
+    const doc = logo(1400, 1400, [
+      shape('square', 1, { kind: 'rect', x: 100, y: 100, width: 1200, height: 1200, rotation: 0 }, solid(200, 0, 0), 1),
+      shape('dot', 2, { kind: 'circle', cx: 700, cy: 700, r: 20 }, solid(0, 0, 200), 2),
+    ]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const report = checkRealGeometry(doc, labels);
+    const dot = report.circles.find((c) => Math.abs(c.r - 20 * (1024 / 1200)) < 2)!;
+    expect(dot.coverage).toBeGreaterThan(0.95);
+    expect(dot.pass).toBe(true);
   });
 
   it('fails a straight side drawn as a curve', async () => {

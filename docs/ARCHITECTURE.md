@@ -100,6 +100,24 @@ connector) gets the same results.
   and in the browser (`apps/web/e2e/trace.spec.ts`), and measured against
   the original beside their shape-label maps drawn pixel for pixel
   (`packages/fixtures/src/trace.ts`).
+- **Fitting.** The `fit` step (`fitStep`, code in `packages/engine/src/fit/`)
+  puts exact geometry in place of the traced outlines, fitted to the
+  shape-label map itself rather than to the trace (see
+  [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Fitting"). It splits the map's
+  outlines into boundaries, each a line of pixel edges between two regions,
+  ending where three or more meet (`graph.ts`), and fits each boundary once,
+  so two shapes that touch draw the same curve. On each boundary it first
+  places the umbrella's straight runs and circles, found on the measuring
+  frame exactly as the real-geometry check finds them (`features.ts`), so
+  the fit draws what the check looks for. Then it finds the corners and the
+  knots between pieces, makes each stretch between corners that fits a line
+  or a circle one line or one arc (`knots.ts`), and fits the rest with the
+  fewest cubic Béziers within tolerance, joined smoothly (`draw.ts`). A shape
+  whose outline is one circle, ellipse, rectangle or rounded rectangle
+  becomes that typed shape (`typed.ts`). The step needs no tracer of its
+  own and runs on any traced version. The test logos are fitted in Node
+  (`packages/fixtures/test/fit.test.ts`) and measured as traces are, against
+  the targets in `packages/fixtures/src/fit.ts`.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark
