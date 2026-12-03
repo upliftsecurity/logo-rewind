@@ -7,7 +7,7 @@ import { documentToSvg, shapeId, svgToDocument, traceStep, validateDocument, typ
 import { fixtureIds } from '../src/node.ts';
 import { separationLabels } from '../src/separation.ts';
 import { TRACE_BEHIND, TRACE_MEETS_TARGET, TRACE_TIME_SHARE, measureTrace } from '../src/trace.ts';
-import { corrected, digest, separation } from './separated.ts';
+import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
 
 const rasterizer = new NodeRasterizer();
 
@@ -65,9 +65,10 @@ describe('tracing the test logos', { timeout: 600_000 }, () => {
     expect({ edges: t.edges.pass, falseEdges: t.falseEdges.pass, shapes: t.shapes.every((s) => s.iouPass !== false) }).toEqual({ edges: true, falseEdges: true, shapes: true });
   });
 
-  test.each(ids)(`%s: tracing, VTracer's loading included, takes at most ${TRACE_TIME_SHARE * 100}% of the time separating takes`, (id) => {
-    const { ms } = trace(id);
-    expect(ms).toBeLessThanOrEqual(TRACE_TIME_SHARE * separation(id).ms);
+  test.each(ids)(`%s: tracing, VTracer's loading included, takes at most ${TRACE_TIME_SHARE * 100}% of the time separating takes, each the fastest of ${TIMED_ROUNDS} runs`, (id) => {
+    const input = corrected(id);
+    const { step, separating } = fastestRuns(id, trace(id).ms, () => timed(() => traceStep(loadTracer()).run(input, {})));
+    expect(step, `tracing ${Math.round(step)} ms, separating ${Math.round(separating)} ms`).toBeLessThanOrEqual(TRACE_TIME_SHARE * separating);
   });
 
   test.each(ids)('%s: the trace reads back exactly from its SVG form, shapes, labels and layers', (id) => {

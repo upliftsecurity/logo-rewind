@@ -40,7 +40,7 @@ import { REPAINT_TIME_SHARE, colorJudgedLabels, complexLabels, glowAloneGap, glo
 import { labelAt, separationLabels } from '../src/separation.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, TINT, TINT_SIZES, continuationsShow } from '../src/stack.ts';
 import { TRACE_MEETS_TARGET } from '../src/trace.ts';
-import { corrected, digest, separation } from './separated.ts';
+import { TIMED_ROUNDS, corrected, digest, fastestRuns, separation, timed } from './separated.ts';
 
 const rasterizer = new NodeRasterizer();
 const tracer = loadTracer();
@@ -416,7 +416,9 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
     expect(document.shapes.filter((s) => s.id !== star.id)).toEqual(doc.shapes.filter((s) => s.id !== star.id));
   });
 
-  test.each(ids)(`%s: repainting takes at most ${REPAINT_TIME_SHARE * 100}% of the time separating takes`, (id) => {
-    expect(repaint(id).ms).toBeLessThanOrEqual(REPAINT_TIME_SHARE * separation(id).ms);
+  test.each(ids)(`%s: repainting takes at most ${REPAINT_TIME_SHARE * 100}% of the time separating takes, each the fastest of ${TIMED_ROUNDS} runs`, (id) => {
+    const { fitted, ms } = repaint(id);
+    const { step, separating } = fastestRuns(id, ms, () => timed(() => repaintAndReport(fitted)));
+    expect(step, `repainting ${Math.round(step)} ms, separating ${Math.round(separating)} ms`).toBeLessThanOrEqual(REPAINT_TIME_SHARE * separating);
   });
 });

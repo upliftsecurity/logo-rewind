@@ -1,11 +1,12 @@
-// Steps the tracing and fitting tests share: reading the open version out of
-// the engine's worker, timing a step as the visitor waits for it, clicking
-// shapes on the picture, and phase 2's corrections made on the shape map.
+// Steps the tracing, fitting and repainting tests share: reading the open
+// version out of the engine's worker, timing a step as the visitor waits for
+// it, against separation too, clicking shapes on the picture, and phase 2's
+// corrections made on the shape map.
 import { expect, type Page } from '@playwright/test';
 import { svgToDocument, type LogoDocument } from '@logo-rewind/engine';
 import { SEPARATION_CORRECTIONS, framePoint, labelAt } from '@logo-rewind/fixtures';
 import { loadManifest } from '@logo-rewind/fixtures/node';
-import { shown } from './history-helpers.ts';
+import { at, shown } from './history-helpers.ts';
 
 export const currentLabel = (page: Page) => page.locator('[data-testid=version][data-current=true]');
 
@@ -45,6 +46,44 @@ export function timedStep(page: Page, button: string, label: RegExp): Promise<nu
       }),
     { button, source: label.source, flags: label.flags },
   );
+}
+
+/** Goes to a version, chosen in the history, and waits until it is shown. */
+export async function goTo(page: Page, version: string) {
+  await page.locator(`[data-testid=version][data-version="${version}"]`).getByRole('button').click();
+  await at(page, version);
+}
+
+/** How many times a timing check runs a step and separation. */
+export const TIMED_ROUNDS = 3;
+
+/**
+ * A step's time and separation's, as the visitor waits for each, ms, each
+ * the fastest of TIMED_ROUNDS runs. The first runs are the ones the test
+ * already made (`first`); the rest are taken in turn, separating the opened
+ * version again and then running the step on the version it ran on, each a
+ * branch in the history, so load from other tests running alongside slows
+ * both alike. A timing check compares the two at the share it always has:
+ * one slow run no longer decides it. Ends on the last version the step made.
+ */
+export async function fastestRuns(
+  page: Page,
+  first: { step: number; separating: number },
+  versions: { opened: string; from: string },
+  step: { button: string; label: RegExp },
+): Promise<{ step: number; separating: number; runs: string }> {
+  const steps = [first.step];
+  const separating = [first.separating];
+  for (let round = 1; round < TIMED_ROUNDS; round++) {
+    await goTo(page, versions.opened);
+    separating.push(await timedStep(page, 'separate', /^Separated into \d+ shapes?$/));
+    await shown(page);
+    await goTo(page, versions.from);
+    steps.push(await timedStep(page, step.button, step.label));
+    await shown(page);
+  }
+  const ms = (runs: number[]) => runs.map((t) => Math.round(t)).join(', ');
+  return { step: Math.min(...steps), separating: Math.min(...separating), runs: `separating ${ms(separating)} ms; ${step.button} ${ms(steps)} ms` };
 }
 
 /**

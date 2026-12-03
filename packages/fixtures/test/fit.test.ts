@@ -30,7 +30,7 @@ import { ARC_ALONG_EDGE, FIT_BEHIND, FIT_TIME_SHARE, circularArcs, edgeOnCircle,
 import { fixtureIds } from '../src/node.ts';
 import { separationLabels } from '../src/separation.ts';
 import { TRACE_MEETS_TARGET, measureTrace } from '../src/trace.ts';
-import { corrected, digest, separation } from './separated.ts';
+import { TIMED_ROUNDS, corrected, digest, fastestRuns, separation, timed } from './separated.ts';
 
 const rasterizer = new NodeRasterizer();
 const tracer = loadTracer();
@@ -261,7 +261,9 @@ describe('fitting the test logos', { timeout: 600_000 }, () => {
     expect(digest(document)).toStrictEqual(digest(doc));
   });
 
-  test.each(ids)(`%s: fitting takes at most ${FIT_TIME_SHARE * 100}% of the time separating takes`, (id) => {
-    expect(fit(id).ms).toBeLessThanOrEqual(FIT_TIME_SHARE * separation(id).ms);
+  test.each(ids)(`%s: fitting takes at most ${FIT_TIME_SHARE * 100}% of the time separating takes, each the fastest of ${TIMED_ROUNDS} runs`, (id) => {
+    const { traced, ms } = fit(id);
+    const { step, separating } = fastestRuns(id, ms, () => timed(() => fitStep.run(traced, {})));
+    expect(step, `fitting ${Math.round(step)} ms, separating ${Math.round(separating)} ms`).toBeLessThanOrEqual(FIT_TIME_SHARE * separating);
   });
 });

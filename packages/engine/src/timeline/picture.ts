@@ -1,10 +1,14 @@
 // What a version looks like, for the timeline and for comparing versions:
-// its shapes once it has any; before that, its shape-label map with each
-// shape in its flat colour; before that, the opened image.
+// its shapes once it has any, with their flat version beside them; before
+// that, its shape-label map with each shape in its flat colour; before that,
+// the opened image.
 import type { Bounds, Color, FillRule, ImageLayer, LabelLayer, LogoDocument, Matrix, RgbaImage, SeparationWarning, Shape } from '../model/types.ts';
 import { shapeBounds } from '../export/frame.ts';
 import { LETTERING_FLAG } from '../fit/lettering.ts';
+import { flatVersion } from '../model/flat.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
+import { solidInFlat } from '../repaint/by-hand.ts';
+import { REPAINT } from '../repaint/repaint.ts';
 import { geometryTransform } from '../model/geometry.ts';
 import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
@@ -14,12 +18,14 @@ import { documentToSvg } from '../svg/write.ts';
 export type PictureContent =
   /**
    * The shapes as SVG with no raster layers or regions, drawn to fill the
-   * logo's coordinate space, and how many there are. `shapes` are their
-   * outlines, back to front, so a viewer can tell which shape is under a
-   * point (the frontmost whose outline holds it) and mark shapes;
-   * `lettering` is the shapes of each region flagged lettering, by id.
+   * logo's coordinate space, and how many there are; `flatSvg` is the same
+   * for its flat version (flatVersion), each shape in its one flat colour.
+   * `shapes` are their outlines, back to front, so a viewer can tell which
+   * shape is under a point (the frontmost whose outline holds it) and mark
+   * shapes; `lettering` is the shapes of each region flagged lettering, and
+   * `complexShading` the shapes repainting flagged as complex shading, by id.
    */
-  | { kind: 'shapes'; svg: string; count: number; shapes: PictureShape[]; lettering: string[][] }
+  | { kind: 'shapes'; svg: string; flatSvg: string; count: number; shapes: PictureShape[]; lettering: string[][]; complexShading: string[] }
   /**
    * The shape-label map: each shape in its flat colour, the background in the
    * document's background colour. `labels` is the map itself, the same size
@@ -42,6 +48,16 @@ export interface PictureShape {
   fillRule: FillRule;
   /** Its outline's bounding box in logo coordinates; null for an empty outline. */
   box: Bounds | null;
+  /** Its flat colour, the one it has in the flat version. */
+  flat: Color;
+  /**
+   * How it is painted: 'flat', solid in its flat colour; 'gradient', with a
+   * gradient of its own; 'other', solid in another colour, or with a gradient
+   * it shares.
+   */
+  paint: 'flat' | 'gradient' | 'other';
+  /** Whether it has a gradient of its own to be painted with by hand: the one it is painted with, or the one repainting fitted it. */
+  hasGradient: boolean;
 }
 
 /** A shape-label map's numbers: 0 for background, one number per shape. */
@@ -71,10 +87,13 @@ export interface VersionPicture {
 export function versionPicture(doc: LogoDocument): VersionPicture {
   const base = { width: doc.width, height: doc.height, background: doc.background, placement: sourcePlacement(doc) };
   if (doc.shapes.length > 0) {
-    const svg = documentToSvg({ ...doc, layers: [], regions: [] });
+    const shown = { ...doc, layers: [], regions: [] };
+    const svg = documentToSvg(shown);
+    const flatSvg = documentToSvg(flatVersion(shown));
     const shapes = [...doc.shapes].sort((a, b) => a.order - b.order).map(pictureShape);
     const lettering = doc.regions.filter((r) => r.flags.includes(LETTERING_FLAG)).map((r) => [...r.shapeIds]);
-    return { ...base, content: { kind: 'shapes', svg, count: doc.shapes.length, shapes, lettering } };
+    const complexShading = [...new Set(doc.regions.filter((r) => r.flags.includes(REPAINT.COMPLEX)).flatMap((r) => r.shapeIds))];
+    return { ...base, content: { kind: 'shapes', svg, flatSvg, count: doc.shapes.length, shapes, lettering, complexShading } };
   }
   const labels = shapeMapLayer(doc);
   if (labels) {
@@ -97,6 +116,9 @@ function pictureShape(s: Shape): PictureShape {
     d: formatPathData(contours),
     fillRule: outline.kind === 'path' ? outline.fillRule : 'nonzero',
     box: shapeBounds(g),
+    flat: { ...s.flat.color },
+    paint: solidInFlat(s) ? 'flat' : s.paint.kind === 'gradient' ? 'gradient' : 'other',
+    hasGradient: s.paint.kind === 'gradient' || s.fitted !== undefined,
   };
 }
 

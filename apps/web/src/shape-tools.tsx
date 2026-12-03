@@ -1,10 +1,22 @@
 // Separating the logo into shapes, correcting the split, tracing the
-// shapes' outlines, fitting them, and flagging lettering by hand: the
-// panel's buttons, and what's drawn over the picture to pick shapes, cut
-// one, and show the lettering.
+// shapes' outlines, fitting them, flagging lettering by hand, repainting
+// the shapes and painting them by hand: the panel's buttons, and what's
+// drawn over the picture to pick shapes, cut one, and mark the lettering
+// and complex shading.
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { VersionPicture } from '@logo-rewind/engine';
-import { flagChoices, letteringBoxes, letteringLine, shapeAtPoint, shapeNames, type ShapesContent } from './fitted-shapes.ts';
+import type { Bounds, VersionPicture } from '@logo-rewind/engine';
+import {
+  complexBoxes,
+  complexLine,
+  flagChoices,
+  letteringBoxes,
+  letteringLine,
+  paintChoices,
+  shapeAtPoint,
+  shapeNames,
+  startingColor,
+  type ShapesContent,
+} from './fitted-shapes.ts';
 import { pictureSize, pixelCanvas } from './picture.ts';
 import { ACCENT, listNumbers, shapeAt, shapeCount, shapeOverlay, warningLines, type ShapeMapContent } from './shape-map.ts';
 
@@ -18,6 +30,10 @@ export interface ShapeToolsProps {
   fitted: boolean;
   /** On fitted shapes, the shapes selected, by id, in the order chosen. */
   chosen: readonly string[];
+  /** Whether the version's shapes are repainted: a repaint made it or a version it was made from. */
+  repainted: boolean;
+  /** On repainted shapes, whether the picture shows the flat version. */
+  flat: boolean;
   /** Whether a request is out: nothing new starts until it is answered. */
   busy: boolean;
   onSeparate: () => void;
@@ -28,9 +44,17 @@ export interface ShapeToolsProps {
   onFit: () => void;
   /** Flags the shapes chosen as lettering, or as not lettering. */
   onFlag: (lettering: boolean) => void;
+  onRepaint: () => void;
+  /** Shows the version with its gradients, or flat. */
+  onView: (flat: boolean) => void;
+  /** Paints the shapes chosen with their gradients, or solid in their flat colours. */
+  onPaint: (gradient: boolean) => void;
+  /** Sets the flat colour of the shapes chosen, `#rrggbb`. */
+  onFlatColor: (color: string) => void;
 }
 
-export function ShapeTools({ picture, selected, cutting, fitted, chosen, busy, onSeparate, onMerge, onCut, onClear, onTrace, onFit, onFlag }: ShapeToolsProps) {
+export function ShapeTools(props: ShapeToolsProps) {
+  const { picture, selected, cutting, fitted, chosen, repainted, flat, busy, onSeparate, onMerge, onCut, onClear, onTrace, onFit, onFlag, onRepaint, onView, onPaint, onFlatColor } = props;
   const { content } = picture;
   // Counted once per map: it holds a number for every pixel.
   const n = useMemo(() => (content.kind === 'shape-map' ? shapeCount(content) : 0), [content]);
@@ -70,6 +94,20 @@ export function ShapeTools({ picture, selected, cutting, fitted, chosen, busy, o
         <p data-testid="shape-count">{content.count === 1 ? '1 shape' : `${content.count} shapes`}</p>
         <p data-testid="lettering">{letteringLine(content)}</p>
         {content.lettering.some((line) => line.length > 0) && <p class="hint">Lettering is tidied like any other shape, not matched to a font.</p>}
+        {repainted && (
+          <>
+            <p data-testid="complex-shading">{complexLine(content)}</p>
+            <fieldset class="view-switch" data-testid="view-switch">
+              <legend>Show the logo</legend>
+              <label>
+                <input type="radio" name="paint-view" data-testid="view-gradient" checked={!flat} onChange={() => onView(false)} /> With its gradients
+              </label>
+              <label>
+                <input type="radio" name="paint-view" data-testid="view-flat" checked={flat} onChange={() => onView(true)} /> Flat, one colour per shape
+              </label>
+            </fieldset>
+          </>
+        )}
         <p class="hint" data-testid="shape-hint">
           {chosen.length ? `Selected: ${shapeNames(content, chosen)}.` : 'Click a shape to select it, and Shift-click to select more.'}
         </p>
@@ -84,6 +122,16 @@ export function ShapeTools({ picture, selected, cutting, fitted, chosen, busy, o
             Clear
           </button>
         </div>
+        {repainted ? (
+          <PaintByHand key={chosen.join(' ')} content={content} chosen={chosen} busy={busy} onPaint={onPaint} onFlatColor={onFlatColor} />
+        ) : (
+          <div class="shape-trace">
+            <p class="hint">Next, repaint the shapes: each gets its colour or fade back, any glow is drawn over the shapes it lies on, and a flat version is kept for small sizes.</p>
+            <button type="button" data-testid="repaint" disabled={busy} title="Paint each shape as it is painted in the original" onClick={onRepaint}>
+              Repaint
+            </button>
+          </div>
+        )}
         <p class="hint">To merge or split shapes, go back to the shape map in the history, change it there, then trace and fit again.</p>
       </section>
     );
@@ -138,6 +186,50 @@ export function ShapeTools({ picture, selected, cutting, fitted, chosen, busy, o
     </section>
   );
 }
+
+interface PaintByHandProps {
+  content: ShapesContent;
+  chosen: readonly string[];
+  busy: boolean;
+  onPaint: (gradient: boolean) => void;
+  onFlatColor: (color: string) => void;
+}
+
+/** Painting the shapes selected solid or with their gradients, and giving them a flat colour. Made again for each selection, starting from its first shape's flat colour. */
+function PaintByHand({ content, chosen, busy, onPaint, onFlatColor }: PaintByHandProps) {
+  const [color, setColor] = useState(() => startingColor(content, chosen));
+  const can = paintChoices(content, chosen, color);
+  const none = can.noGradient.length;
+  return (
+    <div class="paint-by-hand" data-testid="paint-by-hand">
+      <p class="hint">Paint the shapes selected solid in their flat colours, or with their gradients, or give them a new flat colour.</p>
+      <div class="shape-actions">
+        <button type="button" data-testid="paint-solid" disabled={busy || !can.solid} title="Paint the selected shapes solid, each in its flat colour" onClick={() => onPaint(false)}>
+          Paint solid
+        </button>
+        <button type="button" data-testid="paint-gradient" disabled={busy || !can.gradient} title="Paint the selected shapes with their gradients" onClick={() => onPaint(true)}>
+          Paint with gradient
+        </button>
+      </div>
+      {none > 0 && (
+        <p class="hint" data-testid="no-gradient">
+          {capitalise(shapeNames(content, can.noGradient))} {none === 1 ? 'has' : 'have'} no gradient to switch to.
+        </p>
+      )}
+      <div class="shape-actions flat-color">
+        <label>
+          Flat colour{' '}
+          <input type="color" data-testid="flat-color" value={color} disabled={!chosen.length} onInput={(e) => setColor(e.currentTarget.value)} />
+        </label>
+        <button type="button" data-testid="set-flat-color" disabled={busy || !can.color} title="Give the selected shapes this flat colour" onClick={() => onFlatColor(color)}>
+          Set flat colour
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export interface ShapeMapOverlayProps {
   picture: VersionPicture;
@@ -231,12 +323,13 @@ export interface ShapesOverlayProps {
   onPick: ((shape: string, add: boolean) => void) | null;
 }
 
-/** Over a version's shapes: a box round each line of lettering and, where shapes can be picked, the ones selected. */
+/** Over a version's shapes: a box round each line of lettering and each shape flagged as complex shading and, where shapes can be picked, the ones selected. */
 export function ShapesOverlay({ picture, content, chosen, onPick }: ShapesOverlayProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { width, height, scale } = pictureSize(picture);
   const paths = useMemo(() => content.shapes.map((s) => new Path2D(s.d)), [content]);
   const boxes = useMemo(() => letteringBoxes(content), [content]);
+  const complex = useMemo(() => complexBoxes(content), [content]);
 
   // Drawn again when the canvas comes on the page: it is there only while shapes can be picked.
   useLayoutEffect(() => {
@@ -284,21 +377,22 @@ export function ShapesOverlay({ picture, content, chosen, onPick }: ShapesOverla
       )}
       <div class="marks">
         {boxes.map((b, i) => (
-          <div
-            key={i}
-            class="lettering-box"
-            data-testid="lettering-box"
-            role="img"
-            aria-label="Lettering"
-            style={{
-              left: `${(b.x / picture.width) * 100}%`,
-              top: `${(b.y / picture.height) * 100}%`,
-              width: `${(b.width / picture.width) * 100}%`,
-              height: `${(b.height / picture.height) * 100}%`,
-            }}
-          />
+          <div key={`lettering-${i}`} class="lettering-box" data-testid="lettering-box" role="img" aria-label="Lettering" style={placed(b, picture)} />
+        ))}
+        {complex.map((b, i) => (
+          <div key={`complex-${i}`} class="complex-box" data-testid="complex-mark" role="img" aria-label="Complex shading" style={placed(b, picture)} />
         ))}
       </div>
     </>
   );
+}
+
+/** Where a box in logo coordinates sits on the picture, as shares of its size. */
+function placed(b: Bounds, picture: VersionPicture) {
+  return {
+    left: `${(b.x / picture.width) * 100}%`,
+    top: `${(b.y / picture.height) * 100}%`,
+    width: `${(b.width / picture.width) * 100}%`,
+    height: `${(b.height / picture.height) * 100}%`,
+  };
 }

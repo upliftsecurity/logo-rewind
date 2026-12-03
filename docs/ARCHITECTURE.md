@@ -157,7 +157,8 @@ connector) gets the same results.
   are fitted to the colour the glow's layer shows over its shapes, one more
   while its shapes, fitted under it, can't meet the colour target. The test
   logos are repainted and checked in Node
-  (`packages/fixtures/test/repaint.test.ts`) against the limits in
+  (`packages/fixtures/test/repaint.test.ts`) and in the browser
+  (`apps/web/e2e/repaint.spec.ts`) against the limits in
   `packages/fixtures/src/repaint.ts`. A shape it paints solid keeps the
   gradient it would take otherwise. The `paint-solid`, `paint-gradient` and
   `set-flat-color` steps (`repaint/by-hand.ts`) switch a shape between solid,
@@ -305,6 +306,17 @@ no DOM or canvas globals exist while the engine works.
   shape whose outline holds the point (the picture's `shapes`, see
   `versionPicture()`). The panel flags the shapes selected as lettering or
   unflags them, each a step.
+  A fitted version offers Repaint (the `repaint` step). On a repainted
+  version (made by a repaint, or from a version a repaint made), the picture
+  boxes each shape flagged as complex shading and the panel names them. The
+  panel switches the picture between the logo with its gradients and its
+  flat version (the picture's `flatSvg`); a switch to another logo shows it
+  with its gradients again. The shapes selected can be painted solid, in
+  their flat colours, or with their gradients, and given a new flat colour,
+  each a step (`paint-solid`, `paint-gradient`, `set-flat-color`). Each is
+  offered only when it would change something; painting with gradients
+  waits until every shape selected has one, and the panel names those
+  without one.
 - **Comparing versions.** Marking two versions in the history panel shows
   them side by side, or one over the other at an adjustable opacity or as
   differences only. Both are drawn on the opened image's frame: each
