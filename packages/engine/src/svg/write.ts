@@ -1,4 +1,4 @@
-import type { Geometry, Glow, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, SeparationWarning, Shape, SolidPaint } from '../model/types.ts';
+import type { AcceptedSuggestion, Geometry, Glow, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, SeparationWarning, Shape, SolidPaint } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
 import { geometryTransform, rotationCenter } from '../model/geometry.ts';
 import { glowsByTopShape } from '../model/glow.ts';
@@ -200,6 +200,25 @@ function glowElement(g: Glow): XmlElement {
   );
 }
 
+/**
+ * An accepted suggestion: its constraints, each naming its pieces as the two
+ * labels either side and a point, four numbers a piece, pieces separated by
+ * commas.
+ */
+function acceptedElement(a: AcceptedSuggestion): XmlElement {
+  return element(
+    'lr:suggestion',
+    { 'lr:id': a.id, label: a.label },
+    a.constraints.map((c) =>
+      element('lr:constraint', {
+        kind: c.kind,
+        angle: c.kind === 'direction' ? n(c.angle) : undefined,
+        pieces: c.pieces.map((p) => `${p.labels[0]} ${p.labels[1]} ${n(p.at.x)} ${n(p.at.y)}`).join(', '),
+      }),
+    ),
+  );
+}
+
 // Layer and region ids are written as lr:id, not id: a plain id attribute is
 // an element ID to browsers even in metadata, and could capture a url(#...)
 // meant for a gradient.
@@ -234,6 +253,7 @@ export function documentToSvg(doc: LogoDocument): string {
       ),
     );
   }
+  if (doc.accepted?.length) meta.push(element('lr:accepted', {}, doc.accepted.map(acceptedElement)));
   if (meta.length) children.push(element('metadata', {}, meta));
 
   const shapes = [...doc.shapes].sort((a, b) => a.order - b.order);

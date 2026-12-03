@@ -596,3 +596,25 @@ export function ellipseAt(e: Ellipse, t: number): Point {
   const v = e.ry * Math.sin(t);
   return { x: e.cx + u * cos - v * sin, y: e.cy + u * sin + v * cos };
 }
+
+/** The point of an ellipse nearest p (Newton on its parameter, as ellipseDistance). */
+export function ellipseNearest(E: Ellipse, p: Point): Point {
+  const cos = Math.cos(E.angle);
+  const sin = Math.sin(E.angle);
+  const u = (p.x - E.cx) * cos + (p.y - E.cy) * sin;
+  const v = -(p.x - E.cx) * sin + (p.y - E.cy) * cos;
+  let t = Math.atan2(E.rx * v, E.ry * u);
+  for (let it = 0; it < 30; it++) {
+    const ct = Math.cos(t);
+    const st = Math.sin(t);
+    const f = (E.rx * E.rx - E.ry * E.ry) * st * ct - u * E.rx * st + v * E.ry * ct;
+    const df = (E.rx * E.rx - E.ry * E.ry) * (ct * ct - st * st) - u * E.rx * ct - v * E.ry * st;
+    if (Math.abs(df) < 1e-15) break;
+    const dt = f / df;
+    t -= dt;
+    if (Math.abs(dt) < 1e-15) break;
+  }
+  const a = E.rx * Math.cos(t);
+  const b = E.ry * Math.sin(t);
+  return { x: E.cx + a * cos - b * sin, y: E.cy + a * sin + b * cos };
+}

@@ -1,5 +1,8 @@
 import type {
+  AcceptedSuggestion,
   Color,
+  Constraint,
+  ConstraintKind,
   Geometry,
   Glow,
   Gradient,
@@ -9,6 +12,7 @@ import type {
   LogoDocument,
   Matrix,
   Paint,
+  PieceRef,
   RasterLayer,
   Region,
   SeparationWarning,
@@ -162,11 +166,13 @@ class Reader {
     };
     let layers: RasterLayer[] = [];
     let regions: Region[] = [];
+    let accepted: AcceptedSuggestion[] = [];
     for (const child of root.children) {
       if (child.type !== 'element') continue;
       if (localName(child.name) === 'metadata') {
         layers = this.readLayers(child);
         regions = this.readRegions(child);
+        accepted = this.readAccepted(child);
       }
     }
     this.walk(root, inherited, true);
@@ -197,6 +203,7 @@ class Reader {
       return kept.length ? [{ ...g, shapeIds: kept }] : [];
     });
     if (glows.length) document.glows = glows;
+    if (accepted.length) document.accepted = accepted;
     return { document, warnings: [...this.warnings] };
   }
 
@@ -330,6 +337,46 @@ class Reader {
       });
     }
     return paints;
+  }
+
+  /** The accepted suggestions (lr:accepted), in id order; one that is incomplete or of an unknown kind is left out with a warning. */
+  private readAccepted(metadata: XmlElement): AcceptedSuggestion[] {
+    const out: AcceptedSuggestion[] = [];
+    const kinds: readonly string[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre'];
+    for (const group of metadata.children) {
+      if (group.type !== 'element' || !this.isLr(group, 'accepted')) continue;
+      for (const el of group.children) {
+        if (el.type !== 'element' || !this.isLr(el, 'suggestion')) continue;
+        const id = this.lrAttr(el, 'id');
+        const label = el.attributes.get('label');
+        const constraints: Constraint[] = [];
+        let ok = id !== undefined && label !== undefined;
+        for (const c of el.children) {
+          if (c.type !== 'element' || !this.isLr(c, 'constraint')) continue;
+          const kind = c.attributes.get('kind') ?? '';
+          const pieces = (c.attributes.get('pieces') ?? '').split(',').map((part) => {
+            const v = part.trim().split(/\s+/).map(Number);
+            return v.length === 4 && v.every(Number.isFinite) ? { labels: [v[0]!, v[1]!] as [number, number], at: { x: v[2]!, y: v[3]! } } : null;
+          });
+          if (!kinds.includes(kind) || !pieces.length || pieces.some((p) => !p)) {
+            ok = false;
+            continue;
+          }
+          const ps = pieces as PieceRef[];
+          if (kind === 'direction') {
+            const angle = Number(c.attributes.get('angle'));
+            if (angle !== 0 && angle !== 45 && angle !== 90 && angle !== 135) ok = false;
+            else constraints.push({ kind, angle, pieces: ps });
+          } else constraints.push({ kind: kind as Exclude<ConstraintKind, 'direction'>, pieces: ps });
+        }
+        if (!ok || !constraints.length) {
+          this.warn(`The accepted suggestion "${id ?? '?'}" is incomplete or of an unknown kind and was left out`);
+          continue;
+        }
+        out.push({ id: id!, label: label!, constraints });
+      }
+    }
+    return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
   private readRegions(metadata: XmlElement): Region[] {

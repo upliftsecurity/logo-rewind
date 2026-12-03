@@ -1,0 +1,323 @@
+// Accepting suggestions on the test logos (#7, pull request 1): each
+// separated and corrected as phase 2's tests do, traced, fitted and stacked
+// as phase 4's do, and repainted as phase 4b's do, then solved with
+// hand-written suggestions (HAND_SUGGESTIONS), each on its own and all
+// together. Each holds exactly; the result depends only on the set; the same
+// shapes touch and the painting order stays; the lettering doesn't change;
+// #6's stacking and seam checks and #13's glow checks pass on the solved
+// logo, along shared boundaries at tab sizes judged against the logo unsolved
+// too (solvedSeamCeiling); paint only moves with its outlines; the steps
+// replay and the SVG form reads back; and accepting takes no longer than
+// separating. Every check runs on each suggestion on its own and on all
+// together, but #6's check that the stacked shapes are the cut shapes with
+// their continuations, which runs on all together: it takes minutes a logo.
+import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
+import { describe, expect, test } from 'vitest';
+import {
+  StepRegistry,
+  acceptSuggestion,
+  acceptSuggestionStep,
+  documentToSvg,
+  fitAndStack,
+  localBounds,
+  ownGradientToLogoSpace,
+  repaintShapes,
+  revertSuggestion,
+  revertSuggestionStep,
+  seamsAlongBoundaries,
+  seamsInside,
+  sharedBoundarySites,
+  solveAndStack,
+  svgToDocument,
+  traceStep,
+  typedToPath,
+  withoutGlows,
+  type AcceptedSuggestion,
+  type Gradient,
+  type LogoDocument,
+  type Matrix,
+  type SolveAndStack,
+} from '@logo-rewind/engine';
+import { fixtureIds, loadManifest } from '../src/node.ts';
+import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src/repaint.ts';
+import { HAND_SUGGESTIONS, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVE_TIME_SHARE, constraintMiss, framedTogether, solvedSeamCeiling, touchingShapes } from '../src/solve.ts';
+import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
+import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
+
+const rasterizer = new NodeRasterizer();
+const tracer = loadTracer();
+/**
+ * Collects garbage, and lets the event loop turn so the pixels the rasterizer
+ * read are let go: they lie outside the JavaScript heap, where they don't
+ * prompt a collection, and are freed only once one has run.
+ */
+async function collect(): Promise<void> {
+  (globalThis as { gc?: () => void }).gc!();
+  await new Promise((done) => setImmediate(done));
+}
+
+const repainted = new Map<string, LogoDocument>();
+/** The logo fitted, stacked and repainted: what suggestions are accepted on. */
+function repaint(id: string): LogoDocument {
+  let doc = repainted.get(id);
+  if (!doc) {
+    const fitted = { ...fitAndStack({ ...traceStep(tracer).run(corrected(id), {}), version: `${id}-traced` }).stacked, version: `${id}-fitted` };
+    doc = { ...repaintShapes(fitted), version: `${id}-repainted` };
+    repainted.set(id, doc);
+  }
+  return doc;
+}
+
+const solvedSets = new Map<string, { s: SolveAndStack; ms: number }>();
+/** The repainted logo solved with a set of its hand-written suggestions, and how long that took. */
+function solved(id: string, set: readonly AcceptedSuggestion[]): { s: SolveAndStack; ms: number } {
+  const key = `${id}:${set.map((a) => a.id).join('+')}`;
+  let out = solvedSets.get(key);
+  if (!out) {
+    let s!: SolveAndStack;
+    const ms = timed(() => (s = solveAndStack(repaint(id), set)));
+    out = { s, ms: ms };
+    solvedSets.set(key, out);
+  }
+  return out;
+}
+
+/** Each suggestion on its own, then all of them together. */
+const sets = (id: string) => [...HAND_SUGGESTIONS[id]!.map((a) => [a]), HAND_SUGGESTIONS[id]!];
+const named = (set: readonly AcceptedSuggestion[]) => set.map((a) => a.id).join(' + ');
+
+/** The largest difference between any two numbers in the same place in two values; Infinity where they differ otherwise. */
+function maxDiff(a: unknown, b: unknown): number {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b);
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return a === b ? 0 : Infinity;
+  const ka = Object.keys(a as object);
+  const kb = Object.keys(b as object);
+  if (ka.length !== kb.length || ka.some((k) => !kb.includes(k))) return Infinity;
+  return Math.max(0, ...ka.map((k) => maxDiff((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])));
+}
+const comparable = (d: LogoDocument) => digest({ ...d, version: '' });
+
+/** The box of a geometry in logo coordinates. */
+const boxOf = (g: Parameters<typeof typedToPath>[0]) => localBounds(typedToPath(g))!;
+
+/** A gradient's transform in logo coordinates, as the map from its own coordinates. */
+const placed = (g: Gradient): Matrix => g.transform ?? [1, 0, 0, 1, 0, 0];
+
+describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () => {
+  const ids = fixtureIds();
+
+  test.each(ids)('%s: with none accepted, solving gives the repainted logo', (id) => {
+    const doc = repaint(id);
+    expect(maxDiff(comparable(solved(id, []).s.stacked), comparable(doc))).toBe(0);
+  });
+
+  test.each(ids)(`%s: each hand-written suggestion, on its own and all together, holds within ${SOLVED_EXACT} px`, (id) => {
+    for (const set of sets(id)) {
+      const { s } = solved(id, set);
+      expect(s.stacked.accepted!.map((a) => a.id)).toEqual(set.map((a) => a.id).sort());
+      for (const a of set) for (const c of a.constraints) expect(constraintMiss(s.cut, c), `${named(set)}: ${a.label}, ${c.kind}`).toBeLessThanOrEqual(SOLVED_EXACT);
+    }
+  });
+
+  test.each(ids)('%s: the same shapes touch, and the painting order stays', (id) => {
+    const doc = repaint(id);
+    const before = [...touchingShapes(solved(id, []).s.labels)].sort();
+    for (const set of sets(id)) {
+      const { s } = solved(id, set);
+      expect([...touchingShapes(s.labels)].sort(), named(set)).toEqual(before);
+      expect(s.stacked.shapes.map((sh) => [sh.id, sh.order, sh.labelId])).toEqual(doc.shapes.map((sh) => [sh.id, sh.order, sh.labelId]));
+    }
+  });
+
+  test.each(ids.filter((id) => HAND_SUGGESTIONS[id]!.length >= 3))('%s: accepting A, B and C, then reverting B, gives the same document as accepting A and C (every number within 1e-9)', (id) => {
+    const doc = repaint(id);
+    const [a, b, c] = HAND_SUGGESTIONS[id]!;
+    const reverted = revertSuggestion(acceptSuggestion(acceptSuggestion(acceptSuggestion(doc, a!), b!), c!), b!.id);
+    const direct = acceptSuggestion(acceptSuggestion(doc, c!), a!);
+    expect(maxDiff(comparable(reverted), comparable(direct))).toBeLessThanOrEqual(1e-9);
+    // And reverting those gives back the repainted logo.
+    expect(maxDiff(comparable(revertSuggestion(revertSuggestion(direct, a!.id), c!.id)), comparable(doc))).toBeLessThanOrEqual(1e-9);
+  });
+
+  test.each(ids)('%s: each suggestion on its own and all together, paint only moves with its outlines: each own gradient with its shape’s visible outline’s box, each glow’s with the glow’s', (id) => {
+    const doc = repaint(id);
+    const base = solved(id, []).s;
+    for (const set of sets(id)) paintFollows(doc, base, solved(id, set).s, named(set));
+  });
+
+  test.each(ids.filter((id) => loadManifest(id).hasLettering))('%s: each suggestion on its own and all together leaves the lettering exactly as it is', (id) => {
+    const doc = repaint(id);
+    const letters = new Set(doc.regions.filter((r) => r.flags.includes('lettering')).flatMap((r) => r.shapeIds));
+    expect(letters.size).toBeGreaterThan(0);
+    const base = solved(id, []).s;
+    for (const set of sets(id)) {
+      const { s } = solved(id, set);
+      for (const [k, before] of doc.shapes.entries()) {
+        if (!letters.has(before.id)) continue;
+        expect(s.stacked.shapes[k], `${named(set)}: ${before.id}`).toEqual(before);
+        expect(s.cut.shapes[k], `${named(set)}: ${before.id}, cut`).toEqual(base.cut.shapes[k]);
+      }
+    }
+  });
+
+  /** Each own gradient moved with its shape's visible outline's box, each glow's with the glow's; nothing else about paint changed. */
+  function paintFollows(doc: LogoDocument, base: SolveAndStack, s: SolveAndStack, set: string): void {
+    doc.shapes.forEach((before, k) => {
+      const after = s.stacked.shapes[k]!;
+      expect(after.flat, `${set}: ${before.id}`).toEqual(before.flat);
+      expect(after.paint.kind, `${set}: ${before.id}`).toBe(before.paint.kind);
+      const own = (sh: typeof before, cutDoc: LogoDocument) => {
+        const g = sh.paint.kind === 'gradient' ? sh.paint.gradient : sh.fitted;
+        return g ? { g: ownGradientToLogoSpace(sh.geometry, g), box: boxOf(cutDoc.shapes[k]!.geometry) } : null;
+      };
+      const was = own(before, base.cut);
+      const now = own(after, s.cut);
+      if (!was || !now) {
+        expect(after.paint, `${set}: ${before.id}`).toEqual(before.paint);
+        return;
+      }
+      // The gradient as a share of the visible outline's box: the same before and after.
+      const share = (m: Matrix, box: ReturnType<typeof boxOf>): Matrix => [m[0] / box.width, m[1] / box.height, m[2] / box.width, m[3] / box.height, (m[4] - box.x) / box.width, (m[5] - box.y) / box.height];
+      expect(maxDiff(share(placed(now.g), now.box), share(placed(was.g), was.box)), `${set}: ${after.id}`).toBeLessThanOrEqual(1e-9);
+      expect(maxDiff({ ...now.g, transform: 0 }, { ...was.g, transform: 0 }), `${set}: ${after.id}`).toBe(0);
+    });
+    (doc.glows ?? []).forEach((glow, i) => {
+      const box = (g: LogoDocument['glows'] & object) => boxOf(g[i]!.geometry);
+      for (const gid of glow.gradientIds) {
+        const was = doc.gradients.find((g) => g.id === gid)!.gradient;
+        const now = s.stacked.gradients.find((g) => g.id === gid)!.gradient;
+        const b0 = box(doc.glows!);
+        const b1 = box(s.stacked.glows!);
+        const m0 = placed(was);
+        const m1 = placed(now);
+        const at = (m: Matrix, b: typeof b0, x: number, y: number) => ({ x: (m[0] * x + m[2] * y + m[4] - b.x) / b.width, y: (m[1] * x + m[3] * y + m[5] - b.y) / b.height });
+        for (const [x, y] of [[0, 0], [100, 0], [0, 100]] as const) expect(maxDiff(at(m1, b1, x, y), at(m0, b0, x, y)), `${set}: ${glow.id}`).toBeLessThanOrEqual(1e-9);
+      }
+    });
+  }
+
+  test.each(ids)('%s: all its suggestions accepted, every continuation is drawn, and the stacked shapes are the cut shapes with their continuations', (id) => {
+    const { s } = solved(id, HAND_SUGGESTIONS[id]!);
+    for (const shape of s.pieces.shapes.filter((p) => p.id.endsWith('-continuations'))) {
+      const own = shape.id.slice(0, -'-continuations'.length);
+      expect(sameRegion(s.stacked, s.cut, s.pieces, own), own).toEqual([]);
+    }
+  });
+
+  test.each(ids)(`%s: each suggestion on its own and all together, no pixel lying wholly inside the logo shows more than ${INSIDE_SEAM * 100}% background, at ${SEAM_SIZES.join(', ')} px; near where three regions meet, no more than ${JUNCTION_SEAM * 100}%`, async (id) => {
+    for (const set of sets(id)) {
+      const { s } = solved(id, set);
+      const shut = withoutGlows(opaquePaint(s.stacked));
+      for (const size of SEAM_SIZES) {
+        const seam = await seamsInside(shut, s.labels, size, rasterizer, withPaintOf(s.cut, shut));
+        expect(seam.worst, `${named(set)}, ${size} px (${seam.judged} pixels judged)`).toBeLessThanOrEqual(INSIDE_SEAM);
+        expect(seam.worstNearJunctions, `${named(set)}, ${size} px near junctions (${seam.nearJunctions} pixels judged)`).toBeLessThanOrEqual(JUNCTION_SEAM);
+        await collect();
+      }
+    }
+  });
+
+  test.each(ids.filter((id) => id !== 'concept-c-kansei'))(
+    `%s: each suggestion on its own and all together, along shared boundaries at ${TAB_SIZES.join(' and ')} px, with and without any glow, within #6's and #13's limits or at most ${SOLVED_BOUNDARY_SEAM * 100} points more seam than unsolved, in one frame`,
+    async (id) => {
+      const unsolved = solved(id, []).s;
+      const glows = (repaint(id).glows ?? []).length > 0;
+      const before = new Map<string, number>();
+      for (const set of sets(id)) {
+        const { s } = solved(id, set);
+        const frame = framedTogether(unsolved.labels, s.labels);
+        for (const size of TAB_SIZES) {
+          for (const withGlow of glows ? [false, true] : [false]) {
+            const drawn = (d: LogoDocument) => (withGlow ? d : withoutGlows(d));
+            // The unsolved fit measured once in each frame.
+            const key = `${frame === unsolved.labels ? 'own' : named(set)}:${size}:${withGlow}`;
+            if (!before.has(key)) before.set(key, (await seamsAlongBoundaries(drawn(unsolved.stacked), frame, size, rasterizer))!.mean);
+            const was = before.get(key)!;
+            const now = (await seamsAlongBoundaries(drawn(s.stacked), frame, size, rasterizer))!.mean;
+            await collect();
+            const ceiling = solvedSeamCeiling(withGlow ? GLOW_BOUNDARY_SEAM : BOUNDARY_SEAM, was);
+            expect(Math.abs(now), `${named(set)}, ${size} px${withGlow ? ', glow drawn' : ''}: ${(now * 100).toFixed(3)}% against ${(was * 100).toFixed(3)}% unsolved`).toBeLessThanOrEqual(ceiling);
+          }
+        }
+      }
+    },
+  );
+
+  test(`a solved logo's shared-boundary seams may reach #6's limit, or ${SOLVED_BOUNDARY_SEAM * 100} points past the unsolved fit's where that is already near or past it`, () => {
+    expect(SOLVED_BOUNDARY_SEAM).toBe(0.0005);
+    expect(solvedSeamCeiling(BOUNDARY_SEAM, 0.01)).toBe(BOUNDARY_SEAM);
+    expect(solvedSeamCeiling(BOUNDARY_SEAM, -0.01)).toBe(BOUNDARY_SEAM);
+    expect(solvedSeamCeiling(GLOW_BOUNDARY_SEAM, 0.01985)).toBeCloseTo(0.02035, 12);
+    expect(solvedSeamCeiling(BOUNDARY_SEAM, -0.0179)).toBeCloseTo(0.0184, 12);
+  });
+
+  test('the shared frame holds the solved lotus, whose petal’s tip the first suggestion lengthens, and keeps the unsolved fit’s shared boundaries', () => {
+    const id = 'concept-a-lotus';
+    const unsolved = solved(id, []).s.labels;
+    const lengthened = solved(id, [HAND_SUGGESTIONS[id]![0]!]).s.labels;
+    const frame = framedTogether(unsolved, lengthened);
+    expect(frame).not.toBe(unsolved);
+    const top = (l: typeof unsolved) => Math.floor(l.data.findIndex((v) => v !== 0) / l.width);
+    expect(top(lengthened)).toBeLessThan(top(unsolved));
+    expect(top(frame)).toBe(top(lengthened));
+    expect(sharedBoundarySites(frame)).toEqual(sharedBoundarySites(unsolved));
+    expect(framedTogether(unsolved, unsolved)).toBe(unsolved);
+  });
+
+  test.each(ids)(`%s: each suggestion on its own and all together, the continuations stay hidden at ${SEAM_SIZES.join(', ')} px`, async (id) => {
+    for (const set of sets(id)) {
+      const { s } = solved(id, set);
+      const painted = opaquePaint(s.stacked);
+      const pieces = withPaintOf(s.pieces, painted);
+      const cut = withPaintOf(s.cut, painted);
+      for (const size of SEAM_SIZES) {
+        const h = await continuationsShow(pieces, cut, s.labels, size, rasterizer);
+        expect(h.worst, `${named(set)}, ${size} px${h.at ? ` at (${h.at.x.toFixed(0)}, ${h.at.y.toFixed(0)})` : ''}`).toBeLessThanOrEqual(HIDDEN);
+        await collect();
+      }
+    }
+  });
+
+  test.each(ids.filter((id) => loadManifest(id).sharedGlows.length > 0))('%s: each suggestion on its own and all together, its glow runs exactly along its shapes’ visible parts, with no line where two of them meet', async (id) => {
+    for (const set of sets(id)) {
+      const { s } = solved(id, set);
+      const glow = s.stacked.glows![0]!;
+      const m = glowOutlineMatch(glow, s.cut);
+      expect(m.off, `${named(set)}: furthest from the shapes’ outlines, px`).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(m.area.glow - m.area.shapes) / m.area.shapes, named(set)).toBeLessThanOrEqual(1e-4);
+      expect(Math.abs(m.length.glow - m.length.outer) / m.length.outer, named(set)).toBeLessThanOrEqual(1e-3);
+      for (const size of SEAM_SIZES) {
+        const gap = await glowAloneGap(s.stacked, glow, s.labels, size, rasterizer);
+        expect(gap.worst, `${named(set)}, ${size} px, ${gap.judged} pixels judged`).toBeLessThanOrEqual(1);
+        await collect();
+      }
+    }
+  });
+
+  test.each(ids)('%s: both steps replay, and the solved logo reads back exactly from its SVG form', (id) => {
+    const doc = repaint(id);
+    const steps = new StepRegistry().register(acceptSuggestionStep).register(revertSuggestionStep);
+    const [a, b] = HAND_SUGGESTIONS[id]!;
+    const one = steps.apply('accept-suggestion', { suggestion: a! }, doc, `${id}-1`);
+    const two = steps.apply('accept-suggestion', { suggestion: b! }, one.document, `${id}-2`);
+    const back = steps.apply('revert-suggestion', { id: a!.id, label: a!.label }, two.document, `${id}-3`);
+    expect(steps.label(one.step.kind, one.step.params, one.document)).toBe(a!.label);
+    expect(steps.label(back.step.kind, back.step.params, back.document)).toBe(`Reverted “${a!.label}”`);
+    for (const [r, input] of [[one, doc], [two, one.document], [back, two.document]] as const) expect(comparable(steps.replay(r.step, input))).toEqual(comparable(r.document));
+    const { document, warnings } = svgToDocument(documentToSvg(two.document));
+    expect(warnings).toEqual([]);
+    expect(comparable(document)).toEqual(comparable(two.document));
+  });
+
+  test.each(ids)(`%s: accepting a suggestion and reverting one each take at most ${SOLVE_TIME_SHARE * 100}% of the time separating takes, each the fastest of ${TIMED_ROUNDS} runs`, (id) => {
+    const doc = repaint(id);
+    const all = HAND_SUGGESTIONS[id]!;
+    const most = solved(id, all.slice(0, -1)).s.stacked;
+    const accept = fastestRuns(id, solved(id, all).ms, () => timed(() => acceptSuggestion(most, all[all.length - 1]!)));
+    expect(accept.step, `accepting ${Math.round(accept.step)} ms, separating ${Math.round(accept.separating)} ms`).toBeLessThanOrEqual(SOLVE_TIME_SHARE * accept.separating);
+    const every = solved(id, all).s.stacked;
+    const revert = fastestRuns(id, Infinity, () => timed(() => revertSuggestion(every, all[0]!.id)));
+    expect(revert.step, `reverting ${Math.round(revert.step)} ms, separating ${Math.round(revert.separating)} ms`).toBeLessThanOrEqual(SOLVE_TIME_SHARE * revert.separating);
+    void doc;
+  });
+});

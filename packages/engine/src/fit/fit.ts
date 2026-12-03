@@ -24,13 +24,19 @@ import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
 import { balanceDepths } from './balance.ts';
 import { findLettering } from './lettering.ts';
-import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type StackNote, type StackOrder } from './stack.ts';
+import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type Reach, type StackNote, type StackOrder } from './stack.ts';
+import { fillOutlines, type FilledOutlines } from './fill.ts';
+import { SolveError, applyConstraints, type SolveInput } from './solve.ts';
 import type { ChainWork } from './work.ts';
 
 export { FIT, FitError } from './params.ts';
 
 /** Fitted outlines by label, in logo coordinates: cut at the shared boundaries, and stacked. */
 export interface FittedOutlines {
+  /** Each group's visible parts as one outline (groupOutlines), for the groups asked for. */
+  groups: (Geometry | null)[];
+  /** The map the shapes were stacked on, in the label map's pixels: the fitted map, or solved, as the solved outlines draw it. */
+  map: Uint16Array;
   /** Each shape's outline as the map draws it, every boundary drawn by both shapes on it. */
   cut: Map<number, Geometry>;
   /** The same, each shape below another carrying on under it (stack.ts). Without a painting order, the cut outlines. */
@@ -43,15 +49,88 @@ export interface FittedOutlines {
   continuations: Map<number, Geometry>;
 }
 
+/** What fitting draws besides each shape's own outlines. */
+export interface FitOptions {
+  /** Constraints the outlines hold exactly (solve.ts). */
+  solve?: SolveInput;
+  /** Groups of shapes, by label, each drawn as one outline of their visible parts (groupOutlines). */
+  groups?: readonly (readonly number[])[];
+}
+
 /**
  * The fitted outlines of every shape in a label map, in logo coordinates, by
  * label; stacked by `order` when given, at the depths `depth` gives each
- * shape under each shape above it.
+ * shape under each shape above it. Held to `options.solve`'s constraints
+ * where given: they are stacked on the map as the solved outlines draw it.
  */
-export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number): FittedOutlines {
+export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number, options: FitOptions = {}): FittedOutlines {
   const { width: w, height: h } = layer;
-  const { data, g, work, drawn, m } = fitBoundaries(layer, edges);
-  // Each shape's outlines from its chains, in logo coordinates.
+  const { data: fitted, g, work, drawn, m, base } = fitBoundaries(layer, edges, options.solve);
+  const cut = cutOutlines(g, work, drawn, m, base ? (c) => drawn[c] !== base[c] : () => false);
+  const groups = (options.groups ?? []).map((labels) => groupOutline(g, drawn, m, labels));
+  // Solved, the outlines are stacked on the map as they draw it: the fitted
+  // map where they haven't moved, and drawn afresh where they have.
+  const data = base ? solvedMap(g, base, drawn, fitted, w, h, options.solve!) : fitted;
+  const notes: StackNote[] = [];
+  const depths = new Map<string, number>();
+  const continuations = new Map<number, Geometry>();
+  if (!order) return { cut, stacked: cut, notes, depths, continuations, groups, map: data };
+
+  // Each shape below another carries on under it, its own boundaries with anything else drawn as fitted.
+  const stacked = new Map(cut);
+  const inWindow = (r: { x0: number; y0: number; w: number; h: number }, a: Point, b: Point) => Math.max(a.x, b.x) >= r.x0 && Math.min(a.x, b.x) <= r.x0 + r.w && Math.max(a.y, b.y) >= r.y0 && Math.min(a.y, b.y) <= r.y0 + r.h;
+  /** Where each shape others cover may carry on, on a map with its drawing, the fit's lines and the runs measured near it; and the logo's box. */
+  const reaches = (map: Uint16Array, d: ChainDrawing[], runLayer: LabelLayer, share: (lower: number, upper: number) => number) => {
+    const boxes = labelBoxes(map, w, h);
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (const b of boxes.values()) [x0, y0, x1, y1] = [Math.min(x0, b.x0), Math.min(y0, b.y0), Math.max(x1, b.x1), Math.max(y1, b.y1)];
+    const longer = Math.max(x1 - x0, y1 - y0);
+    // The fit's lines that draw straight runs.
+    const runLines: { a: Point; b: Point; id: number }[] = [];
+    for (const c of d) {
+      let at = c.start;
+      for (const x of c.segs) {
+        if (x.seg.kind === 'line' && x.line >= 0) runLines.push({ a: at, b: x.seg.to, id: x.line });
+        at = x.seg.to;
+      }
+    }
+    const measured = measuredRuns(runLayer);
+    const out: { label: number; r: Reach; covered: (other: number) => boolean }[] = [];
+    for (const [label, loops] of g.outlines) {
+      const covered = (other: number) => other !== 0 && order.above(other, label) && order.opaque(other);
+      if (!loops.some((loop) => loop.some((u) => covered(u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left)))) continue;
+      const r = reachOf(label, map, w, h, boxes.get(label)!, longer, order, (upper) => share(label, upper));
+      if (!r) continue;
+      r.lines = runLines.filter(({ a, b }) => inWindow(r, a, b));
+      r.runs = { ...measured, runs: measured.runs.filter(({ a, b }) => inWindow(r, a, b)) };
+      out.push({ label, r, covered });
+    }
+    return { out, logo: { x0, y0, x1, y1 } };
+  };
+  // Solved, each shape carries on at the depths the fit balanced on the map as
+  // fitted, so the depths depend on the map alone and a shape the solve leaves
+  // alone stacks as fitting stacks it.
+  let depthOf = depth;
+  if (base && !depth) {
+    const fittedDepths = new Map<string, number>();
+    const { out, logo } = reaches(fitted, base, layer, () => STACK.DEPTH);
+    for (const { label, r, covered } of out) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, base, covered), fitted, w, logo, order.rank)) fittedDepths.set(`${label}:${upper}`, share);
+    for (const [k, v] of fittedDepths) depths.set(k, v);
+    depthOf = (lower, upper) => fittedDepths.get(`${lower}:${upper}`) ?? STACK.DEPTH;
+  }
+  const { out, logo } = reaches(data, drawn, base ? { ...layer, data } : layer, (lower, upper) => depthOf?.(lower, upper) ?? STACK.DEPTH);
+  for (const { label, r, covered } of out) {
+    if (!depthOf) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, drawn, covered), data, w, logo, order.rank)) depths.set(`${label}:${upper}`, share);
+    const { contours, pieces } = stackShape(r, g, drawn, covered, notes);
+    if (!pieces.length) continue;
+    stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
+    continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
+  }
+  return { cut, stacked, notes, depths, continuations, groups, map: data };
+}
+
+/** Each shape's outlines from its chains' drawings, in logo coordinates, by label; `moved` tells the chains solving drew again. */
+function cutOutlines(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[], m: Matrix, moved: (chain: number) => boolean): Map<number, Geometry> {
   const cut = new Map<number, Geometry>();
   for (const [label, loops] of g.outlines) {
     const contours = loops.map((loop) => assemble(loop, drawn));
@@ -59,49 +138,60 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
     const samples = loops.flatMap((loop) => loop.flatMap((u) => work[u.chain]!.samples));
     const tol = loops.flatMap((loop) => loop.flatMap((u) => [...work[u.chain]!.tol]));
     const fades = loops.some((loop) => loop.some((u) => work[u.chain]!.fade.some((f) => f === 1)));
-    const local = typedShape(contours, alone, samples, tol, fades) ?? { kind: 'path' as const, contours, fillRule: 'nonzero' as const };
+    const solved = loops.some((loop) => loop.some((u) => moved(u.chain)));
+    const local = typedShape(contours, alone, samples, tol, fades, solved) ?? { kind: 'path' as const, contours, fillRule: 'nonzero' as const };
     cut.set(label, transformGeometry(local, m));
   }
-  const notes: StackNote[] = [];
-  const depths = new Map<string, number>();
-  const continuations = new Map<number, Geometry>();
-  if (!order) return { cut, stacked: cut, notes, depths, continuations };
-
-  // Each shape below another carries on under it, its own boundaries with anything else drawn as fitted.
-  const stacked = new Map(cut);
-  const boxes = labelBoxes(data, w, h);
-  let x0 = w, y0 = h, x1 = 0, y1 = 0;
-  for (const b of boxes.values()) [x0, y0, x1, y1] = [Math.min(x0, b.x0), Math.min(y0, b.y0), Math.max(x1, b.x1), Math.max(y1, b.y1)];
-  const longer = Math.max(x1 - x0, y1 - y0);
-  // The fit's lines that draw straight runs.
-  const runLines: { a: Point; b: Point; id: number }[] = [];
-  for (const d of drawn) {
-    let at = d.start;
-    for (const x of d.segs) {
-      if (x.seg.kind === 'line' && x.line >= 0) runLines.push({ a: at, b: x.seg.to, id: x.line });
-      at = x.seg.to;
-    }
-  }
-  const measured = measuredRuns(layer);
-  const inWindow = (r: { x0: number; y0: number; w: number; h: number }, a: Point, b: Point) => Math.max(a.x, b.x) >= r.x0 && Math.min(a.x, b.x) <= r.x0 + r.w && Math.max(a.y, b.y) >= r.y0 && Math.min(a.y, b.y) <= r.y0 + r.h;
-  for (const [label, loops] of g.outlines) {
-    const covered = (other: number) => other !== 0 && order.above(other, label) && order.opaque(other);
-    if (!loops.some((loop) => loop.some((u) => covered(u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left)))) continue;
-    const r = reachOf(label, data, w, h, boxes.get(label)!, longer, order, (upper) => depth?.(label, upper) ?? STACK.DEPTH);
-    if (!r) continue;
-    r.lines = runLines.filter(({ a, b }) => inWindow(r, a, b));
-    r.runs = { ...measured, runs: measured.runs.filter(({ a, b }) => inWindow(r, a, b)) };
-    if (!depth) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, drawn, covered), data, w, { x0, y0, x1, y1 }, order.rank)) depths.set(`${label}:${upper}`, share);
-    const { contours, pieces } = stackShape(r, g, drawn, covered, notes);
-    if (!pieces.length) continue;
-    stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
-    continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
-  }
-  return { cut, stacked, notes, depths, continuations };
+  return cut;
 }
 
-/** A label map's boundaries, each fitted once; `m` places the map's pixels in logo coordinates. */
-function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; drawn: ChainDrawing[]; m: Matrix } {
+/** A group of shapes' visible parts as one outline, in logo coordinates (groupOutlines); null for a group the map doesn't have. */
+function groupOutline(g: BoundaryGraph, drawn: ChainDrawing[], m: Matrix, labels: readonly number[]): Geometry | null {
+  const loops = groupLoops(g, new Set(labels));
+  if (!loops.length) return null;
+  return transformGeometry({ kind: 'path', contours: loops.map((loop) => assemble(loop, drawn)), fillRule: 'nonzero' }, m);
+}
+
+/**
+ * The fitted map as solved outlines draw it: where drawing the shapes' cut
+ * outlines solved and as fitted gives a pixel's centre to different shapes,
+ * the solved outlines'. Throws a SolveError where solving would make two
+ * shapes touch that didn't: drawn as fitted, no pixel of one lies beside one
+ * of the other or inside both.
+ */
+function solvedMap(g: BoundaryGraph, base: ChainDrawing[], drawn: ChainDrawing[], data: Uint16Array, w: number, h: number, solve: SolveInput): Uint16Array {
+  const outlines = (d: ChainDrawing[]) => new Map([...g.outlines].map(([label, loops]) => [label, loops.map((loop) => assemble(loop, d))]));
+  const before = fillOutlines(outlines(base), w, h);
+  const after = fillOutlines(outlines(drawn), w, h);
+  const had = touching(before, w, h);
+  for (const pair of touching(after, w, h)) {
+    if (had.has(pair)) continue;
+    const [a, b] = pair.split(':').map(Number) as [number, number];
+    const name = solve.name ?? ((l: number) => `shape ${l}`);
+    throw new SolveError(`That would make ${name(a)} and ${name(b)} touch.`);
+  }
+  const out = Uint16Array.from(data);
+  for (let k = 0; k < out.length; k++) if (before.data[k] !== after.data[k]) out[k] = after.data[k]!;
+  return out;
+}
+
+/** Pairs of shapes (`a:b`, labels, the lower first) with pixels beside each other or a pixel inside both. */
+function touching(map: FilledOutlines, w: number, h: number): Set<string> {
+  const pairs = new Set(map.overlaps);
+  const d = map.data;
+  const pair = (a: number, b: number) => a && b && a !== b && pairs.add(a < b ? `${a}:${b}` : `${b}:${a}`);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const k = y * w + x;
+      if (x + 1 < w) pair(d[k]!, d[k + 1]!);
+      if (y + 1 < h) pair(d[k]!, d[k + w]!);
+    }
+  }
+  return pairs;
+}
+
+/** A label map's boundaries, each fitted once; `m` places the map's pixels in logo coordinates. Solved, `base` is the drawing as fitted. */
+export function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer, solve?: SolveInput): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[] } {
   const { width: w, height: h } = layer;
   const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
   const g = boundaryGraph(data, w, h);
@@ -126,7 +216,9 @@ function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer): { data: Uint16Arr
   positionKnots(g, work);
   const drawn = work.map((cw, c) => drawChain(g, cw, c));
   const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
-  return { data, g, work, drawn, m };
+  if (!solve?.constraints.length) return { data, g, work, drawn, m };
+  const dirty = applyConstraints(g, work, features, smooth, m, solve);
+  return { data, g, work, drawn: drawn.map((d, c) => (dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
 }
 
 /**
@@ -137,13 +229,9 @@ function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer): { data: Uint16Arr
  * group's shapes meet. A path, filled nonzero; null for a group the map
  * doesn't have.
  */
-export function groupOutlines(layer: LabelLayer, edges: EdgesLayer | undefined, groups: readonly (readonly number[])[]): (Geometry | null)[] {
-  const { g, drawn, m } = fitBoundaries(layer, edges);
-  return groups.map((labels) => {
-    const loops = groupLoops(g, new Set(labels));
-    if (!loops.length) return null;
-    return transformGeometry({ kind: 'path', contours: loops.map((loop) => assemble(loop, drawn)), fillRule: 'nonzero' }, m);
-  });
+export function groupOutlines(layer: LabelLayer, edges: EdgesLayer | undefined, groups: readonly (readonly number[])[], solve?: SolveInput): (Geometry | null)[] {
+  const { g, drawn, m } = fitBoundaries(layer, edges, solve);
+  return groups.map((labels) => groupOutline(g, drawn, m, labels));
 }
 
 /**
@@ -262,8 +350,10 @@ export function fitAndStack(doc: LogoDocument): FitAndStack {
   const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
   const fitted = fitOutlines(layer, edges, stackOrder(doc));
   const regions = findLettering(doc);
+  // Fitting again drops the accepted suggestions.
+  const { accepted: _accepted, ...rest } = doc;
   const withOutlines = (outlines: Map<number, Geometry>): LogoDocument => ({
-    ...doc,
+    ...rest,
     layers: [...doc.layers],
     regions,
     shapes: doc.shapes.map((s) => {

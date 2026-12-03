@@ -164,6 +164,29 @@ connector) gets the same results.
   `set-flat-color` steps (`repaint/by-hand.ts`) switch a shape between solid,
   in its flat colour, and that gradient, and change its flat colour, by
   hand.
+- **Suggestions.** Accepted suggestions are constraints the fitted outlines
+  hold exactly, kept in the document (see
+  [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Accepting suggestions"). The
+  `accept-suggestion` and `revert-suggestion` steps (`suggest/accept.ts`)
+  fit the label map again as the fit step does and solve the whole set at
+  once (`fit/solve.ts`), so the result depends only on the set. Each piece a
+  constraint names is found on the fit as made from the map alone, and lies
+  on a line, circle or ellipse: pieces one constraint joins share one, as do
+  all the pieces of one of the umbrella's runs or circles. Each is the one
+  that best fits its pieces' samples while the constraints hold: lines in
+  closed form, each set of tied directions from all their samples at once;
+  circles and ellipses by least squares (Levenberg–Marquardt), tied radii
+  and centres one value among them. The knots at their ends move onto them,
+  to where two cross, or onto a line or arc the fit drew itself next to them,
+  and the curves between are fitted again (`draw.ts`). Solved outlines are
+  drawn back into a label map at pixel centres (`fit/fill.ts`): a solve that
+  would make two shapes touch that didn't stops, and the shapes are stacked
+  on the fitted map with the pixels the solved outlines moved drawn afresh.
+  Each shape's own gradient moves with the box of its visible outline, a
+  glow's gradients with the box of the glow's outline, which is drawn again
+  from the solved boundaries. The test logos are solved with hand-written
+  suggestions in Node (`packages/fixtures/test/solve.test.ts`), against the
+  limits in `packages/fixtures/src/solve.ts`.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

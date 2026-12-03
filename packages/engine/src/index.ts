@@ -107,6 +107,18 @@ export {
 export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
 export { FIT, FitError, fitAndStack, fitShapes, fitStep, groupOutlines, type FitAndStack } from './fit/fit.ts';
 export { STACK } from './fit/stack.ts';
+export { SOLVE, SolveError } from './fit/solve.ts';
+export {
+  acceptSuggestion,
+  acceptSuggestionStep,
+  revertSuggestion,
+  revertSuggestionStep,
+  solveAndStack,
+  solveShapes,
+  type AcceptSuggestionParams,
+  type SolveAndStack,
+  type RevertSuggestionParams,
+} from './suggest/accept.ts';
 export { REPAINT, RepaintError, chooseFill, chooseGradient, repaintAndReport, repaintShapes, repaintStep, type GlowRepaint, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
 export {
   PaintByHandError,

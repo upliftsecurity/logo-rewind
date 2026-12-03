@@ -33,6 +33,7 @@ import { SOURCE_LAYER_ID } from '../image/prepare.ts';
 import { glowsOver, separationFrame } from '../separate/correct.ts';
 import { PAINT, fitPaint, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from '../separate/paint.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
+import { solveInput } from '../suggest/accept.ts';
 import { coverShapes } from './cover.ts';
 import { GLOW_PAINT, fitGlow, overWhite, type FittedGlow, type GlowInput } from './glow.ts';
 
@@ -286,7 +287,8 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
     used.add(id);
     return id;
   };
-  const outlines = kept.length ? groupOutlines(s.labels, doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges), kept.map((g) => g.labelIds)) : [];
+  // Each glow's outline is its shapes' visible parts as the version draws them: solved with any suggestions accepted.
+  const outlines = kept.length ? groupOutlines(s.labels, doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges), kept.map((g) => g.labelIds), solveInput(doc)) : [];
   const glows: Glow[] = [];
   kept.forEach((g, i) => {
     const geometry = outlines[i];

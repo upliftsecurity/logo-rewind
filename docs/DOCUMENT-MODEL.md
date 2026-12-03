@@ -36,6 +36,7 @@ Angles are in degrees. A positive rotation turns clockwise on screen, as SVG's
 | `shapes` | The logo's shapes. |
 | `regions` | Groups of shapes that carry flags, such as lettering. |
 | `glows` | Glows drawn over the shapes (see "Glows"). A document with none may leave it out. |
+| `accepted` | The suggestions accepted, in id order (see "Accepting suggestions"). A document with none may leave it out. |
 
 Colours (`Color`) are sRGB with integer channels `r`, `g`, `b` from 0 to 255.
 Opacity is always kept separately, from 0 (transparent) to 1 (opaque).
@@ -560,6 +561,82 @@ switch to its gradient has none (a shape repainting left alone, say), or
 when its colour isn't `#rrggbb`. The code is
 `packages/engine/src/repaint/by-hand.ts`.
 
+### Accepting suggestions
+
+A suggestion accepted is kept in the document's `accepted` list, in id
+order, as the constraints it holds the fitted outlines to:
+
+```ts
+{ id: string, label: string, constraints: Constraint[] }
+```
+
+`label` says what accepting it did, such as "Made 2 lines vertical". Each
+constraint names the pieces of the fit it holds, each by the two regions of
+the shape-label map either side of it (their labels, the lower first; 0 is
+the background) and a point on it in logo coordinates:
+`{ labels: [a, b], at: { x, y } }`. A piece runs between two of the fit's
+knots (its corners, the ends of its lines and arcs, and where three regions
+meet); a boundary with no knots is one piece. It names the piece of a
+boundary between those regions that passes nearest the point, within 3 label
+pixels, on the fit as made from the map alone.
+
+| Kind | What it holds |
+|------|---------------|
+| `direction` | The lines run at `angle`: 0 (horizontal), 45 (down to the right), 90 (vertical) or 135 (down to the left), in degrees, y down. |
+| `parallel` | The lines run in one direction. |
+| `perpendicular` | The two lines meet at a right angle. |
+| `line` | The pieces are one straight line; lines of it that meet are drawn as one. |
+| `circle` | The pieces are arcs of one circle; a curve named alone becomes an arc. |
+| `ellipse` | The pieces are arcs of one ellipse. |
+| `radius` | The arcs and circles have one radius. |
+| `centre` | The arcs, circles and ellipses have one centre. |
+
+The outlines are the fit solved with every constraint at once (the code is
+`packages/engine/src/fit/solve.ts`): each constrained line, arc or ellipse
+is the one that best fits its pieces' pixels while the constraints hold, all
+the pieces of one straight run or circle the real-geometry check finds move
+together, and the curves are fitted again between the knots that moved.
+Where two solved pieces meet but don't cross (two arcs either side of a
+cusp's point, or the two sides of a band at its tip), the knot lies halfway
+between them and a straight step joins each to it, so each keeps to its own
+line, circle or ellipse exactly. So the outlines depend only on the set:
+accepting A, B and C and then reverting B gives what accepting A and C
+gives. With none accepted they are the fit's own. A whole shape solving
+moved stays a `rect` or `roundedRect` only where its solved outline lies on
+one; otherwise it becomes a path, so every constraint still holds. The
+lettering doesn't change: its outlines, stacked and cut, stay exactly as
+they are. The shapes are stacked
+again, on the label map as the solved outlines draw it: the fitted map, with
+the pixels whose centres the solved outlines give to another shape drawn
+afresh. A shape still hides what lies under it where the paint tracing gave
+it did, as when it was fitted.
+
+Paint follows the outlines and changes no other way. A shape's own gradient,
+and the gradient it keeps while painted solid, move and stretch with the box
+of its visible outline (its cut outline, before stacking); a shared gradient
+with the box of the visible outlines of the shapes and glows it paints. A
+glow's outline is its shapes' visible parts again, drawn from the solved
+boundaries. The painting order, flat colours, regions and layers stay as
+they are.
+
+| Step | Params | What it does | Its label |
+|------|--------|--------------|-----------|
+| `accept-suggestion` | `{ suggestion }`, an accepted suggestion as above | Solves the outlines with the accepted set and it. | Its `label`: "Made 2 lines vertical" |
+| `revert-suggestion` | `{ id, label }`, the suggestion's id and label | Solves the outlines with the accepted set without it. | "Reverted “Made 2 lines vertical”" |
+
+A step stops, saying why, when the version has no fitted shapes, when the
+suggestion is accepted already or, to revert, isn't; when a piece a
+constraint names isn't on the fit; when it names a shape flagged
+`lettering`, or solving would change one, as where a solved line ends at a
+letter's corner; when the constraints can't hold together (a line held to two
+directions, lines both parallel and at a right angle, a stretch both a
+line and an arc, a radius for a line, or a stretch drawn as curves held to
+anything but being a line, an arc or an ellipse); and when solving would
+make two shapes touch that didn't: drawn into a label map at pixel centres,
+a pixel of one beside one of the other, or inside both. Fitting or tracing
+again drops the accepted set. The code is
+`packages/engine/src/suggest/accept.ts`.
+
 ## Steps and versions
 
 Every document is one **version**, named by its `version` id. A **step**
@@ -693,6 +770,11 @@ document that has any:
 - Separation warnings: a known `kind`; a shading-order warning names two
   different labels; a texture share is 0–1; a sparkle count is a positive
   integer; every place has a finite position and positive size.
+- Accepted suggestions: in id order, each id once and matching the id
+  pattern; a non-empty `label`; at least one constraint, each of a known
+  kind with at least one piece (a `perpendicular` exactly two), and only a
+  `direction` with an `angle`, one of 0, 45, 90 or 135; each piece's labels
+  two integers 0–65535, the lower first, and its point finite.
 - Label paints: one per label at most, a `flat` and a solid or gradient `fit`
   that are valid paints, a known `kind`, a solid shape's `fit` the same as its
   `flat`, and fit differences that are finite and not negative.
@@ -737,6 +819,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |
 | `<lr:layer>` → `<lr:warnings>` | A label map's warnings, one `<lr:warning>` each: `kind`; `labels` (shading order), `share` (texture) or `count` (sparkles); and `places`, four numbers per box (`x y width height`). |
 | `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels`, and `layers` when the region has `layerIds` |
+| `<metadata>` → `<lr:accepted>` | One `<lr:suggestion>` per accepted suggestion: `lr:id`, `label`, and one `<lr:constraint>` per constraint: `kind`, a direction's `angle`, and `pieces`, four numbers a piece (`a b x y`: the labels either side and the point), pieces separated by commas. Read back in id order; a suggestion that is incomplete or of an unknown kind is left out with a warning. |
 
 SVG places a `userSpaceOnUse` gradient in the coordinates of the element
 that uses it, and a turned shape's `rotate()` turns those. Written directly

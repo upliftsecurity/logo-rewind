@@ -177,8 +177,9 @@ export function traceShapes(doc: LogoDocument, tracer: Tracer): LogoDocument {
     return { id: shapeId(label), order: label, geometry, ...paintFor(geometry, paints.get(label), label), labelId: label };
   });
   const has = new Set(image.labels);
+  const { accepted: _accepted, ...rest } = withoutGlows(doc);
   return {
-    ...withoutGlows(doc),
+    ...rest,
     layers: [...doc.layers],
     gradients: [],
     shapes,
