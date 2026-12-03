@@ -106,6 +106,8 @@ export interface VersionInfo {
   version: VersionId;
   /** The version it was made from; null for the first. */
   input: VersionId | null;
+  /** The kind of step that made it. */
+  kind: string;
   label: string;
 }
 

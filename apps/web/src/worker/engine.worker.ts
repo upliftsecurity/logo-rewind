@@ -416,7 +416,7 @@ async function historyOf(t: Timeline): Promise<History> {
   return {
     timeline: t.id,
     image: imageInfo(t),
-    versions: t.entries().map((e) => ({ version: e.version, input: e.step.input, label: e.label })),
+    versions: t.entries().map((e) => ({ version: e.version, input: e.step.input, kind: e.step.kind, label: e.label })),
     current: t.current,
     back: t.backTarget,
     forward: t.forwardTarget,

@@ -503,7 +503,10 @@ timeline would be over the cap by itself or only open ones could make room. `tou
 record with the time now, so a reopened timeline counts as just used.
 
 `versionPicture(document)` says what a version shows: its shapes if it has
-any, as SVG, and how many; otherwise its shape-label map, each label in its flat colour and the
+any, as SVG, and how many, with each shape's outline (path data in logo
+coordinates, its rotation applied, its fill rule and box), back to front, so
+a viewer can tell which shape is under a point, and the shapes of each
+region flagged `lettering`; otherwise its shape-label map, each label in its flat colour and the
 background in the document's background colour, with the map's numbers and
 warnings so a viewer can tell the shapes apart and show where it warns;
 otherwise the opened image.

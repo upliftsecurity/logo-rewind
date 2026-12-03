@@ -175,4 +175,4 @@ export {
 } from './timeline/store.ts';
 export { CappedStore, HistoryCapError, saveSizeBound, type CapOptions } from './timeline/capped-store.ts';
 export { PixelIds, type PixelArray, type PixelRef, type StoredDocument, type StoredPixels, type StoredValue } from './timeline/snapshot.ts';
-export { labelColor, shapeMap, sourcePlacement, versionPicture, type LabelMap, type PictureContent, type VersionPicture } from './timeline/picture.ts';
+export { labelColor, shapeMap, sourcePlacement, versionPicture, type LabelMap, type PictureContent, type PictureShape, type VersionPicture } from './timeline/picture.ts';

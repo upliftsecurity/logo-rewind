@@ -27,3 +27,11 @@ export function historyRows(versions: readonly VersionInfo[]): HistoryRow[] {
   }
   return rows;
 }
+
+/** Whether a step of this kind made the version or any version it was made from. */
+export function madeBy(versions: readonly VersionInfo[], version: VersionId, kind: string): boolean {
+  const byId = new Map(versions.map((v) => [v.version, v]));
+  // Each version's input was made before it, so the walk ends.
+  for (let v = byId.get(version); v; v = v.input === null ? undefined : byId.get(v.input)) if (v.kind === kind) return true;
+  return false;
+}

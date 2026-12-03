@@ -1,14 +1,25 @@
 // What a version looks like, for the timeline and for comparing versions:
 // its shapes once it has any; before that, its shape-label map with each
 // shape in its flat colour; before that, the opened image.
-import type { Bounds, Color, ImageLayer, LabelLayer, LogoDocument, Matrix, RgbaImage, SeparationWarning } from '../model/types.ts';
+import type { Bounds, Color, FillRule, ImageLayer, LabelLayer, LogoDocument, Matrix, RgbaImage, SeparationWarning, Shape } from '../model/types.ts';
+import { shapeBounds } from '../export/frame.ts';
+import { LETTERING_FLAG } from '../fit/lettering.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
+import { geometryTransform } from '../model/geometry.ts';
+import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
+import { formatPathData } from '../svg/path-data.ts';
 import { documentToSvg } from '../svg/write.ts';
 
 export type PictureContent =
-  /** The shapes as SVG with no raster layers or regions, drawn to fill the logo's coordinate space, and how many there are. */
-  | { kind: 'shapes'; svg: string; count: number }
+  /**
+   * The shapes as SVG with no raster layers or regions, drawn to fill the
+   * logo's coordinate space, and how many there are. `shapes` are their
+   * outlines, back to front, so a viewer can tell which shape is under a
+   * point (the frontmost whose outline holds it) and mark shapes;
+   * `lettering` is the shapes of each region flagged lettering, by id.
+   */
+  | { kind: 'shapes'; svg: string; count: number; shapes: PictureShape[]; lettering: string[][] }
   /**
    * The shape-label map: each shape in its flat colour, the background in the
    * document's background colour. `labels` is the map itself, the same size
@@ -20,6 +31,18 @@ export type PictureContent =
   | { kind: 'image'; image: RgbaImage; bounds: Bounds }
   /** Nothing to show: no shapes, label map or source image. */
   | { kind: 'empty' };
+
+/** A shape as a viewer picks and marks it. */
+export interface PictureShape {
+  id: string;
+  /** Its number in the shape-label map, or null if it has none. */
+  label: number | null;
+  /** Its outline as SVG path data in logo coordinates, its own rotation applied, and the rule that fills it. */
+  d: string;
+  fillRule: FillRule;
+  /** Its outline's bounding box in logo coordinates; null for an empty outline. */
+  box: Bounds | null;
+}
 
 /** A shape-label map's numbers: 0 for background, one number per shape. */
 export interface LabelMap {
@@ -48,7 +71,10 @@ export interface VersionPicture {
 export function versionPicture(doc: LogoDocument): VersionPicture {
   const base = { width: doc.width, height: doc.height, background: doc.background, placement: sourcePlacement(doc) };
   if (doc.shapes.length > 0) {
-    return { ...base, content: { kind: 'shapes', svg: documentToSvg({ ...doc, layers: [], regions: [] }), count: doc.shapes.length } };
+    const svg = documentToSvg({ ...doc, layers: [], regions: [] });
+    const shapes = [...doc.shapes].sort((a, b) => a.order - b.order).map(pictureShape);
+    const lettering = doc.regions.filter((r) => r.flags.includes(LETTERING_FLAG)).map((r) => [...r.shapeIds]);
+    return { ...base, content: { kind: 'shapes', svg, count: doc.shapes.length, shapes, lettering } };
   }
   const labels = shapeMapLayer(doc);
   if (labels) {
@@ -59,6 +85,19 @@ export function versionPicture(doc: LogoDocument): VersionPicture {
   const source = sourceLayer(doc);
   if (source) return { ...base, content: { kind: 'image', image: source.image, bounds: source.bounds } };
   return { ...base, content: { kind: 'empty' } };
+}
+
+function pictureShape(s: Shape): PictureShape {
+  const g = s.geometry;
+  const outline = g.kind === 'path' ? g : transformGeometry(typedToPath(g), geometryTransform(g));
+  const contours = outline.kind === 'path' ? outline.contours : [];
+  return {
+    id: s.id,
+    label: s.labelId ?? null,
+    d: formatPathData(contours),
+    fillRule: outline.kind === 'path' ? outline.fillRule : 'nonzero',
+    box: shapeBounds(g),
+  };
 }
 
 function sourceLayer(doc: LogoDocument): ImageLayer | undefined {
