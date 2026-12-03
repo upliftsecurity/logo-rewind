@@ -95,7 +95,7 @@ export interface GlowPart {
 }
 
 /** A glow found over shapes: its colour and where it lies. */
-export interface Glow {
+export interface FoundGlow {
   /** The labels of the shapes it lies over. */
   labelIds: number[];
   color: Color;
@@ -114,7 +114,7 @@ function partOpacity(g: GlowPart, x: number, y: number): number {
 }
 
 /** A glow's opacity at a point. */
-export function glowOpacity(g: Pick<Glow, 'parts'>, x: number, y: number): number {
+export function glowOpacity(g: Pick<FoundGlow, 'parts'>, x: number, y: number): number {
   let clear = 1;
   for (const p of g.parts) clear *= 1 - partOpacity(p, x, y);
   return 1 - clear;
@@ -145,7 +145,7 @@ function partsOf(p: Params): GlowPart[] {
   return parts;
 }
 
-function toGlow(p: Params, labelIds: number[], G: number[]): Glow {
+function toGlow(p: Params, labelIds: number[], G: number[]): FoundGlow {
   const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
   return { labelIds, color: { r: clamp(G[0]!), g: clamp(G[1]!), b: clamp(G[2]!) }, parts: partsOf(p) };
 }
@@ -515,7 +515,7 @@ export interface PairTest {
   a: number;
   b: number;
   why: string[];
-  glow: Glow;
+  glow: FoundGlow;
 }
 
 /**
@@ -588,7 +588,7 @@ export function glowPairs(frame: Frame, labels: Int32Array, alpha: Float32Array,
  * The glows over a split image: each over two or more shapes. `alpha` is how
  * opaque each pixel of a shape is; only the shapes' opaque insides are fitted.
  */
-export function findGlows(frame: Frame, labels: Int32Array, alpha: Float32Array, background: Color): Glow[] {
+export function findGlows(frame: Frame, labels: Int32Array, alpha: Float32Array, background: Color): FoundGlow[] {
   const samplesOf = samplesCache(frame, labels, alpha);
   const near = nearPairs(labels, frame.width, frame.height);
   const tested = testPairs(near, background, samplesOf);
@@ -627,7 +627,7 @@ export function findGlows(frame: Frame, labels: Int32Array, alpha: Float32Array,
       }
     }
   }
-  const glows: Glow[] = [];
+  const glows: FoundGlow[] = [];
   for (const g of groups) {
     const ids = [...g.labels].sort((x, y) => x - y);
     if (ids.length < 2) continue;
@@ -668,7 +668,7 @@ export function findGlows(frame: Frame, labels: Int32Array, alpha: Float32Array,
  * A glow as an image layer on the frame: its colour, with its opacity as
  * alpha over the shapes it lies over, cropped to their box.
  */
-export function glowLayer(glow: Glow, labels: Int32Array, w: number, h: number, id: string): ImageLayer {
+export function glowLayer(glow: FoundGlow, labels: Int32Array, w: number, h: number, id: string): ImageLayer {
   const inGlow = new Set(glow.labelIds);
   let x0 = w;
   let y0 = h;
@@ -702,7 +702,7 @@ export function glowLayer(glow: Glow, labels: Int32Array, w: number, h: number, 
 }
 
 /** Each glow's opacity over the frame, on the shapes it lies over (0 elsewhere). */
-export function glowField(glow: Glow, labels: Int32Array, w: number, h: number): Float32Array {
+export function glowField(glow: FoundGlow, labels: Int32Array, w: number, h: number): Float32Array {
   const inGlow = new Set(glow.labelIds);
   const out = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) {

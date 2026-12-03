@@ -7,6 +7,7 @@ import {
   logoReach,
   parsePathData,
   shapeBounds,
+  withoutGlows,
   type Bounds,
   type Geometry,
   type LogoDocument,
@@ -26,7 +27,7 @@ function docOf(...geometries: Geometry[]): LogoDocument {
 
 /** The document with every shape painted solid black, so coverage alone decides each pixel's alpha. */
 function silhouettes(doc: LogoDocument): LogoDocument {
-  return { ...doc, layers: [], gradients: [], shapes: doc.shapes.map((s) => ({ ...s, paint: BLACK, flat: BLACK })) };
+  return { ...withoutGlows(doc), layers: [], gradients: [], shapes: doc.shapes.map((s) => ({ ...s, paint: BLACK, flat: BLACK })) };
 }
 
 function expectBounds(actual: Bounds | null, expected: Bounds, digits = 9): void {

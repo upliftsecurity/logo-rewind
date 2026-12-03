@@ -54,14 +54,19 @@ describe('model → SVG → model', () => {
     expect(labels?.kind === 'labels' && Math.max(...labels.data)).toBe(302);
   });
 
-  it('writes SVG that draws without Logo Rewind: gradients in defs, shapes in painting order', () => {
+  it('writes SVG that draws without Logo Rewind: gradients in defs, shapes in painting order, each glow directly above the topmost shape it lies over', () => {
     const svg = documentToSvg(sampleDocument());
     const root = parseXml(svg);
     expect(root.attributes.get('viewBox')).toBe('0 0 400 300');
     const drawn = root.children.flatMap((c) => (c.type === 'element' && !['defs', 'metadata'].includes(c.name) ? [c] : []));
-    expect(drawn.map((c) => c.attributes.get('id'))).toEqual(['bar', 'dot', 'leaf', 'petal', 'tile', 'badge', 'unrotated-oval']);
+    expect(drawn.map((c) => c.attributes.get('id'))).toEqual(['bar', 'dot', 'leaf', 'petal', 'halo', 'tile', 'badge', 'unrotated-oval']);
+    // The glow: a group holding its outline once per gradient, each filled with one.
+    const halo = drawn.find((c) => c.attributes.get('id') === 'halo')!;
+    expect(halo.name).toBe('g');
+    expect(halo.attributes.get('lr:glow')).toBe('leaf petal');
+    expect(halo.children.flatMap((c) => (c.type === 'element' ? [`${c.name} ${c.attributes.get('fill')}`] : []))).toEqual(['path url(#halo-paint)', 'path url(#halo-paint-2)']);
     const defs = root.children.find((c) => c.type === 'element' && c.name === 'defs');
-    expect(defs?.type === 'element' && defs.children.filter((c) => c.type === 'element').length).toBe(4);
+    expect(defs?.type === 'element' && defs.children.filter((c) => c.type === 'element').length).toBe(6);
     expect(svg).toContain('fill="url(#leaf-paint)"');
     expect(svg).toContain('gradientUnits="objectBoundingBox"');
     expect(svg).toContain('transform="rotate(45 50 40)"');

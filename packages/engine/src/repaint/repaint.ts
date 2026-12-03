@@ -15,16 +15,24 @@
 // Each shape takes the simplest fill that meets the colour target (#1's), or,
 // when none does, the closest; one whose best fill misses the target's 95th
 // percentile is complex shading, flagged in the `complex-shading` region.
-// Outlines, stacking, layers and other regions stay as they are.
+//
+// Each glow separation found is drawn once over its shapes' visible parts,
+// directly above the topmost of them, filled with radial gradients in its
+// colour (glow.ts): one, and one more while its shapes, each fitted under
+// it, can't meet the colour target. Outlines, stacking, layers and other
+// regions stay as they are.
 import { TARGETS } from '../measure/overlay.ts';
 import { ownGradientFromLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
-import type { ImageLayer, LabelLayer, LogoDocument, Paint, PaintKind, Region, Shape } from '../model/types.ts';
+import type { EdgesLayer, Glow, ImageLayer, LabelLayer, LogoDocument, Paint, PaintKind, RadialGradient, Region, Shape, SharedGradient } from '../model/types.ts';
+import { ownGradientElementId } from '../model/validate.ts';
+import { groupOutlines } from '../fit/fit.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
 import { glowsOver, separationFrame } from '../separate/correct.ts';
-import { PAINT, fitPaint, type FitResult, type PaintGlow, type PaintMatte } from '../separate/paint.ts';
+import { PAINT, fitPaint, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from '../separate/paint.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { coverShapes } from './cover.ts';
+import { GLOW_PAINT, fitGlow, overWhite, type FittedGlow, type GlowInput } from './glow.ts';
 
 export const REPAINT = {
   /** The region flag, and the region's id, for shapes repainting reads as complex shading. */
@@ -65,12 +73,28 @@ export interface ShapeRepaint {
   p95: number;
   /** Every fill tried, with its two numbers. */
   candidates: FitResult['candidates'];
+  /**
+   * For a shape that fades out under a glow: the same two numbers for the
+   * fill kept and the glow, over white, against the original lifted off its
+   * background (overWhite).
+   */
+  overWhite?: { mean: number; p95: number };
 }
 
-/** A repainted document, with what repainting found for each shape it repainted. */
+/** What repainting drew for one glow. */
+export interface GlowRepaint {
+  glowId: string;
+  /** The labels of the shapes it lies over. */
+  labelIds: number[];
+  /** Its gradients, in logo coordinates. */
+  gradients: RadialGradient[];
+}
+
+/** A repainted document, with what repainting found for each shape it repainted, and each glow it drew. */
 export interface Repainted {
   doc: LogoDocument;
   shapes: ShapeRepaint[];
+  glows: GlowRepaint[];
 }
 
 /** How many colours a fill has beyond the first: 0 for a solid colour, 1 or 2 for a gradient. */
@@ -149,23 +173,75 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
   // every shape is.
   const shading = new Set<number>();
   if (doc.background) for (const wn of s.labels.warnings ?? []) if (wn.kind === 'shading-order') for (const l of wn.labelIds) shading.add(l);
-  const glowOf = new Map<number, PaintGlow>();
-  for (const g of glowsOver(doc, w, h, (l) => [l])) for (const l of g.labelIds) glowOf.set(l, { opacity: g.opacity, color: g.color });
+  /** How far two numbers are from the target: the mean or 95th percentile over the target's, whichever is further. */
+  const missBy = (d: { mean: number; p95: number }) => Math.max(d.mean / REPAINT.MEAN, d.p95 / REPAINT.P95);
+  /** How far a shape is from the target, over white too where it is judged there. */
+  const miss = (r: ShapeRepaint) => Math.max(missBy(r), r.overWhite ? missBy(r.overWhite) : 0);
+  const meets = (r: ShapeRepaint) => miss(r) <= 1;
+  const readingOf = (k: number, l: number): PaintReading => (shading.has(l) ? 'shading' : covering.has(k) ? 'covering' : 'fading');
+  const shown = (l: number | undefined): l is number => l !== undefined && (showing.get(l) ?? 0) >= REPAINT.MIN_SHOWING;
+
+  // Each shape's fill, fitted under any glow drawn over it.
+  const fillOf = (k: number, glow?: PaintGlow): { report: ShapeRepaint; fit: PaintFit } => {
+    const shape = doc.shapes[k]!;
+    const l = shape.labelId!;
+    const reading = readingOf(k, l);
+    const matte: PaintMatte = { alpha: reading === 'fading' ? alpha : opaque, background, ...(glow ? { glow } : {}) };
+    const f = fitPaint(frame, shows, l, shape.flat.color, matte, { opacity: reading === 'fading' });
+    const { kind, kept } = chooseFill(f.candidates);
+    return { report: { shapeId: shape.id, labelId: l, reading, kind, fill: kept.name, mean: kept.mean, p95: kept.p95, candidates: f.candidates }, fit: kept.fit };
+  };
+
+  // Each glow, fitted with the shapes it lies over.
+  const fills = new Map<number, { report: ShapeRepaint; fit: PaintFit }>();
+  const glowReport: GlowRepaint[] = [];
+  const kept: { id: string; labelIds: number[]; shapeIds: string[]; gradients: RadialGradient[] }[] = [];
+  const paintOf = new Map((s.labels.paints ?? []).map((p) => [p.labelId, p]));
+  for (const g of glowsOver(doc, w, h, (l) => [l])) {
+    const under = doc.shapes.map((shape, k) => ({ shape, k })).filter(({ shape }) => shape.labelId !== undefined && g.labelIds.includes(shape.labelId));
+    const fitted = under.filter(({ shape }) => shown(shape.labelId) && paintOf.has(shape.labelId!));
+    if (!fitted.length) continue;
+    const input: GlowInput = {
+      samples: s.samples.image,
+      background,
+      shows,
+      color: g.color,
+      layer: g.opacity,
+      shapes: fitted.map(({ shape, k }) => ({ label: shape.labelId!, fit: paintOf.get(shape.labelId!)!.fit, fading: readingOf(k, shape.labelId!) === 'fading' })),
+    };
+    // A glow tried: its shapes fitted under it, how many miss the target, and how far the furthest does.
+    const tried = (glow: FittedGlow) => {
+      const out = fitted.map(({ k }) => {
+        const f = fillOf(k, { opacity: glow.opacity, color: g.color, drawnOver: true });
+        if (f.report.reading === 'fading') f.report.overWhite = overWhite({ samples: s.samples.image, shows, color: g.color }, f.report.labelId, f.fit, glow.opacity);
+        return f;
+      });
+      return { glow, out, missing: out.filter(({ report: r }) => !meets(r)).length, worst: Math.max(...out.map(({ report: r }) => miss(r))) };
+    };
+    // One gradient, and one more while those can't meet the target, up to
+    // GLOW_PAINT.MAX_GRADIENTS, each glow searched from the last. The glow
+    // whose shapes come closest is kept: fewest missing, then the nearest.
+    let last = tried(fitGlow(input, 1));
+    let best = last;
+    for (let count = 2; best.missing && count <= GLOW_PAINT.MAX_GRADIENTS; count++) {
+      last = tried(fitGlow(input, count, last.glow));
+      if (last.missing < best.missing || (last.missing === best.missing && last.worst < best.worst)) best = last;
+    }
+    for (const r of best.out) fills.set(r.report.labelId, r);
+    kept.push({ id: g.regionId ?? 'glow', labelIds: under.map(({ shape }) => shape.labelId!), shapeIds: under.map(({ shape }) => shape.id), gradients: best.glow.gradients });
+    glowReport.push({ glowId: '', labelIds: under.map(({ shape }) => shape.labelId!), gradients: best.glow.gradients });
+  }
 
   const report: ShapeRepaint[] = [];
   const complex: Shape[] = [];
   const shapes = doc.shapes.map((shape, k): Shape => {
     const l = shape.labelId;
-    if (l === undefined || (showing.get(l) ?? 0) < REPAINT.MIN_SHOWING) return shape;
-    const reading: PaintReading = shading.has(l) ? 'shading' : covering.has(k) ? 'covering' : 'fading';
-    const glow = glowOf.get(l);
-    const matte: PaintMatte = { alpha: reading === 'fading' ? alpha : opaque, background, ...(glow ? { glow } : {}) };
-    const f = fitPaint(frame, shows, l, shape.flat.color, matte, { opacity: reading === 'fading' });
-    const { kind, kept } = chooseFill(f.candidates);
-    report.push({ shapeId: shape.id, labelId: l, reading, kind, fill: kept.name, mean: kept.mean, p95: kept.p95, candidates: f.candidates });
-    const paint: Paint = kept.fit.kind === 'solid' ? { kind: 'solid', color: { ...kept.fit.color }, opacity: kept.fit.opacity } : { kind: 'gradient', gradient: ownGradientFromLogoSpace(shape.geometry, kept.fit) };
+    if (!shown(l)) return shape;
+    const { report: r, fit } = fills.get(l) ?? fillOf(k);
+    report.push(r);
+    const paint: Paint = fit.kind === 'solid' ? { kind: 'solid', color: { ...fit.color }, opacity: fit.opacity } : { kind: 'gradient', gradient: ownGradientFromLogoSpace(shape.geometry, fit) };
     const repainted = { ...shape, paint };
-    if (kind === 'complex') complex.push(repainted);
+    if (r.kind === 'complex') complex.push(repainted);
     return repainted;
   });
 
@@ -173,7 +249,36 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
   if (complex.length) {
     regions.push({ id: REPAINT.COMPLEX, flags: [REPAINT.COMPLEX], shapeIds: complex.map((c) => c.id), labelIds: complex.map((c) => c.labelId!) });
   }
-  return { doc: { ...doc, layers: [...doc.layers], shapes, regions }, shapes: report };
+
+  // The glows, in place of any the version had, and their gradients in place
+  // of those only the old glows used.
+  const { glows: before, ...rest } = doc;
+  const oldGradients = new Set((before ?? []).flatMap((g) => g.gradientIds));
+  for (const sh of shapes) if (sh.paint.kind === 'shared') oldGradients.delete(sh.paint.gradientId);
+  const gradients: SharedGradient[] = doc.gradients.filter((g) => !oldGradients.has(g.id));
+  const used = new Set<string>([...gradients.map((g) => g.id), ...shapes.flatMap((sh) => [sh.id, ownGradientElementId(sh.id)])]);
+  const free = (base: string) => {
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    used.add(id);
+    return id;
+  };
+  const outlines = kept.length ? groupOutlines(s.labels, doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges), kept.map((g) => g.labelIds)) : [];
+  const glows: Glow[] = [];
+  kept.forEach((g, i) => {
+    const geometry = outlines[i];
+    if (!geometry) return;
+    const id = free(g.id);
+    const gradientIds = g.gradients.map((gradient) => {
+      const gid = free(`${id}-paint`);
+      gradients.push({ id: gid, gradient });
+      return gid;
+    });
+    glows.push({ id, shapeIds: g.shapeIds, geometry, gradientIds });
+    glowReport[i]!.glowId = id;
+  });
+  const out: LogoDocument = { ...rest, layers: [...doc.layers], gradients, shapes, regions, ...(glows.length ? { glows } : {}) };
+  return { doc: out, shapes: report, glows: glowReport.filter((g) => g.glowId) };
 }
 
 /** Repaints a document's shapes (repaintAndReport). */

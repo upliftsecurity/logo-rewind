@@ -22,6 +22,7 @@ import { markCandidates } from './marking.ts';
 import { joinParts, visibleKeys, type Part } from './parts.ts';
 import { overColor, renderCutOut, type CutOutDocuments } from './render.ts';
 import { Collector, GAP, THIN, analyzeTile, type Tile } from './thin.ts';
+import { withoutGlows } from '../model/glow.ts';
 
 /** The icon sizes the check draws, in px. */
 export const SMALL_SIZES = [16, 20, 24, 32, 48, 64, 128, 256, 512] as const;
@@ -353,7 +354,7 @@ function contrastWarnings(ctx: VersionContext, side: number, background: Color, 
  */
 async function logoCoverage(doc: LogoDocument, backgroundOnly: boolean[], frame: Frame, rasterizer: Rasterizer): Promise<Uint8Array> {
   const fill = (white: boolean) => ({ kind: 'solid', color: white ? { r: 255, g: 255, b: 255 } : { r: 0, g: 0, b: 0 }, opacity: 1 }) as const;
-  const silhouettes: LogoDocument = { ...doc, gradients: [], shapes: doc.shapes.map((s, i) => ({ ...s, paint: fill(backgroundOnly[i]!), flat: fill(backgroundOnly[i]!) })) };
+  const silhouettes: LogoDocument = { ...withoutGlows(doc), gradients: [], shapes: doc.shapes.map((s, i) => ({ ...s, paint: fill(backgroundOnly[i]!), flat: fill(backgroundOnly[i]!) })) };
   const { data } = await renderOnFrame(silhouettes, frame, rasterizer);
   const out = new Uint8Array(frame.width * frame.height);
   // Straight alpha: the black share of a pixel is its alpha times how dark it is.
@@ -387,9 +388,9 @@ async function versionContext(doc: LogoDocument, version: SmallSizeVersion, back
   return { doc: vdoc, version, docs, viewBox, rasterizer, backgroundOnly, top, drawnArea, touching };
 }
 
-/** Whether the flat version draws exactly what the gradient version does. */
+/** Whether the flat version draws exactly what the gradient version does: every shape solid in its flat colour, and no glow, which the flat version leaves out. */
 function flatIsSame(doc: LogoDocument): boolean {
-  return doc.shapes.every(
+  return !doc.glows?.length && doc.shapes.every(
     (s) => s.paint.kind === 'solid' && s.paint.opacity === s.flat.opacity && s.paint.color.r === s.flat.color.r && s.paint.color.g === s.flat.color.g && s.paint.color.b === s.flat.color.b,
   );
 }

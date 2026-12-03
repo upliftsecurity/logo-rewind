@@ -4,6 +4,7 @@ import type { Rasterizer } from '../raster/rasterizer.ts';
 import { documentToSvg } from '../svg/write.ts';
 import { formatNumber } from '../svg/path-data.ts';
 import type { Frame } from './frame.ts';
+import { withoutGlows } from '../model/glow.ts';
 
 /** The document's shapes as SVG whose viewBox is the given area of the logo. */
 export function viewSvg(doc: LogoDocument, area: Bounds): string {
@@ -29,7 +30,7 @@ const BLACK_FILL = { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 } as
 /** One shape's silhouette on the frame: its alpha is the shape's coverage of each pixel. */
 export function renderSilhouette(doc: LogoDocument, shape: Shape, f: Frame, rasterizer: Rasterizer): Promise<RgbaImage> {
   const alone: LogoDocument = {
-    ...doc,
+    ...withoutGlows(doc),
     gradients: [],
     shapes: [{ ...shape, paint: BLACK_FILL, flat: BLACK_FILL }],
   };

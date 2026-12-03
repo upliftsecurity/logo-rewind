@@ -3,8 +3,9 @@ import type { LogoDocument } from '../src/index.ts';
 /**
  * A document that uses every part of the model: each geometry kind (with and
  * without rotation), each segment kind, each paint kind, shared and own
- * gradients with and without transforms, regions (one carrying a layer), and
- * every raster layer kind, with and without an image role.
+ * gradients with and without transforms, regions (one carrying a layer),
+ * every raster layer kind, with and without an image role, and a glow with
+ * two gradients.
  */
 export function sampleDocument(): LogoDocument {
   const source = new Uint8ClampedArray(4 * 3 * 4);
@@ -67,6 +68,35 @@ export function sampleDocument(): LogoDocument {
             { offset: 1, color: { r: 255, g: 255, b: 255 }, opacity: 1 },
           ],
           transform: [0.9, 0.1, -0.1, 0.9, 12.5, -3],
+        },
+      },
+      {
+        id: 'halo-paint',
+        gradient: {
+          kind: 'radial',
+          cx: 0,
+          cy: 0,
+          r: 1,
+          stops: [
+            { offset: 0, color: { r: 255, g: 163, b: 163 }, opacity: 0.8 },
+            { offset: 0.29, color: { r: 255, g: 163, b: 163 }, opacity: 0.34 },
+            { offset: 1, color: { r: 255, g: 163, b: 163 }, opacity: 0 },
+          ],
+          transform: [110.5, 11.6, -15.7, 149.1, 180, 110],
+        },
+      },
+      {
+        id: 'halo-paint-2',
+        gradient: {
+          kind: 'radial',
+          cx: 0,
+          cy: 0,
+          r: 1,
+          stops: [
+            { offset: 0, color: { r: 255, g: 163, b: 163 }, opacity: 0.54 },
+            { offset: 1, color: { r: 255, g: 163, b: 163 }, opacity: 0 },
+          ],
+          transform: [35.6, 24.75, -92.15, 132.55, 240, 190],
         },
       },
     ],
@@ -173,6 +203,28 @@ export function sampleDocument(): LogoDocument {
       { id: 'wordmark', flags: ['lettering'], shapeIds: ['petal', 'dot'], labelIds: [1, 300] },
       { id: 'empty', flags: [], shapeIds: [], labelIds: [] },
       { id: 'glow-1', flags: ['glow'], shapeIds: ['petal', 'leaf'], labelIds: [1, 301], layerIds: ['centre-glow'] },
+    ],
+    glows: [
+      {
+        id: 'halo',
+        shapeIds: ['leaf', 'petal'],
+        geometry: {
+          kind: 'path',
+          fillRule: 'nonzero',
+          contours: [
+            {
+              start: { x: 100, y: 50 },
+              segments: [
+                { kind: 'line', to: { x: 150.125, y: 60 } },
+                { kind: 'cubic', c1: { x: 170, y: 80 }, c2: { x: 300.5, y: 160 }, to: { x: 290, y: 230 } },
+                { kind: 'arc', rx: 90, ry: 60, rotation: -35, largeArc: false, sweep: true, to: { x: 140, y: 140 } },
+              ],
+              closed: true,
+            },
+          ],
+        },
+        gradientIds: ['halo-paint', 'halo-paint-2'],
+      },
     ],
   };
 }

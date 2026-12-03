@@ -1,9 +1,10 @@
 // Drawing the logo without its background through the Rasterizer: the content
 // and mask renders of any area, and the cut-out they give.
-import type { Bounds, Color, LogoDocument, RgbaImage } from '../model/types.ts';
+import type { Bounds, Color, Geometry, LogoDocument, RgbaImage } from '../model/types.ts';
 import type { Rasterizer } from '../raster/rasterizer.ts';
 import { viewSvg } from '../measure/render.ts';
 import { shapeBounds } from '../export/frame.ts';
+import { withoutGlows } from '../model/glow.ts';
 
 /** The cut-out of one area: straight-alpha colour, and its alpha as a float. */
 export interface CutOut {
@@ -22,13 +23,22 @@ export interface CutOutDocuments {
   background: Color | null;
 }
 
-/** The document with only the shapes whose box meets `area`, so a small crop's SVG stays small. */
+/**
+ * The document with only the shapes and glows whose box meets `area`, so a
+ * small crop's SVG stays small. A glow kept keeps all its shapes: those
+ * outside the area draw nothing in it, and the glow stays directly above the
+ * topmost of them, as the whole document draws it.
+ */
 function within(doc: LogoDocument, area: Bounds): LogoDocument {
-  const shapes = doc.shapes.filter((s) => {
-    const b = shapeBounds(s.geometry);
+  const meets = (g: Geometry) => {
+    const b = shapeBounds(g);
     return b !== null && b.x <= area.x + area.width && b.y <= area.y + area.height && b.x + b.width >= area.x && b.y + b.height >= area.y;
-  });
-  return shapes.length === doc.shapes.length ? doc : { ...doc, shapes };
+  };
+  const glows = (doc.glows ?? []).filter((g) => meets(g.geometry));
+  const under = new Set(glows.flatMap((g) => g.shapeIds));
+  const shapes = doc.shapes.filter((s) => under.has(s.id) || meets(s.geometry));
+  if (shapes.length === doc.shapes.length && glows.length === (doc.glows ?? []).length) return doc;
+  return glows.length ? { ...doc, shapes, glows } : { ...withoutGlows(doc), shapes };
 }
 
 /**

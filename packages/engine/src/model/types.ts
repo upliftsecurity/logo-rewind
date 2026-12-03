@@ -232,6 +232,25 @@ export interface Region {
 }
 
 // ---------------------------------------------------------------------------
+// Glows
+
+/**
+ * A glow: one colour laid over several shapes, drawn once, directly above
+ * the topmost of them, over their visible parts as one outline, so it has no
+ * edge where two of them meet. Each of its gradients fills that outline, laid
+ * one over another.
+ */
+export interface Glow {
+  id: string;
+  /** The shapes it lies over: at least one, each named once. */
+  shapeIds: string[];
+  /** Its outline: the visible parts of its shapes, as one. */
+  geometry: Geometry;
+  /** The shared gradients that fill it, in the order they are drawn: at least one. */
+  gradientIds: string[];
+}
+
+// ---------------------------------------------------------------------------
 // Raster layers
 
 /** Pixels with straight (not premultiplied) alpha, 4 bytes per pixel, row by row. */
@@ -367,4 +386,6 @@ export interface LogoDocument {
   gradients: SharedGradient[];
   shapes: Shape[];
   regions: Region[];
+  /** Glows drawn over the shapes, from repainting on; a document without any may leave this out. */
+  glows?: Glow[];
 }

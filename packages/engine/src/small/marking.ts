@@ -18,6 +18,7 @@ import { isBackgroundLike, paintGradient } from './backdrop.ts';
 import { closeOctagon, openOctagon } from './morphology.ts';
 import { renderCutOut } from './render.ts';
 import type { VersionContext } from './check.ts';
+import { withoutGlows } from '../model/glow.ts';
 
 export const MARKING = {
   /** Outline is flattened to within this share of a target px. */
@@ -519,7 +520,7 @@ export async function markSteepFades(ctx: VersionContext, frame: number, s: Mark
     }
     if (!steep.length) continue;
     // Where the shape is drawn on the frame.
-    const alone: LogoDocument = { ...doc, gradients: [], shapes: [{ ...shape, paint: { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 } }] };
+    const alone: LogoDocument = { ...withoutGlows(doc), gradients: [], shapes: [{ ...shape, paint: { kind: 'solid', color: { r: 0, g: 0, b: 0 }, opacity: 1 } }] };
     const area = { x: ctx.viewBox.x, y: ctx.viewBox.y, width: ctx.viewBox.width, height: ctx.viewBox.height };
     const sil = await ctx.rasterizer.rasterize(viewSvg(alone, area), frame, frame);
     // A pixel holds offsets within half a diagonal's change of its centre's.

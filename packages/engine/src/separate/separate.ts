@@ -31,7 +31,7 @@ import { cleanUp } from './cleanup.ts';
 import { labToRgb } from './color.ts';
 import { boxesInFrame, cropToLogo, cropTransparent, standInBackground, type Crop } from './crop.ts';
 import { findEffects } from './effects.ts';
-import { findGlows, glowField, glowLayer, type Glow } from './glow.ts';
+import { findGlows, glowField, glowLayer, type FoundGlow } from './glow.ts';
 import { flatColours, joinPieces } from './join.ts';
 import { matteShapes, nearHardEdges, outlineMarks } from './matte.ts';
 import { shadingOrder } from './order.ts';
@@ -87,7 +87,7 @@ export function splitShapes(frame: RgbaImage, background: Color, enlargement = 1
  * Each label's flat colour, paint kind and kept fit, for labels 1..count;
  * see shapePaints.
  */
-export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number, matte?: PaintMatte, glows: Glow[] = []): LabelPaint[] {
+export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number, matte?: PaintMatte, glows: FoundGlow[] = []): LabelPaint[] {
   const { width: w, height: h } = frame;
   const ids = Array.from({ length: count }, (_, k) => k + 1);
   return shapePaints(
@@ -102,6 +102,8 @@ export function labelPaints(frame: RgbaImage, labels: Int32Array, count: number,
 /** A glow as paint fitting needs it: the shapes it lies over, its colour, and its opacity at each frame pixel. */
 export interface GlowOver extends PaintGlow {
   labelIds: number[];
+  /** The glow region it comes from, when it comes from a document's. */
+  regionId?: string;
 }
 
 /**

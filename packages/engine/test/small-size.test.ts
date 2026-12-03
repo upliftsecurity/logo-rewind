@@ -11,6 +11,8 @@ import {
   compositeOver,
   flatVersion,
   iconFrame,
+  validateDocument,
+  type Bounds,
   type Color,
   type Gradient,
   type LogoDocument,
@@ -92,8 +94,8 @@ describe('framing', () => {
   });
 });
 
-/** A document drawn with its background-like colours set to `x`, over `x`: what the cut-out over x must equal. */
-async function reference(doc: LogoDocument, bg: Color, x: Color, side: number): Promise<Uint8ClampedArray> {
+/** A document drawn over `area` with its background-like colours set to `x`, over `x`: what the cut-out over x must equal. */
+async function reference(doc: LogoDocument, bg: Color, x: Color, side: number, area: Bounds = { x: 0, y: 0, width: UNITS, height: UNITS }): Promise<Uint8ClampedArray> {
   const set = (c: Color) => (isBackgroundLike(c, bg) ? x : c);
   const stops = (g: Gradient): Gradient => ({ ...g, stops: g.stops.map((s) => ({ ...s, color: set(s.color) })) });
   const paint = (p: Paint): Paint => (p.kind === 'solid' ? { ...p, color: set(p.color) } : p.kind === 'gradient' ? { ...p, gradient: stops(p.gradient) } : p);
@@ -102,7 +104,6 @@ async function reference(doc: LogoDocument, bg: Color, x: Color, side: number): 
     gradients: doc.gradients.map((g) => ({ ...g, gradient: stops(g.gradient) })),
     shapes: doc.shapes.map((s) => ({ ...s, paint: paint(s.paint) })),
   };
-  const area = { x: 0, y: 0, width: UNITS, height: UNITS };
   return compositeOver(await rasterizer.rasterize(viewSvg(recoloured, area), side, side), x).data;
 }
 
@@ -163,6 +164,61 @@ describe('the cut-out', () => {
       });
     }
   }
+
+  /**
+   * On a backdrop, a glow over a bottom shape and a top one, with a shape
+   * between them that it is drawn above, and a speck in its corner so the
+   * tiles below each hold only part of it.
+   */
+  function glowing(): LogoDocument {
+    const L = new Layout(16);
+    L.rect(0, 0, 16, 16, solidPaint(BG));
+    const bottom = L.rect(1, 1, 8, 8, solidPaint(INK));
+    L.rect(5, 5, 6, 6, solidPaint({ r: 30, g: 140, b: 60 }));
+    const top = L.rect(12, 12, 3, 3, solidPaint(INK));
+    L.gradient('halo-paint', { kind: 'radial', cx: 8, cy: 8, r: 9, stops: [{ offset: 0, color: { r: 250, g: 200, b: 40 }, opacity: 0.8 }, { offset: 1, color: { r: 250, g: 200, b: 40 }, opacity: 0 }] });
+    const doc = L.document(BG);
+    const u = UNITS / 16;
+    doc.glows = [{ id: 'halo', shapeIds: [bottom.id, top.id], geometry: { kind: 'rect', x: u, y: u, width: 14 * u, height: 14 * u, rotation: 0 }, gradientIds: ['halo-paint'] }];
+    return doc;
+  }
+
+  for (const flat of [false, true]) {
+    it(`over a tile holding only some of a glow's shapes, draws the glow as the whole logo does${flat ? ', flat version (no glow)' : ''}`, async () => {
+      const doc = flat ? flatVersion(glowing()) : glowing();
+      expect(validateDocument(doc)).toEqual([]);
+      const docs = { content: contentDocument(doc, BG), mask: maskDocument(doc, BG), background: BG };
+      const u = UNITS / 16;
+      // The bottom shape and the one between: not the top shape, nor the glow's far corner.
+      for (const area of [{ x: 0, y: 0, width: 10 * u, height: 10 * u }, { x: 4 * u, y: 4 * u, width: 6 * u, height: 6 * u }]) {
+        const side = 48;
+        const cut = await renderCutOut(rasterizer, docs, area, side, side);
+        for (const x of [{ r: 255, g: 0, b: 0 }, { r: 0, g: 160, b: 255 }]) {
+          const want = await reference(doc, BG, x, side, area);
+          const got = compositeOver(cut.image, x).data;
+          let worst = 0;
+          for (let i = 0; i < got.length; i++) if (i % 4 !== 3) worst = Math.max(worst, Math.abs(got[i]! - want[i]!));
+          expect(worst, `area at ${area.x / u}, ${area.y / u}`).toBeLessThanOrEqual(2);
+        }
+      }
+    });
+  }
+
+  it('lets the check run on a document with a glow, in both versions', { timeout: 300_000 }, async () => {
+    const doc = glowing();
+    const report = await checkSmallSizes(doc, { rasterizer, sizes: [16, 48], densities: [1, 2], backgrounds: [WHITE], versions: ['gradient', 'flat'] });
+    expect(report.views.map((v) => v.version).sort()).toEqual(['flat', 'flat', 'flat', 'flat', 'gradient', 'gradient', 'gradient', 'gradient']);
+    // The glow shows in the gradient version's preview, over the shape between: not that shape's green.
+    const at = (v: (typeof report.views)[number], fx: number, fy: number) => {
+      const s = v.preview.width;
+      const i = (Math.floor(fy * s) * s + Math.floor(fx * s)) * 4;
+      return Array.from(v.preview.data.slice(i, i + 3));
+    };
+    const gradient = report.views.find((v) => v.version === 'gradient' && v.size === 48 && v.density === 2)!;
+    const flat = report.views.find((v) => v.version === 'flat' && v.size === 48 && v.density === 2)!;
+    expect(at(flat, 10 / 16, 10 / 16)).toEqual([30, 140, 60]);
+    expect(at(gradient, 10 / 16, 10 / 16)[0]).toBeGreaterThan(30 + 50);
+  });
 });
 
 describe('the distance transform and components', () => {

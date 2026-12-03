@@ -16,9 +16,9 @@ import { REAL_GEOMETRY, outlineFeatures } from '../measure/real-geometry.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
 import { withoutSpecks } from './clean.ts';
-import { assemble, drawChain } from './draw.ts';
+import { assemble, drawChain, type ChainDrawing } from './draw.ts';
 import { findFeatures } from './features.ts';
-import { boundaryGraph, edgeMidpoints } from './graph.ts';
+import { boundaryGraph, edgeMidpoints, groupLoops, type BoundaryGraph } from './graph.ts';
 import { alignSmoothPairs, classifyPieces, concentricArcs, placeKnots, positionKnots, smoothJunctions } from './knots.ts';
 import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
@@ -50,31 +50,8 @@ export interface FittedOutlines {
  */
 export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number): FittedOutlines {
   const { width: w, height: h } = layer;
-  const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
-  const g = boundaryGraph(data, w, h);
-  const fadeAt = fadeLookup(layer, data, edges);
-  const work: ChainWork[] = g.chains.map((c) => {
-    const samples = edgeMidpoints(c);
-    const fade = new Uint8Array(samples.length);
-    const tol = new Float64Array(samples.length);
-    samples.forEach((_, i) => {
-      fade[i] = fadeAt(c.corners[i]!, c.corners[(i + 1) % c.corners.length]!) ? 1 : 0;
-      tol[i] = fade[i] ? FIT.FADE_TOLERANCE : FIT.TOLERANCE;
-    });
-    return { samples, tol, fade, owner: new Int32Array(samples.length).fill(-1), knots: [], pieces: [] };
-  });
-
-  const features = findFeatures(g, work, layer);
-  const smooth = smoothJunctions(g, work);
-  for (let c = 0; c < g.chains.length; c++) placeKnots(g, work, features, smooth, c);
-  alignSmoothPairs(work, smooth);
-  classifyPieces(work);
-  concentricArcs(g, work, features);
-  positionKnots(g, work);
-  const drawn = work.map((cw, c) => drawChain(g, cw, c));
-
+  const { data, g, work, drawn, m } = fitBoundaries(layer, edges);
   // Each shape's outlines from its chains, in logo coordinates.
-  const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
   const cut = new Map<number, Geometry>();
   for (const [label, loops] of g.outlines) {
     const contours = loops.map((loop) => assemble(loop, drawn));
@@ -121,6 +98,52 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
     continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
   }
   return { cut, stacked, notes, depths, continuations };
+}
+
+/** A label map's boundaries, each fitted once; `m` places the map's pixels in logo coordinates. */
+function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; drawn: ChainDrawing[]; m: Matrix } {
+  const { width: w, height: h } = layer;
+  const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
+  const g = boundaryGraph(data, w, h);
+  const fadeAt = fadeLookup(layer, data, edges);
+  const work: ChainWork[] = g.chains.map((c) => {
+    const samples = edgeMidpoints(c);
+    const fade = new Uint8Array(samples.length);
+    const tol = new Float64Array(samples.length);
+    samples.forEach((_, i) => {
+      fade[i] = fadeAt(c.corners[i]!, c.corners[(i + 1) % c.corners.length]!) ? 1 : 0;
+      tol[i] = fade[i] ? FIT.FADE_TOLERANCE : FIT.TOLERANCE;
+    });
+    return { samples, tol, fade, owner: new Int32Array(samples.length).fill(-1), knots: [], pieces: [] };
+  });
+
+  const features = findFeatures(g, work, layer);
+  const smooth = smoothJunctions(g, work);
+  for (let c = 0; c < g.chains.length; c++) placeKnots(g, work, features, smooth, c);
+  alignSmoothPairs(work, smooth);
+  classifyPieces(work);
+  concentricArcs(g, work, features);
+  positionKnots(g, work);
+  const drawn = work.map((cw, c) => drawChain(g, cw, c));
+  const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
+  return { data, g, work, drawn, m };
+}
+
+/**
+ * Each group of shapes' visible parts as one outline, in logo coordinates,
+ * by label: the boundaries the fit draws between a shape of the group and
+ * anything else, fitted as for the shapes' own outlines (fitOutlines' cut
+ * outlines), so it runs exactly along them, with no edge where two of the
+ * group's shapes meet. A path, filled nonzero; null for a group the map
+ * doesn't have.
+ */
+export function groupOutlines(layer: LabelLayer, edges: EdgesLayer | undefined, groups: readonly (readonly number[])[]): (Geometry | null)[] {
+  const { g, drawn, m } = fitBoundaries(layer, edges);
+  return groups.map((labels) => {
+    const loops = groupLoops(g, new Set(labels));
+    if (!loops.length) return null;
+    return transformGeometry({ kind: 'path', contours: loops.map((loop) => assemble(loop, drawn)), fillRule: 'nonzero' }, m);
+  });
 }
 
 /**

@@ -11,6 +11,8 @@ export const INSIDE_SEAM = 0.05;
 export const JUNCTION_SEAM = 0.27;
 /** Along shared boundaries at tab sizes, the drawing is neither less nor more covered than its supersampled reference by more than this. */
 export const BOUNDARY_SEAM = 0.018;
+/** With a glow drawn, judged as BOUNDARY_SEAM is with it left out: a guard against the glow's share of the edge growing (#13, decided 2026-12-03). */
+export const GLOW_BOUNDARY_SEAM = 0.02;
 /** A continuation is hidden when the stacked and cut drawings differ by at most this in every channel and in alpha (of 255). */
 export const HIDDEN = 1;
 /** The sizes (px across the logo's longer side) the inside and hidden checks draw at. */
@@ -28,7 +30,7 @@ export const TINT = 40;
 export const TINT_SIZES = [20, 24, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 256, 320, 384, 448];
 
 /** Points along every contour of a shape, at most `step` apart, in logo coordinates. */
-function outlinePoints(doc: LogoDocument, shapeIndex: number, step: number): Point[][] {
+export function outlinePoints(doc: LogoDocument, shapeIndex: number, step: number): Point[][] {
   const g = doc.shapes[shapeIndex]!.geometry;
   const path = g.kind === 'path' ? g : typedToPath(g);
   if (path.kind !== 'path') return [];

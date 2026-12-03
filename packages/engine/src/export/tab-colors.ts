@@ -9,6 +9,7 @@ import type { Frame } from '../measure/frame.ts';
 import { elementRaster, renderOnFrame } from '../measure/render.ts';
 import { iconFrame } from './frame.ts';
 import { ExportError, SVG_EXPORT } from './svg.ts';
+import { withoutGlows } from '../model/glow.ts';
 
 export const TAB_COLORS = {
   /** Px across the square a tab icon shows, drawn this large to find which shapes border the background. */
@@ -174,7 +175,7 @@ async function borderingShapes(doc: LogoDocument, viewBox: Bounds, rasterizer: R
   const F = TAB_COLORS.FRAME;
   const f: Frame = { width: F, height: F, scale: F / viewBox.width, originX: viewBox.x, originY: viewBox.y };
   const top = await elementRaster(doc, f, rasterizer);
-  const all: LogoDocument = { ...doc, gradients: [], shapes: doc.shapes.map((s) => ({ ...s, paint: BLACK, flat: BLACK })) };
+  const all: LogoDocument = { ...withoutGlows(doc), gradients: [], shapes: doc.shapes.map((s) => ({ ...s, paint: BLACK, flat: BLACK })) };
   const union = (await renderOnFrame(all, f, rasterizer)).data;
   const background = (x: number, y: number) => x < 0 || y < 0 || x >= F || y >= F || union[(y * F + x) * 4 + 3]! < 128;
   const out = new Set<number>();

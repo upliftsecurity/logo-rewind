@@ -187,7 +187,35 @@ when it is left out. Repainting applies the rule itself (see
 fill misses p95 10 is flagged `complex-shading`. A repainted logo's colour is
 judged on each shape its manifest marks solid or a simple fade, and on each
 shape it leaves undetermined that repainting doesn't flag
-(`colorJudgedLabels` in `packages/fixtures/src/repaint.ts`).
+(`colorJudgedLabels` in `packages/fixtures/src/repaint.ts`), with any glow
+drawn. A shape that fades out under a glow is also judged drawn over white,
+against the original lifted off its background: separation's paint samples
+drawn over white (`liftedOverWhite`).
+
+A glow is checked as drawn, too (`glowOutlineMatch` and `glowAloneGap`):
+
+- **Its outline.** Followed in points 0.1 px apart, it lies within 0.01 px of
+  its shapes' visible parts (the fit's cut shapes), encloses their area to
+  within 1 part in 10,000, and is as long as the parts of their outlines no
+  two of them share to within 1 part in 1,000: it has no edge where two of
+  them meet. This is checked on the outlines, not on pixels: the renderer
+  anti-aliases the same edge differently in different paths, by up to 45 in
+  255 at an edge pixel.
+- **Drawn alone,** with no background, every pixel more than one pixel
+  inside its outline shows its gradients' opacity at the pixel's centre to
+  within 1 in 255. Each gradient is an element of its own, which the
+  renderer draws in steps of 1 in 255, so the opacity is reckoned the same
+  way: each gradient's in those steps, laid over the last in those steps.
+  Two or three such roundings stray up to 1.4 in 255 from the exact opacity
+  with no line anywhere.
+
+A glow has no edge where two shapes meet, but drawn over its shapes it
+anti-aliases the logo's outer outline a second time, so the seam check along
+shared boundaries (below) counts that as coverage. In the repainted test
+logos that check is judged with any glow left out, to stacking's 1.8%, and
+with it drawn to 2.0% (`GLOW_BOUNDARY_SEAM` in
+`packages/fixtures/src/stack.ts`): a limit that stops the glow's share
+growing, not a target (#13).
 
 ## Real geometry (`checkRealGeometry`)
 

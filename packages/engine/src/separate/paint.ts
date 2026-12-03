@@ -54,6 +54,13 @@ export interface PaintMatte {
 export interface PaintGlow {
   opacity: Float32Array;
   color: Color;
+  /**
+   * Whether the glow is drawn over the shape as the shape is drawn, at its
+   * own opacity, as a glow element over the shapes draws it (repainting,
+   * #13). Otherwise it is laid over the shape's own paint, under the shape's
+   * opacity, as separation finds it in the glow's layer.
+   */
+  drawnOver?: boolean;
 }
 
 /** The paint kept for a shape: its flat colour when it is solid, otherwise the best gradient, in logo coordinates. */
@@ -93,6 +100,8 @@ interface Samples {
   /** The glow's opacity per pixel and its colour, when a glow lies over the shape. */
   glow: Float64Array | null;
   glowColor: [number, number, number];
+  /** Whether the glow is drawn over the shape as drawn (PaintGlow.drawnOver). */
+  glowOver: boolean;
   /**
    * Least-squares weight per pixel, when a glow lies over the shape: (1 − its
    * opacity)², as taking a glow out multiplies a pixel's error by 1 / (1 − opacity).
@@ -119,7 +128,8 @@ interface Samples {
  * Every `stride`th pixel of `inner` at least `minAlpha` opaque. `cs` holds
  * each one's colour with the background taken out (the original colour where
  * the pixel is opaque), then any glow (not clamped, and weighted by how much
- * of the shape shows through it); `labs` the original's colour. With
+ * of the shape shows through it), or the glow first when it is drawn over the
+ * shape as drawn; `labs` the original's colour. With
  * `opacity`, each pixel's opacity is a target too (see Samples).
  */
 function samples(
@@ -140,6 +150,14 @@ function samples(
   const glow: number[] = [];
   const bg: [number, number, number] = matte ? [matte.background.r, matte.background.g, matte.background.b] : [0, 0, 0];
   const G: [number, number, number] = matte?.glow ? [matte.glow.color.r, matte.glow.color.g, matte.glow.color.b] : [0, 0, 0];
+  const glowFirst = !!matte?.glow?.drawnOver;
+  const c = [0, 0, 0];
+  const withoutGlow = (o: number) => {
+    if (o > 0) for (let k = 0; k < 3; k++) c[k] = (c[k]! - o * G[k]!) / (1 - o);
+  };
+  const withoutBackground = (a: number) => {
+    if (a < 1 && a > 0) for (let k = 0; k < 3; k++) c[k] = Math.max(0, Math.min(255, bg[k]! + (c[k]! - bg[k]!) / a));
+  };
   for (let y = 0; y < h; y += stride) {
     for (let x = 0; x < w; x += stride) {
       const i = y * w + x;
@@ -150,11 +168,21 @@ function samples(
       const g = img.data[i * 4 + 1]!;
       const b = img.data[i * 4 + 2]!;
       px.push(x, y);
-      let c = a < 1 && a > 0 ? [r, g, b].map((v, k) => Math.max(0, Math.min(255, bg[k]! + (v - bg[k]!) / a))) : [r, g, b];
       const o = matte?.glow ? matte.glow.opacity[i]! : 0;
-      if (o > 0) c = c.map((v, k) => (v - o * G[k]!) / (1 - o));
-      cs.push(...c);
-      labs.push(...rgbToLab(r, g, b));
+      c[0] = r;
+      c[1] = g;
+      c[2] = b;
+      // A glow drawn over the shape as drawn comes off first; one in the shape's own paint, last.
+      if (glowFirst) {
+        withoutGlow(o);
+        withoutBackground(a);
+      } else {
+        withoutBackground(a);
+        withoutGlow(o);
+      }
+      cs.push(c[0]!, c[1]!, c[2]!);
+      const lab = rgbToLab(r, g, b);
+      labs.push(lab[0], lab[1], lab[2]);
       alpha.push(a);
       glow.push(o);
     }
@@ -167,6 +195,7 @@ function samples(
     background: bg,
     glow: matte?.glow ? Float64Array.from(glow) : null,
     glowColor: G,
+    glowOver: !!matte?.glow?.drawnOver,
     w: opacity ? Float64Array.from(alpha, (a, k) => a * a * (1 - glow[k]!) ** 2) : matte?.glow ? Float64Array.from(glow, (o) => (1 - o) ** 2) : null,
     as: opacity ? Float64Array.from(alpha) : null,
     wa: opacity ? Float64Array.from(glow, (o) => (1 - o) ** 2) : null,
@@ -208,14 +237,14 @@ function solve(Ain: ArrayLike<number>, bin: ArrayLike<number>, k: number): numbe
  * and, when opacity is fitted too, opacities with their own weights, whose
  * error counts `d2` times.
  */
-type Targets = { cs: Float64Array; w: Float64Array | null; as?: Float64Array | null; wa?: Float64Array | null; d2?: number };
+export type Targets = { cs: Float64Array; w: Float64Array | null; as?: Float64Array | null; wa?: Float64Array | null; d2?: number };
 
 /**
  * Least squares of each colour channel against [1, t] (no `tm`) or the hinge
  * [1, t, max(0, t − tm)]: the coefficients per channel and the summed squared
  * error. With opacities to fit, a fourth channel, the opacity's.
  */
-function fitLine(ts: Float64Array, X: Targets, tm?: number): { coef: number[][]; sse: number } {
+export function fitLine(ts: Float64Array, X: Targets, tm?: number): { coef: number[][]; sse: number } {
   const colour = fitColourLine(ts, X, tm);
   if (!X.as) return colour;
   const k = tm === undefined ? 2 : 3;
@@ -291,20 +320,138 @@ function fitColourLine(ts: Float64Array, X: Targets, tm?: number): { coef: numbe
 }
 
 /** Hinge positions tried for a 3-colour fit: the 15th to 85th percentiles of t, in steps of 5. */
-const HINGES = Array.from({ length: 15 }, (_, k) => 0.15 + 0.05 * k);
+export const HINGES = Array.from({ length: 15 }, (_, k) => 0.15 + 0.05 * k);
 
 function quantileOf(sorted: Float64Array, q: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
 }
 
-/** The best 3-colour fit along `ts`: its hinge and error. */
-function bestHinge(ts: Float64Array, X: Targets): { tm: number; sse: number; coef: number[][] } {
-  const sorted = Float64Array.from(ts).sort();
+/** Bins for quantiles(). */
+const QUANTILE_BINS = 1024;
+
+/**
+ * quantileOf() of `ts` sorted, at each of `qs` (non-decreasing), found
+ * without sorting all of `ts`: each value is counted into one of
+ * QUANTILE_BINS bins across their range, and only the values in the bins
+ * holding the wanted ranks are sorted.
+ */
+export function quantiles(ts: Float64Array, qs: readonly number[]): number[] {
+  const n = ts.length;
+  if (!n) return qs.map(() => NaN);
+  const ks = qs.map((q) => Math.min(n - 1, Math.floor(q * n)));
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const t = ts[i]!;
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  if (!(hi > lo)) return ks.map(() => lo);
+  const B = QUANTILE_BINS;
+  const scale = B / (hi - lo);
+  const bin = (t: number) => Math.min(B - 1, Math.floor((t - lo) * scale));
+  const counts = new Int32Array(B);
+  for (let i = 0; i < n; i++) counts[bin(ts[i]!)]!++;
+  // The bin each wanted rank falls in, and its rank there.
+  const at: { bin: number; rank: number }[] = [];
+  let k = 0;
+  let below = 0;
+  for (let b = 0; b < B && k < ks.length; b++) {
+    while (k < ks.length && ks[k]! < below + counts[b]!) at.push({ bin: b, rank: ks[k++]! - below });
+    below += counts[b]!;
+  }
+  // The values in those bins, each bin's sorted.
+  const slot = new Int32Array(B).fill(-1);
+  const kept: number[][] = [];
+  for (const a of at) if (slot[a.bin]! < 0) slot[a.bin] = kept.push([]) - 1;
+  for (let i = 0; i < n; i++) {
+    const s = slot[bin(ts[i]!)]!;
+    if (s >= 0) kept[s]!.push(ts[i]!);
+  }
+  for (const values of kept) values.sort((a, b) => a - b);
+  return at.map((a) => kept[slot[a.bin]!]![a.rank]!);
+}
+
+/**
+ * The best 3-colour fit along `ts`: its hinge and error. Each hinge's fit is
+ * fitLine's, with its sums gathered in one pass: each sample's sums go in the
+ * bucket of the hinges it lies past, and a hinge's hinge-term sums are those
+ * of the buckets past it, Σ w·(t − tm)^k expanded in powers of t.
+ */
+export function bestHinge(ts: Float64Array, X: Targets): { tm: number; sse: number; coef: number[][] } {
+  const tms = quantiles(ts, HINGES);
+  const H = tms.length;
+  // Per bucket: Σw, Σwt, Σwt², then Σwc and Σwtc per channel; the opacity's alike, last.
+  const channels = X.as ? 4 : 3;
+  const width = 3 + 2 * channels + (X.as ? 3 : 0);
+  const sums = new Float64Array((H + 1) * width);
+  let cc = 0;
+  let aa = 0;
+  const n = ts.length;
+  for (let i = 0; i < n; i++) {
+    const t = ts[i]!;
+    // The number of hinges below t: its bucket.
+    let lo = 0;
+    let hi = H;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tms[mid]! < t) lo = mid + 1;
+      else hi = mid;
+    }
+    const o = lo * width;
+    const wi = X.w ? X.w[i]! : 1;
+    sums[o]! += wi;
+    sums[o + 1]! += wi * t;
+    sums[o + 2]! += wi * t * t;
+    for (let c = 0; c < 3; c++) {
+      const v = X.cs[i * 3 + c]!;
+      sums[o + 3 + c]! += wi * v;
+      sums[o + 6 + c]! += wi * t * v;
+      cc += wi * v * v;
+    }
+    if (X.as) {
+      const wa = X.wa![i]!;
+      const v = X.as[i]!;
+      sums[o + 9]! += wa;
+      sums[o + 10]! += wa * t;
+      sums[o + 11]! += wa * t * t;
+      sums[o + 12]! += wa * v;
+      sums[o + 13]! += wa * t * v;
+      aa += wa * v * v;
+    }
+  }
+  // Suffix sums: entry b holds the sums of buckets b and past it.
+  for (let b = H - 1; b >= 0; b--) for (let k = 0; k < width; k++) sums[b * width + k]! += sums[(b + 1) * width + k]!;
+  const all = (k: number) => sums[k]!;
   let best: { tm: number; sse: number; coef: number[][] } | null = null;
-  for (const q of HINGES) {
-    const tm = quantileOf(sorted, q);
-    const r = fitLine(ts, X, tm);
-    if (!best || r.sse < best.sse) best = { tm, ...r };
+  for (let j = 0; j < H; j++) {
+    const tm = tms[j]!;
+    // Samples past hinge j: buckets j + 1 on.
+    const past = (k: number) => sums[(j + 1) * width + k]!;
+    const solveHinge = (w0: number, w1: number, w2: number, s0: number, s1: number, s2: number, c0: number, c1: number, cp0: number, cp1: number) => {
+      // [Σw, Σwt, Σwf], [Σwt, Σwt², Σwtf], [Σwf, Σwtf, Σwf²] with f = max(0, t − tm).
+      const f1 = s1 - tm * s0;
+      const tf = s2 - tm * s1;
+      const ff = s2 - 2 * tm * s1 + tm * tm * s0;
+      const M = [w0, w1, f1, w1, w2, tf, f1, tf, ff];
+      const rhs = [c0, c1, cp1 - tm * cp0];
+      const x = solve(M, rhs, 3);
+      return { x, fit: x[0]! * rhs[0]! + x[1]! * rhs[1]! + x[2]! * rhs[2]! };
+    };
+    const coef: number[][] = [];
+    let fit = 0;
+    for (let c = 0; c < 3; c++) {
+      const r = solveHinge(all(0), all(1), all(2), past(0), past(1), past(2), all(3 + c), all(6 + c), past(3 + c), past(6 + c));
+      coef.push(r.x);
+      fit += r.fit;
+    }
+    let sse = cc - fit;
+    if (X.as) {
+      const r = solveHinge(all(9), all(10), all(11), past(9), past(10), past(11), all(12), all(13), past(12), past(13));
+      coef.push(r.x);
+      sse += (X.d2 ?? 1) * (aa - r.fit);
+    }
+    if (!best || sse < best.sse) best = { tm, sse, coef };
   }
   return best!;
 }
@@ -401,7 +548,7 @@ export function gradientRgbaAt(g: Gradient, x: number, y: number, inverse?: Matr
     const dy = g.y2 - g.y1;
     t = ((p.x - g.x1) * dx + (p.y - g.y1) * dy) / (dx * dx + dy * dy || 1);
   } else {
-    t = Math.hypot(p.x - g.cx, p.y - g.cy) / g.r;
+    t = Math.sqrt((p.x - g.cx) ** 2 + (p.y - g.cy) ** 2) / g.r;
   }
   const s = g.stops;
   const rgba = (st: GradientStop): [number, number, number, number] => [st.color.r, st.color.g, st.color.b, st.opacity];
@@ -432,23 +579,39 @@ function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
   const inverse = fit.kind !== 'solid' && fit.transform ? invert(fit.transform) : undefined;
   const bg = S.background;
   let sum = 0;
+  const G = S.glowColor;
+  const c = [0, 0, 0];
+  // A glow over the colour, then the colour over the background at opacity a; or the other way round.
+  const glowOn = (o: number) => {
+    if (o > 0) for (let k = 0; k < 3; k++) c[k] = c[k]! + o * (G[k]! - c[k]!);
+  };
+  const overBackground = (a: number) => {
+    if (a < 1) for (let k = 0; k < 3; k++) c[k] = bg[k]! + a * (c[k]! - bg[k]!);
+  };
   for (let i = 0; i < S.n; i++) {
     let own = 1;
-    let c: number[];
     if (fit.kind === 'solid') {
-      c = [fit.color.r, fit.color.g, fit.color.b];
+      c[0] = fit.color.r;
+      c[1] = fit.color.g;
+      c[2] = fit.color.b;
       own = fit.opacity;
     } else {
       const v = gradientRgbaAt(fit, S.px[i * 2]!, S.px[i * 2 + 1]!, inverse);
-      c = [v[0], v[1], v[2]];
+      c[0] = v[0];
+      c[1] = v[1];
+      c[2] = v[2];
       own = v[3];
     }
     const o = S.glow ? S.glow[i]! : 0;
-    if (o > 0) c = c.map((v, k) => v + o * (S.glowColor[k]! - v));
     const a = S.opacity ? own : S.alpha ? S.alpha[i]! : 1;
-    if (a < 1) c = c.map((v, k) => bg[k]! + a * (v - bg[k]!));
-    c = c.map(Math.round);
-    const lab = rgbToLab(c[0]!, c[1]!, c[2]!);
+    if (S.glowOver) {
+      overBackground(a);
+      glowOn(o);
+    } else {
+      glowOn(o);
+      overBackground(a);
+    }
+    const lab = rgbToLab(Math.round(c[0]!), Math.round(c[1]!), Math.round(c[2]!));
     d[i] = deltaE2000(lab[0], lab[1], lab[2], S.labs[i * 3]!, S.labs[i * 3 + 1]!, S.labs[i * 3 + 2]!);
     sum += d[i]!;
   }
@@ -458,10 +621,60 @@ function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
 
 /** Oval distance: u along the angle, v across it divided by k. */
 function ovalDistance(dx: number, dy: number, ct: number, st: number, k: number): number {
-  return Math.hypot(dx * ct + dy * st, (-dx * st + dy * ct) / k);
+  const u = dx * ct + dy * st;
+  const v = (-dx * st + dy * ct) / k;
+  return Math.sqrt(u * u + v * v);
 }
 
 const clampLogK = (lk: number) => Math.max(-Math.log(PAINT.OVAL_ASPECT), Math.min(Math.log(PAINT.OVAL_ASPECT), lk));
+
+/** A label's pixels in a label array: their mask, box, and inside PAINT.INTERIOR_ERODE px in from their edge, with its size. */
+export interface Interior {
+  mask: Uint8Array;
+  inner: Uint8Array;
+  /** Pixels in `inner`. */
+  m: number;
+  /** The mask's box; x1 is -1 when no pixel carries the label. */
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const interiors = new WeakMap<Int32Array, Map<number, Interior>>();
+
+/**
+ * A label's interior in a label array (see Interior), worked out once for
+ * each array and label: arrays are never edited once made, so fitting a
+ * shape again on the same array finds it here.
+ */
+export function interiorOf(labels: Int32Array, label: number, w: number, h: number): Interior {
+  let byLabel = interiors.get(labels);
+  if (!byLabel) interiors.set(labels, (byLabel = new Map()));
+  const known = byLabel.get(label);
+  if (known) return known;
+  const mask = new Uint8Array(w * h);
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let i = 0; i < w * h; i++) {
+    if (labels[i] !== label) continue;
+    mask[i] = 1;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const inner = erode(mask, w, h, PAINT.INTERIOR_ERODE);
+  let m = 0;
+  for (const v of inner) m += v;
+  const out = { mask, inner, m, x0, y0, x1, y1 };
+  byLabel.set(label, out);
+  return out;
+}
 
 /** Candidate names, simplest first within each colour count (ties in p95 go to the simpler). */
 const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, oval2: 1, linear3: 2, radial3: 2, oval3: 2 };
@@ -487,26 +700,9 @@ export function fitPaint(
   options: FitOptions = {},
 ): FitResult {
   const { width: w, height: h } = img;
-  const mask = new Uint8Array(w * h);
-  let x0 = w;
-  let y0 = h;
-  let x1 = -1;
-  let y1 = -1;
-  for (let i = 0; i < w * h; i++) {
-    if (labels[i] !== label) continue;
-    mask[i] = 1;
-    const x = i % w;
-    const y = (i - x) / w;
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
-    if (y < y0) y0 = y;
-    if (y > y1) y1 = y;
-  }
+  const { x0, y0, x1, y1, mask, inner: eroded, m } = interiorOf(labels, label, w, h);
   if (x1 < 0) throw new Error(`No pixels carry label ${label}`);
-  let inner = erode(mask, w, h, PAINT.INTERIOR_ERODE);
-  let m = 0;
-  for (const v of inner) m += v;
-  if (m < 50) inner = mask;
+  const inner = m < 50 ? mask : eroded;
   const stride = (base: number, max: number) => Math.max(base, Math.ceil(Math.sqrt(m / max)));
   const searchStride = stride(PAINT.SEARCH_STRIDE, PAINT.MAX_SEARCH);
   const scoreStride = stride(PAINT.SCORE_STRIDE, PAINT.MAX_SCORE);
@@ -604,7 +800,11 @@ export function fitPaint(
   const bw = x1 - x0;
   const bh = y1 - y0;
   const setRadial = (ts: Float64Array, X: Samples, ccx: number, ccy: number) => {
-    for (let i = 0; i < X.n; i++) ts[i] = Math.hypot(X.px[i * 2]! - ccx, X.px[i * 2 + 1]! - ccy);
+    for (let i = 0; i < X.n; i++) {
+      const dx = X.px[i * 2]! - ccx;
+      const dy = X.px[i * 2 + 1]! - ccy;
+      ts[i] = Math.sqrt(dx * dx + dy * dy);
+    }
   };
   const G = PAINT.RADIAL_GRID;
   let centre = { x: cx, y: cy, v: Infinity };
