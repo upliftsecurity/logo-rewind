@@ -1,5 +1,8 @@
 import type {
+  AcceptedSuggestion,
   Bounds,
+  ConstraintKind,
+  LineAngle,
   Geometry,
   Gradient,
   LabelPaint,
@@ -237,6 +240,8 @@ export function validateDocument(doc: LogoDocument): string[] {
     for (const id of r.layerIds ?? []) if (!doc.layers.some((l) => l.id === id)) errors.push(`${where}: no layer "${id}"`);
   }
 
+  if (doc.accepted !== undefined) checkAccepted(doc.accepted, errors);
+
   const layerIds = new Set<string>();
   for (const l of doc.layers) {
     const where = `layer ${l.id}`;
@@ -266,6 +271,45 @@ export function validateDocument(doc: LogoDocument): string[] {
     }
   }
   return errors;
+}
+
+const CONSTRAINT_KINDS: readonly ConstraintKind[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre'];
+const LINE_ANGLES: readonly LineAngle[] = [0, 45, 90, 135];
+
+/** The accepted suggestions: ids that are ids, once each, in order; each with a label and constraints that name pieces. */
+function checkAccepted(accepted: AcceptedSuggestion[], errors: string[]): void {
+  if (!Array.isArray(accepted)) {
+    errors.push('accepted suggestions: must be a list');
+    return;
+  }
+  accepted.forEach((a, i) => {
+    const where = `accepted suggestion ${a.id}`;
+    if (typeof a.id !== 'string' || !ID_PATTERN.test(a.id)) errors.push(`${where}: id must match ${ID_PATTERN}`);
+    else if (i > 0 && !(accepted[i - 1]!.id < a.id)) errors.push(`${where}: suggestions must be in id order, each once`);
+    if (typeof a.label !== 'string' || !a.label.trim()) errors.push(`${where}: label must be a non-empty string`);
+    if (!Array.isArray(a.constraints) || !a.constraints.length) {
+      errors.push(`${where}: it needs at least one constraint`);
+      return;
+    }
+    a.constraints.forEach((c, j) => {
+      const at = `${where} constraint ${j + 1}`;
+      if (!CONSTRAINT_KINDS.includes(c.kind)) errors.push(`${at}: unknown kind "${String(c.kind)}"`);
+      if (c.kind === 'direction' && !LINE_ANGLES.includes(c.angle)) errors.push(`${at}: angle must be one of ${LINE_ANGLES.join(', ')}`);
+      if (c.kind !== 'direction' && 'angle' in c) errors.push(`${at}: only a direction has an angle`);
+      if (!Array.isArray(c.pieces) || !c.pieces.length) {
+        errors.push(`${at}: it needs at least one piece`);
+        return;
+      }
+      if (c.kind === 'perpendicular' && c.pieces.length !== 2) errors.push(`${at}: a right angle is between two pieces`);
+      for (const r of c.pieces) {
+        const [a0, a1] = Array.isArray(r.labels) ? r.labels : [];
+        if (r.labels?.length !== 2 || !Number.isInteger(a0) || !Number.isInteger(a1) || a0! < 0 || a1! > 65535 || !(a0! < a1!)) {
+          errors.push(`${at}: a piece names two regions by label, the lower first`);
+        }
+        if (!r.at || !finite(r.at.x, r.at.y)) errors.push(`${at}: a piece's point must be finite`);
+      }
+    });
+  });
 }
 
 function checkPaint(

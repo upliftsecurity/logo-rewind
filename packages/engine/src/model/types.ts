@@ -257,6 +257,51 @@ export interface Glow {
 }
 
 // ---------------------------------------------------------------------------
+// Accepted suggestions
+
+/**
+ * A stretch of the fitted outline: the piece of the boundary between two
+ * regions of the shape-label map that passes nearest `at`, in logo
+ * coordinates. `labels` are the two regions' label IDs, the lower first; 0 is
+ * the background. A piece runs between two of the fit's knots (its corners,
+ * the ends of its lines and arcs, and where three regions meet) and is drawn
+ * as a line, an arc, an arc of an ellipse, or curves; a boundary with no knots
+ * is one piece. Plain JSON, as a step's params are.
+ */
+export type PieceRef = {
+  labels: [number, number];
+  at: { x: number; y: number };
+};
+
+/** Directions a line can be made to run in, in degrees: horizontal, 45° down to the right, vertical, 45° down to the left (y down). */
+export type LineAngle = 0 | 45 | 90 | 135;
+
+/**
+ * A relationship the fitted outlines hold exactly. 'direction': the lines run
+ * at `angle`. 'parallel': the lines run in one direction. 'perpendicular':
+ * the two lines meet at a right angle. 'line': the pieces are one straight
+ * line. 'circle': the pieces are arcs of one circle. 'ellipse': arcs of one
+ * ellipse. 'radius': the arcs and circles have one radius. 'centre': the
+ * circles, ellipses and arcs have one centre.
+ */
+export type Constraint =
+  | { kind: 'direction'; pieces: PieceRef[]; angle: LineAngle }
+  | { kind: 'parallel' | 'perpendicular' | 'line' | 'circle' | 'ellipse' | 'radius' | 'centre'; pieces: PieceRef[] };
+
+/** The kinds of Constraint. */
+export type ConstraintKind = Constraint['kind'];
+
+/**
+ * A suggestion the user accepted: what accepting it did (`label`, such as
+ * "Made 2 lines vertical"), and the constraints it holds the outlines to.
+ */
+export type AcceptedSuggestion = {
+  id: string;
+  label: string;
+  constraints: Constraint[];
+};
+
+// ---------------------------------------------------------------------------
 // Raster layers
 
 /** Pixels with straight (not premultiplied) alpha, 4 bytes per pixel, row by row. */
@@ -394,4 +439,10 @@ export interface LogoDocument {
   regions: Region[];
   /** Glows drawn over the shapes, from repainting on; a document without any may leave this out. */
   glows?: Glow[];
+  /**
+   * The suggestions accepted, in id order: the shapes' outlines are the fit
+   * solved with all of their constraints at once. Fitting or tracing again
+   * drops them. A document with none may leave this out.
+   */
+  accepted?: AcceptedSuggestion[];
 }

@@ -29,6 +29,10 @@ export interface Piece {
   line: Line | null;
   circle: Circle | null;
   ellipse?: Ellipse;
+  /** Set by solving (solve.ts): the constrained line, circle or ellipse the piece lies on, which its knots move onto. */
+  fixed?: number;
+  /** The straight run a line draws, so the lines of one run join into one; a feature's own by default. */
+  run?: number;
 }
 
 /** One boundary as fitting works on it: its samples (pixel-edge midpoints), and the knots and pieces it is drawn by. */

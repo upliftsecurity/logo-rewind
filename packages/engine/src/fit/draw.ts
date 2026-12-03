@@ -3,9 +3,10 @@
 // its boundaries.
 import { STRAIGHT_RUN } from '../measure/outline.ts';
 import type { ArcSegment, Contour, Point, Segment } from '../model/types.ts';
-import { circleProject, cross, cubicAt, dist, dot, ellipseAt, fitCubic, lineAlong, lineOffset, midTangent, scale, sub, toSegment, unit, type Circle } from './curves.ts';
+import { circleProject, cross, cubicAt, dist, dot, ellipseAt, fitCubic, lineAlong, lineOffset, midTangent, scale, sub, toSegment, unit, type Circle, type Ellipse } from './curves.ts';
 import type { BoundaryGraph, ChainUse } from './graph.ts';
 import { DEG, FIT, angleBetween } from './params.ts';
+import { project, type Prim } from './solve.ts';
 import { between, type ChainWork, type Drawn, type Knot } from './work.ts';
 
 /** A boundary or other stretch of outline drawn as segments from its start, each tagged with the run it draws, if any. */
@@ -13,6 +14,9 @@ export interface ChainDrawing {
   start: Point;
   segs: Drawn[];
 }
+
+/** Label px: a knot this close to a solved line, arc or ellipse lies on it; further, a straight step joins them. */
+const ON_SOLVED = 1e-9;
 
 /** A chain drawn as segments from its first knot, each tagged with the run it draws, if any. */
 export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number): ChainDrawing {
@@ -46,9 +50,25 @@ export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number): ChainDraw
     const q = cw.knots[(i + 1) % K]!;
     const piece = cw.pieces[i]!;
     const idx = between(cw, p, q);
+    if (piece.fixed !== undefined) {
+      // A solved line, arc or ellipse (solve.ts) keeps to itself exactly: where a knot lies off it, a straight step joins them.
+      const P: Prim = piece.kind === 'ellipse' && piece.ellipse ? { kind: 'ellipse', ellipse: piece.ellipse } : piece.line ? { kind: 'line', line: piece.line } : { kind: 'circle', circle: piece.circle! };
+      const a = project(P, p.pos);
+      const b = project(P, q.pos);
+      const stepIn = dist(a, p.pos) > ON_SOLVED;
+      const stepOut = dist(b, q.pos) > ON_SOLVED;
+      const from = stepIn ? a : p.pos;
+      const to = stepOut ? b : q.pos;
+      const mid = idx.length ? cw.samples[idx[idx.length >> 1]!]! : q.pos;
+      if (stepIn) segs.push({ seg: { kind: 'line', to: a }, line: -1 });
+      if (P.kind === 'line') segs.push({ seg: { kind: 'line', to }, line: piece.run ?? (piece.kind === 'feature' ? piece.feature : -1) });
+      else segs.push({ seg: P.kind === 'circle' ? arcThrough(P.circle, from, mid, to) : ellipseThrough(P.ellipse, from, mid, to), line: -1 });
+      if (stepOut) segs.push({ seg: { kind: 'line', to: q.pos }, line: -1 });
+      continue;
+    }
     if (piece.kind === 'feature' || piece.kind === 'line' || piece.kind === 'arc') {
       if (piece.line || piece.kind === 'line') {
-        segs.push({ seg: { kind: 'line', to: q.pos }, line: piece.kind === 'feature' ? piece.feature : -1 });
+        segs.push({ seg: { kind: 'line', to: q.pos }, line: piece.run ?? (piece.kind === 'feature' ? piece.feature : -1) });
         continue;
       }
       // An arc keeps to its own circle: where a knot lies off it (two arcs
@@ -102,6 +122,25 @@ function arcThrough(C: Circle, p0: Point, mid: Point, p1: Point): ArcSegment {
   const up = norm(am - a0) <= norm(a1 - a0);
   const sweepAngle = up ? norm(a1 - a0) : 2 * Math.PI - norm(a1 - a0);
   return { kind: 'arc', rx: C.r, ry: C.r, rotation: 0, largeArc: sweepAngle > Math.PI, sweep: up, to: p1 };
+}
+
+/** The arc of an ellipse from p0 to p1 (both on it) that passes by `mid`. */
+function ellipseThrough(E: Ellipse, p0: Point, mid: Point, p1: Point): ArcSegment {
+  const cos = Math.cos(E.angle);
+  const sin = Math.sin(E.angle);
+  // Each point's angle on the unit circle the ellipse is stretched from.
+  const param = (p: Point) => {
+    const u = (p.x - E.cx) * cos + (p.y - E.cy) * sin;
+    const v = -(p.x - E.cx) * sin + (p.y - E.cy) * cos;
+    return Math.atan2(v / E.ry, u / E.rx);
+  };
+  const a0 = param(p0);
+  const am = param(mid);
+  const a1 = param(p1);
+  const norm = (a: number) => ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const up = norm(am - a0) <= norm(a1 - a0);
+  const sweepAngle = up ? norm(a1 - a0) : 2 * Math.PI - norm(a1 - a0);
+  return { kind: 'arc', rx: E.rx, ry: E.ry, rotation: (E.angle * 180) / Math.PI, largeArc: sweepAngle > Math.PI, sweep: up, to: p1 };
 }
 
 /**
