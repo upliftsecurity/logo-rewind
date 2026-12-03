@@ -57,8 +57,10 @@ const view = await checker.view(32, 1, 'gradient', background);
   needs only the content render.
 - **Previews**: the logo without its background, drawn at size × density px
   and composited over each background.
-- **Versions**: the gradient version draws each shape's paint; the flat
-  version (`flatVersion(doc)`) draws each shape's flat colour.
+- **Versions**: the gradient version draws each shape's paint and any glows;
+  the flat version (`flatVersion(doc)`) draws each shape's flat colour and no
+  glows. A part of the frame drawn alone keeps each glow that reaches it,
+  with all its shapes, so the glow lies where it does in the whole logo.
 - **Backgrounds**: `TAB_BACKGROUND_LIGHT` (#ffffff) and `TAB_BACKGROUND_DARK`
   (#42414d, Firefox's dark-theme tab, the lightest of the common dark tabs),
   shared with phase 8's favicons, as is `MIN_GRAPHIC_CONTRAST` (3).

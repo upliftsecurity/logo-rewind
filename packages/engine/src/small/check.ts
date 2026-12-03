@@ -388,9 +388,9 @@ async function versionContext(doc: LogoDocument, version: SmallSizeVersion, back
   return { doc: vdoc, version, docs, viewBox, rasterizer, backgroundOnly, top, drawnArea, touching };
 }
 
-/** Whether the flat version draws exactly what the gradient version does. */
+/** Whether the flat version draws exactly what the gradient version does: every shape solid in its flat colour, and no glow, which the flat version leaves out. */
 function flatIsSame(doc: LogoDocument): boolean {
-  return doc.shapes.every(
+  return !doc.glows?.length && doc.shapes.every(
     (s) => s.paint.kind === 'solid' && s.paint.opacity === s.flat.opacity && s.paint.color.r === s.flat.color.r && s.paint.color.g === s.flat.color.g && s.paint.color.b === s.flat.color.b,
   );
 }
