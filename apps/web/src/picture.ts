@@ -33,16 +33,17 @@ export interface Layer {
 
 /**
  * What to draw for a picture, at `scale` canvas pixels per logo unit (by
- * default its own size: see pictureSize). Shapes are drawn as vectors at that
- * size first, which takes a moment.
+ * default its own size: see pictureSize); shapes in their flat version when
+ * `flat`. Shapes are drawn as vectors at that size first, which takes a
+ * moment.
  */
-export function pictureLayer(p: VersionPicture, rasterizer: CanvasRasterizer, scale = pictureSize(p).scale): Layer | null | Promise<Layer> {
+export function pictureLayer(p: VersionPicture, rasterizer: CanvasRasterizer, scale = pictureSize(p).scale, flat = false): Layer | null | Promise<Layer> {
   const c = p.content;
   switch (c.kind) {
     case 'shapes': {
       const width = Math.max(1, Math.round(p.width * scale));
       const height = Math.max(1, Math.round(p.height * scale));
-      return rasterizer.rasterize(c.svg, width, height).then((image) => ({ image, x: 0, y: 0, width, height, scale, smooth: true }));
+      return rasterizer.rasterize(flat ? c.flatSvg : c.svg, width, height).then((image) => ({ image, x: 0, y: 0, width, height, scale, smooth: true }));
     }
     case 'shape-map':
     case 'image': {

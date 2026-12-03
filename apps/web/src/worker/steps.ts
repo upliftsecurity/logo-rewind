@@ -5,7 +5,11 @@ import {
   fitStep,
   flagLetteringStep,
   mergeShapesStep,
+  paintGradientStep,
+  paintSolidStep,
+  repaintStep,
   separateStep,
+  setFlatColorStep,
   splitShapeStep,
   traceStep,
   unflagLetteringStep,
@@ -18,7 +22,8 @@ const vtracer = new TracerLoader();
 
 export function createRegistry(): StepRegistry {
   // Separation, the corrections to it the user makes on the shape map, tracing its shapes,
-  // fitting their outlines, and flagging lettering by hand.
+  // fitting their outlines, flagging lettering by hand, repainting the shapes, and
+  // painting them by hand.
   const registry = new StepRegistry()
     .register(separateStep)
     .register(mergeShapesStep)
@@ -26,7 +31,11 @@ export function createRegistry(): StepRegistry {
     .register(traceStep(vtracer.tracer))
     .register(fitStep)
     .register(flagLetteringStep)
-    .register(unflagLetteringStep);
+    .register(unflagLetteringStep)
+    .register(repaintStep)
+    .register(paintSolidStep)
+    .register(paintGradientStep)
+    .register(setFlatColorStep);
   for (const kind of TEST_STEPS) registry.register(kind);
   return registry;
 }

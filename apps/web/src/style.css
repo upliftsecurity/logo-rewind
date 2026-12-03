@@ -119,6 +119,12 @@ header p {
   outline-offset: 4px;
 }
 
+.complex-box {
+  position: absolute;
+  outline: 2px dotted #d06000;
+  outline-offset: 2px;
+}
+
 .shape-tools {
   margin-bottom: 1.5rem;
 }
@@ -144,8 +150,25 @@ header p {
 }
 
 .shape-trace,
+.paint-by-hand,
 .shape-actions + .hint {
   margin-top: 1rem;
+}
+
+.paint-by-hand .flat-color {
+  margin-top: 0.5rem;
+  align-items: center;
+}
+
+.view-switch {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #d0d0da;
+  border-radius: 0.5rem;
+}
+
+.view-switch label {
+  display: block;
 }
 
 .shape-tools .warnings {

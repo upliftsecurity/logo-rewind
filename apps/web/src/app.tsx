@@ -67,6 +67,9 @@ export function App() {
   const icons = showIcons && favicon && favicon.version === history?.current ? favicon : null;
   /** Whether the current version's shapes are fitted, so they can be picked and flagged as lettering: a fit made it or a version it was made from. */
   const fitted = useMemo(() => history !== null && madeBy(history.versions, history.current, 'fit'), [history]);
+  /** Whether they are repainted too, so they have a flat version and can be painted by hand; and whether the picture shows it. */
+  const repainted = useMemo(() => history !== null && madeBy(history.versions, history.current, 'repaint'), [history]);
+  const [flat, setFlat] = useState(false);
   // The latest history, for the keyboard listener; how many requests are out.
   const latest = useRef<History | null>(null);
   latest.current = history;
@@ -78,9 +81,12 @@ export function App() {
 
   const refreshLogos = () => engine.logos().then(setLogos, () => undefined);
 
-  /** Shows a history; another logo's clears the marks for comparing, and another version the shapes selected. */
+  /** Shows a history; another logo's clears the marks for comparing and shows it with its gradients, and another version clears the shapes selected. */
   function showHistory(h: History | null) {
-    if (h?.timeline !== latest.current?.timeline) setMarked([]);
+    if (h?.timeline !== latest.current?.timeline) {
+      setMarked([]);
+      setFlat(false);
+    }
     if (h?.timeline !== latest.current?.timeline || h?.current !== latest.current?.current) clearSelection();
     latest.current = h;
     setHistory(h);
@@ -281,6 +287,7 @@ export function App() {
                   selected={selected}
                   cutting={cutting}
                   chosen={chosen}
+                  flat={repainted && flat}
                   onPick={pick}
                   onChoose={fitted ? choose : null}
                   onCutDrawn={(cut) => {
@@ -298,6 +305,8 @@ export function App() {
                 cutting={cutting}
                 fitted={fitted}
                 chosen={chosen}
+                repainted={repainted}
+                flat={flat}
                 busy={busy !== null}
                 onSeparate={() => runStep('Separating into shapes…', 'separate', {})}
                 onMerge={() => runStep('Merging…', 'merge-shapes', { shapes: selected })}
@@ -306,6 +315,10 @@ export function App() {
                 onTrace={() => runStep('Tracing outlines…', 'trace', {})}
                 onFit={() => runStep('Fitting outlines…', 'fit', {})}
                 onFlag={(lettering) => runStep('Flagging…', lettering ? 'flag-lettering' : 'unflag-lettering', { shapes: chosen })}
+                onRepaint={() => runStep('Repainting…', 'repaint', {})}
+                onView={setFlat}
+                onPaint={(gradient) => runStep('Painting…', gradient ? 'paint-gradient' : 'paint-solid', { shapes: chosen })}
+                onFlatColor={(color) => runStep('Painting…', 'set-flat-color', { shapes: chosen, color })}
               />
               <HistoryPanel
                 history={history}
@@ -374,14 +387,17 @@ interface ImageViewProps {
   /** On fitted shapes: the shapes selected, and what to do with a click; null where shapes can't be picked. */
   chosen: readonly string[];
   onChoose: ((shape: string, add: boolean) => void) | null;
+  /** On repainted shapes: whether to show the flat version. */
+  flat: boolean;
 }
 
 /**
  * The current version's picture, with an SVG drawn over it to compare; on a
- * shape map, its shapes to pick and cut; on shapes, their lettering boxed,
- * and once fitted, the shapes to pick.
+ * shape map, its shapes to pick and cut; on shapes, their lettering and
+ * complex shading marked, and once fitted, the shapes to pick; once
+ * repainted, with its gradients or flat.
  */
-function ImageView({ history, hidden, selected, cutting, onPick, onCutDrawn, chosen, onChoose }: ImageViewProps) {
+function ImageView({ history, hidden, selected, cutting, onPick, onCutDrawn, chosen, onChoose, flat }: ImageViewProps) {
   const { image, picture, current } = history;
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
@@ -402,14 +418,15 @@ function ImageView({ history, hidden, selected, cutting, onPick, onCutDrawn, cho
       setDrawError(false);
       drawPicture(canvas, picture, layer);
       canvas.dataset['version'] = current;
+      canvas.dataset['view'] = flat ? 'flat' : 'gradient';
     };
-    const layer = pictureLayer(picture, rasterizer);
+    const layer = pictureLayer(picture, rasterizer, undefined, flat);
     if (layer instanceof Promise) layer.then(show, () => live && setDrawError(true));
     else show(layer);
     return () => {
       live = false;
     };
-  }, [picture, current]);
+  }, [picture, current, flat]);
   useLayoutEffect(() => {
     if (overlay) draw(top.current, overlay.pixels);
   }, [overlay]);

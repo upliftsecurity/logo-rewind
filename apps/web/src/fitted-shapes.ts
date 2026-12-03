@@ -1,7 +1,8 @@
 // Working with a version's shapes on the page once they are fitted: what the
-// panel says about them and their lettering, which flagging the shapes
-// selected allow, and where the lettering is boxed on the picture.
-import type { Bounds, PictureContent, PictureShape } from '@logo-rewind/engine';
+// panel says about them, their lettering and complex shading, which flagging
+// and painting the shapes selected allow, and where the lettering and
+// complex shading are marked on the picture.
+import { colorToHex, type Bounds, type PictureContent, type PictureShape } from '@logo-rewind/engine';
 
 export type ShapesContent = Extract<PictureContent, { kind: 'shapes' }>;
 
@@ -50,4 +51,57 @@ export function letteringBoxes(content: ShapesContent): Bounds[] {
 export function shapeAtPoint(content: ShapesContent, holds: (shape: PictureShape, index: number) => boolean): PictureShape | null {
   for (let i = content.shapes.length - 1; i >= 0; i--) if (holds(content.shapes[i]!, i)) return content.shapes[i]!;
   return null;
+}
+
+/** What the panel says about complex shading: the shapes whose shading no simple fade draws. */
+export function complexLine(content: ShapesContent): string {
+  const ids = content.complexShading;
+  if (!ids.length) return 'No shape has shading a simple fade can’t draw.';
+  const one = new Set(ids).size === 1;
+  return `Complex shading, marked on the picture: ${shapeNames(content, ids)}. No simple fade draws ${one ? 'its' : 'their'} shading, so ${one ? 'it has' : 'they have'} the closest one.`;
+}
+
+/** The box of each shape flagged as complex shading, in logo coordinates. */
+export function complexBoxes(content: ShapesContent): Bounds[] {
+  const byId = new Map(content.shapes.map((s) => [s.id, s]));
+  return [...new Set(content.complexShading)].flatMap((id) => {
+    const box = byId.get(id)?.box;
+    return box ? [box] : [];
+  });
+}
+
+/** The shapes selected, by id, in the order chosen; ids the version doesn't have are left out. */
+function picked(content: ShapesContent, chosen: readonly string[]): PictureShape[] {
+  const byId = new Map(content.shapes.map((s) => [s.id, s]));
+  return [...new Set(chosen)].flatMap((id) => byId.get(id) ?? []);
+}
+
+export interface PaintChoices {
+  /** Painting them solid in their flat colours: some aren't. */
+  solid: boolean;
+  /** Painting them with their gradients: some aren't, and each of those has one. */
+  gradient: boolean;
+  /** Those not painted with a gradient that have none to switch to, by id. */
+  noGradient: string[];
+  /** Setting their flat colour to `color`, `#rrggbb`: some have another. */
+  color: boolean;
+}
+
+/** Which painting by hand the shapes selected allow, each only when it would change something and can. */
+export function paintChoices(content: ShapesContent, chosen: readonly string[], color: string): PaintChoices {
+  const shapes = picked(content, chosen);
+  const switching = shapes.filter((s) => s.paint !== 'gradient');
+  const noGradient = switching.filter((s) => !s.hasGradient).map((s) => s.id);
+  return {
+    solid: shapes.some((s) => s.paint !== 'flat'),
+    gradient: switching.length > 0 && noGradient.length === 0,
+    noGradient,
+    color: shapes.some((s) => colorToHex(s.flat) !== color.toLowerCase()),
+  };
+}
+
+/** The flat colour the panel starts from for the shapes selected, `#rrggbb`: the first one's. */
+export function startingColor(content: ShapesContent, chosen: readonly string[]): string {
+  const [first] = picked(content, chosen);
+  return first ? colorToHex(first.flat) : '#000000';
 }

@@ -3,8 +3,11 @@ import {
   SEPARATION_LAYERS,
   StepRegistry,
   applyToPoint,
+  colorToHex,
   createDocument,
   createImage,
+  documentToSvg,
+  flatVersion,
   labelColor,
   parsePathData,
   separateStep,
@@ -137,6 +140,45 @@ describe('what a version shows', () => {
     }
     expect(shapes[1]!.box!.width).toBeCloseTo(2 * r, 9);
     expect(lettering).toEqual([['front', 'square']]);
+  });
+
+  test("a repainted version's flat version beside it, how each shape is painted and whether it has a gradient to switch to, and the shapes flagged as complex shading", () => {
+    const red = { r: 220, g: 40, b: 40 };
+    const fade = {
+      kind: 'linear' as const,
+      x1: 0,
+      y1: 0,
+      x2: 1,
+      y2: 0,
+      stops: [
+        { offset: 0, color: red, opacity: 1 },
+        { offset: 1, color: red, opacity: 0 },
+      ],
+    };
+    const doc: LogoDocument = {
+      ...opened(),
+      shapes: [
+        { ...circle, id: 'faded', order: 0, paint: { kind: 'gradient', gradient: fade }, flat: { kind: 'solid', color: red, opacity: 1 } },
+        { ...circle, id: 'switched', order: 1, flat: { kind: 'solid', color: red, opacity: 1 }, paint: { kind: 'solid', color: red, opacity: 1 }, fitted: fade },
+        { ...circle, id: 'plain', order: 2 },
+        { ...circle, id: 'see-through', order: 3, paint: { kind: 'solid', color: circle.flat.color, opacity: 0.5 } },
+      ],
+      regions: [{ id: 'complex-shading', flags: ['complex-shading'], shapeIds: ['faded'], labelIds: [] }],
+    };
+    const picture = versionPicture(doc);
+    if (picture.content.kind !== 'shapes') throw new Error('The picture should show shapes');
+    const { svg, flatSvg, shapes, complexShading } = picture.content;
+    expect(shapes.map((s) => [s.id, s.paint, s.hasGradient, colorToHex(s.flat)])).toEqual([
+      ['faded', 'gradient', true, '#dc2828'],
+      ['switched', 'flat', true, '#dc2828'],
+      ['plain', 'flat', false, '#ff0000'],
+      ['see-through', 'other', false, '#ff0000'],
+    ]);
+    expect(complexShading).toEqual(['faded']);
+    // The flat version: the same shapes, each in its flat colour, and no gradient.
+    expect(svg).toContain('<linearGradient');
+    expect(flatSvg).not.toMatch(/Gradient/);
+    expect(flatSvg).toBe(documentToSvg(flatVersion({ ...doc, layers: [], regions: [] })));
   });
 
   test('nothing to show for a document with no shapes, label map or opened image', () => {

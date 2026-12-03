@@ -35,7 +35,7 @@ function withShapes(doc: LogoDocument, changed: Map<string, Shape>): LogoDocumen
 }
 
 /** Whether a shape is painted solid in its flat colour. */
-function solidInFlat(s: Shape): boolean {
+export function solidInFlat(s: Shape): boolean {
   return s.paint.kind === 'solid' && colorsEqual(s.paint.color, s.flat.color) && s.paint.opacity === s.flat.opacity;
 }
 

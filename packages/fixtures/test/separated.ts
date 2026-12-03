@@ -14,17 +14,49 @@ export interface Separation {
 }
 
 const separated = new Map<string, Separation>();
+const opened = new Map<string, LogoDocument>();
 export function separation(id: string): Separation {
   let s = separated.get(id);
   if (!s) {
     const f = loadFixture(id);
-    const opened = createDocument(f.image, id);
-    const t0 = performance.now();
-    const doc = separate(opened);
-    s = { doc, manifest: f.manifest, ms: performance.now() - t0 };
+    const doc = createDocument(f.image, id);
+    opened.set(id, doc);
+    let out!: LogoDocument;
+    const ms = timed(() => (out = separate(doc)));
+    s = { doc: out, manifest: f.manifest, ms };
     separated.set(id, s);
   }
   return s;
+}
+
+/** How long a function takes to run, ms. */
+export function timed(run: () => unknown): number {
+  const t0 = performance.now();
+  run();
+  return performance.now() - t0;
+}
+
+/** How many times each timing check runs a step and separation. */
+export const TIMED_ROUNDS = 3;
+
+/**
+ * A step's time and separation's for a logo, ms, each the fastest of
+ * TIMED_ROUNDS runs. The first runs are the ones the tests already made
+ * (`first`, and separation(id)'s); the rest are taken in turn, separating
+ * and then the step (`again`, which times one more run of it), so load from
+ * other test files running alongside slows both alike. A timing check
+ * compares the two at the share it always has: one slow run no longer
+ * decides it.
+ */
+export function fastestRuns(id: string, first: number, again: () => number): { step: number; separating: number } {
+  const steps = [first];
+  const separating = [separation(id).ms];
+  const doc = opened.get(id)!;
+  for (let round = 1; round < TIMED_ROUNDS; round++) {
+    separating.push(timed(() => separate(doc)));
+    steps.push(again());
+  }
+  return { step: Math.min(...steps), separating: Math.min(...separating) };
 }
 
 /** Each shape's regions, and each region's shapes, in a separation of the logo. */
