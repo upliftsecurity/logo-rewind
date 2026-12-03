@@ -38,7 +38,7 @@ describe('the small-size panel', () => {
 
   test('checks the compared SVG, and the current version when it is drawn as shapes', () => {
     const base = { width: 10, height: 10, background: null, placement: null };
-    const shapes: VersionPicture = { ...base, content: { kind: 'shapes', svg: '<svg/>', count: 0 } };
+    const shapes: VersionPicture = { ...base, content: { kind: 'shapes', svg: '<svg/>', count: 0, shapes: [], lettering: [] } };
     const image = { ...base, content: { kind: 'image', image: { width: 1, height: 1, data: new Uint8ClampedArray(4) }, bounds: { x: 0, y: 0, width: 10, height: 10 } } } as VersionPicture;
     const compared = { name: 'trace.svg', svg: '<svg id="t"/>' };
     expect(smallSizeSources(compared, image)).toEqual([{ key: 'compared', label: 'The compared SVG, trace.svg', svg: compared.svg }]);

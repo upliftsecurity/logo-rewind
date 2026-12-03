@@ -6,6 +6,7 @@ import {
   createDocument,
   createImage,
   labelColor,
+  parsePathData,
   separateStep,
   shapeMap,
   sourcePlacement,
@@ -102,6 +103,40 @@ describe('what a version shows', () => {
     expect(picture.content.svg).toContain('<circle');
     expect(picture.content.svg).not.toContain('lr:layer');
     expect(picture.content.svg).toContain('viewBox="0 0 8 6"');
+  });
+
+  test("its shapes' outlines back to front, turned as they draw, and the shapes of each line of lettering", () => {
+    const square: Shape = { ...circle, id: 'square', order: 5, labelId: 1, geometry: { kind: 'rect', x: 3, y: 2, width: 2, height: 2, rotation: 45 } };
+    const doc: LogoDocument = {
+      ...opened(),
+      shapes: [square, { ...circle, id: 'back', order: 2 }, { ...circle, id: 'front', order: 9, labelId: 2 }],
+      regions: [
+        { id: 'glow-1', flags: ['glow'], shapeIds: ['back'], labelIds: [] },
+        { id: 'lettering-1', flags: ['lettering'], shapeIds: ['front', 'square'], labelIds: [1, 2] },
+      ],
+    };
+    const picture = versionPicture(doc);
+    if (picture.content.kind !== 'shapes') throw new Error('The picture should show shapes');
+    const { shapes, lettering } = picture.content;
+    expect(shapes.map((s) => [s.id, s.label])).toEqual([
+      ['back', null],
+      ['square', 1],
+      ['front', 2],
+    ]);
+    // The circle drawn as arcs, its box exact.
+    const [back] = shapes;
+    expect(parsePathData(back!.d)[0]!.segments.every((s) => s.kind === 'arc')).toBe(true);
+    expect(back!.box).toEqual({ x: 2, y: 1, width: 4, height: 4 });
+    expect(back!.fillRule).toBe('nonzero');
+    // The square turned 45 degrees about its centre (4, 3): its corners on the axes through it.
+    const [outline] = parsePathData(shapes[1]!.d);
+    const corners = [outline!.start, ...outline!.segments.map((s) => s.to)];
+    const r = Math.SQRT2;
+    for (const [x, y] of [[4, 3 - r], [4 + r, 3], [4, 3 + r], [4 - r, 3]] as const) {
+      expect(corners.some((p) => Math.hypot(p.x - x, p.y - y) < 1e-9), `a corner at (${x.toFixed(3)}, ${y.toFixed(3)})`).toBe(true);
+    }
+    expect(shapes[1]!.box!.width).toBeCloseTo(2 * r, 9);
+    expect(lettering).toEqual([['front', 'square']]);
   });
 
   test('nothing to show for a document with no shapes, label map or opened image', () => {

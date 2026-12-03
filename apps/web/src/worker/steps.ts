@@ -1,6 +1,15 @@
 // The step kinds the engine's worker runs. Each phase registers its kinds
 // here; the test steps come in only in the dev server and the fixtures build.
-import { StepRegistry, mergeShapesStep, separateStep, splitShapeStep, traceStep } from '@logo-rewind/engine';
+import {
+  StepRegistry,
+  fitStep,
+  flagLetteringStep,
+  mergeShapesStep,
+  separateStep,
+  splitShapeStep,
+  traceStep,
+  unflagLetteringStep,
+} from '@logo-rewind/engine';
 import { TEST_STEPS } from 'virtual:test-steps';
 import { TracerLoader } from './tracer.ts';
 
@@ -8,8 +17,16 @@ import { TracerLoader } from './tracer.ts';
 const vtracer = new TracerLoader();
 
 export function createRegistry(): StepRegistry {
-  // Separation, the corrections to it the user makes on the shape map, and tracing its shapes.
-  const registry = new StepRegistry().register(separateStep).register(mergeShapesStep).register(splitShapeStep).register(traceStep(vtracer.tracer));
+  // Separation, the corrections to it the user makes on the shape map, tracing its shapes,
+  // fitting their outlines, and flagging lettering by hand.
+  const registry = new StepRegistry()
+    .register(separateStep)
+    .register(mergeShapesStep)
+    .register(splitShapeStep)
+    .register(traceStep(vtracer.tracer))
+    .register(fitStep)
+    .register(flagLetteringStep)
+    .register(unflagLetteringStep);
   for (const kind of TEST_STEPS) registry.register(kind);
   return registry;
 }

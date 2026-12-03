@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JsonValue, RgbaImage, VersionId } from '@logo-rewind/engine';
 import { CanvasRasterizer } from './canvas-rasterizer.ts';
 import { CompareView } from './compare-view.tsx';
@@ -6,13 +6,14 @@ import { EngineClient } from './engine-client.ts';
 import { ExportPanel } from './export-panel.tsx';
 import type { TestLogo } from './fixtures.ts';
 import { HistoryPanel } from './history-panel.tsx';
+import { madeBy } from './history-tree.ts';
 import { IconsView } from './icons-view.tsx';
 import { detectPlatform, historyKey, inTextField } from './keys.ts';
 import { LogoList } from './logo-list.tsx';
 import { drawPicture, pictureLayer } from './picture.ts';
 import { HISTORY_CAP, type FaviconExport, type History, type ImageFormat, type ImageInfo, type Logos } from './protocol.ts';
 import { capSize } from './saving-note.ts';
-import { ShapeMapOverlay, ShapeTools } from './shape-tools.tsx';
+import { ShapeMapOverlay, ShapeTools, ShapesOverlay } from './shape-tools.tsx';
 import { SmallSizePanel } from './small-size-panel.tsx';
 import { TestStepsMenu } from './test-steps-menu.tsx';
 
@@ -57,11 +58,15 @@ export function App() {
   /** Shapes selected on the current version's shape map, in the order chosen, and whether a cut is being drawn across the one selected. */
   const [selected, setSelected] = useState<number[]>([]);
   const [cutting, setCutting] = useState(false);
+  /** Shapes selected on the current version's fitted shapes, by id, in the order chosen. */
+  const [chosen, setChosen] = useState<string[]>([]);
   /** The favicon set the export panel made last, and whether the main view shows its icons instead of the logo. */
   const [favicon, setFavicon] = useState<FaviconExport | null>(null);
   const [showIcons, setShowIcons] = useState(false);
   /** The icons the main view shows: only those of the current version. */
   const icons = showIcons && favicon && favicon.version === history?.current ? favicon : null;
+  /** Whether the current version's shapes are fitted, so they can be picked and flagged as lettering: a fit made it or a version it was made from. */
+  const fitted = useMemo(() => history !== null && madeBy(history.versions, history.current, 'fit'), [history]);
   // The latest history, for the keyboard listener; how many requests are out.
   const latest = useRef<History | null>(null);
   latest.current = history;
@@ -84,6 +89,7 @@ export function App() {
   function clearSelection() {
     setSelected([]);
     setCutting(false);
+    setChosen([]);
   }
 
   /** Runs a step on the current version, saying `status` while it runs. */
@@ -96,6 +102,11 @@ export function App() {
   function pick(shape: number, add: boolean) {
     setCutting(false);
     setSelected((s) => (add ? (s.includes(shape) ? s.filter((l) => l !== shape) : [...s, shape]) : s.length === 1 && s[0] === shape ? [] : [shape]));
+  }
+
+  /** A fitted shape clicked, chosen as `pick` chooses shapes on a shape map. */
+  function choose(shape: string, add: boolean) {
+    setChosen((s) => (add ? (s.includes(shape) ? s.filter((id) => id !== shape) : [...s, shape]) : s.length === 1 && s[0] === shape ? [] : [shape]));
   }
 
   /** Sends a request to the engine, saying `status` (if any) until every request is answered, and shows the history it gives back. */
@@ -269,7 +280,9 @@ export function App() {
                   hidden={icons !== null}
                   selected={selected}
                   cutting={cutting}
+                  chosen={chosen}
                   onPick={pick}
+                  onChoose={fitted ? choose : null}
                   onCutDrawn={(cut) => {
                     const [shape] = selected;
                     setCutting(false);
@@ -283,12 +296,16 @@ export function App() {
                 picture={history.picture}
                 selected={selected}
                 cutting={cutting}
+                fitted={fitted}
+                chosen={chosen}
                 busy={busy !== null}
                 onSeparate={() => runStep('Separating into shapes…', 'separate', {})}
                 onMerge={() => runStep('Merging…', 'merge-shapes', { shapes: selected })}
                 onCut={setCutting}
                 onClear={clearSelection}
                 onTrace={() => runStep('Tracing outlines…', 'trace', {})}
+                onFit={() => runStep('Fitting outlines…', 'fit', {})}
+                onFlag={(lettering) => runStep('Flagging…', lettering ? 'flag-lettering' : 'unflag-lettering', { shapes: chosen })}
               />
               <HistoryPanel
                 history={history}
@@ -354,10 +371,17 @@ interface ImageViewProps {
   cutting: boolean;
   onPick: (shape: number, add: boolean) => void;
   onCutDrawn: (cut: [number, number][]) => void;
+  /** On fitted shapes: the shapes selected, and what to do with a click; null where shapes can't be picked. */
+  chosen: readonly string[];
+  onChoose: ((shape: string, add: boolean) => void) | null;
 }
 
-/** The current version's picture, with an SVG drawn over it to compare, and on a shape map, its shapes to pick and cut. */
-function ImageView({ history, hidden, selected, cutting, onPick, onCutDrawn }: ImageViewProps) {
+/**
+ * The current version's picture, with an SVG drawn over it to compare; on a
+ * shape map, its shapes to pick and cut; on shapes, their lettering boxed,
+ * and once fitted, the shapes to pick.
+ */
+function ImageView({ history, hidden, selected, cutting, onPick, onCutDrawn, chosen, onChoose }: ImageViewProps) {
   const { image, picture, current } = history;
   const base = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLCanvasElement>(null);
@@ -434,6 +458,7 @@ function ImageView({ history, hidden, selected, cutting, onPick, onCutDrawn }: I
             onCutDrawn={onCutDrawn}
           />
         )}
+        {picture.content.kind === 'shapes' && <ShapesOverlay picture={picture} content={picture.content} chosen={chosen} onPick={onChoose} />}
       </div>
       {drawError && (
         <p class="error" role="alert">

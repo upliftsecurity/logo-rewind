@@ -106,6 +106,19 @@ header p {
   cursor: crosshair;
 }
 
+/* Marks over the picture that let clicks through: the boxes round lettering. */
+.stage .marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lettering-box {
+  position: absolute;
+  outline: 2px dashed #b0207a;
+  outline-offset: 4px;
+}
+
 .shape-tools {
   margin-bottom: 1.5rem;
 }
@@ -130,7 +143,8 @@ header p {
   gap: 0.5rem;
 }
 
-.shape-trace {
+.shape-trace,
+.shape-actions + .hint {
   margin-top: 1rem;
 }
 

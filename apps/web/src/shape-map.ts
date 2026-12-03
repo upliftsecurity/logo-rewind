@@ -22,7 +22,7 @@ export function shapeCount(content: ShapeMapContent): number {
 }
 
 /** The accent the page uses, for the shapes selected. */
-const ACCENT = [79, 91, 213];
+export const ACCENT = [79, 91, 213];
 
 /**
  * What to draw over the shape map, pixel for pixel: each shape's outline,

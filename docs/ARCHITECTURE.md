@@ -116,8 +116,9 @@ connector) gets the same results.
   whose outline is one circle, ellipse, rectangle or rounded rectangle
   becomes that typed shape (`typed.ts`). The step needs no tracer of its
   own and runs on any traced version. The test logos are fitted in Node
-  (`packages/fixtures/test/fit.test.ts`) and measured as traces are, against
-  the targets in `packages/fixtures/src/fit.ts`.
+  (`packages/fixtures/test/fit.test.ts`) and in the browser
+  (`apps/web/e2e/fit.spec.ts`), and measured as traces are, against the
+  targets in `packages/fixtures/src/fit.ts`.
 - **Stacking.** The fit then stacks the shapes (`stack.ts`; see
   [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Stacking"): each shape below
   another carries on under it. For each shape it finds, on a window of the
@@ -136,7 +137,8 @@ connector) gets the same results.
   region flagged `lettering`. Its letters are fitted like any other outline;
   the flag tells later phases to leave them alone. The `flag-lettering` and
   `unflag-lettering` steps change it by hand. The test logos' lettering is
-  checked against their manifests in `packages/fixtures/test/fit.test.ts`.
+  checked against their manifests in `packages/fixtures/test/fit.test.ts`
+  and `apps/web/e2e/fit.spec.ts`.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark
@@ -272,6 +274,13 @@ no DOM or canvas globals exist while the engine works.
   path, which the worker resolves against the page's address, since its
   own is a `blob:` URL. A download that fails says so and is tried again at
   the next trace.
+  A traced version offers Fit outlines (the `fit` step). On a fitted
+  version (made by a fit, or from a version a fit made), the picture boxes
+  each line of lettering, and the panel names its shapes and says that they
+  are matched to no font. Clicking a shape selects it there too: the frontmost
+  shape whose outline holds the point (the picture's `shapes`, see
+  `versionPicture()`). The panel flags the shapes selected as lettering or
+  unflags them, each a step.
 - **Comparing versions.** Marking two versions in the history panel shows
   them side by side, or one over the other at an adjustable opacity or as
   differences only. Both are drawn on the opened image's frame: each
