@@ -294,6 +294,9 @@ describe('the fit step', { timeout: 60_000 }, () => {
     });
     const s = doc.shapes[0]!;
     doc.shapes[0] = { ...s, paint: { kind: 'gradient', gradient: ownGradientFromLogoSpace(s.geometry, gradient) } };
+    // Shape 2 is painted solid, keeping a fitted gradient.
+    const t = doc.shapes[1]!;
+    doc.shapes[1] = { ...t, fitted: ownGradientFromLogoSpace(t.geometry, { ...gradient, x1: 600, x2: 1050 }) };
     return doc;
   };
 
@@ -320,6 +323,13 @@ describe('the fit step', { timeout: 60_000 }, () => {
     const a = ownGradientToLogoSpace(was.geometry, was.paint.gradient);
     const b = ownGradientToLogoSpace(now.geometry, now.paint.gradient);
     expect(b.transform!.map((v) => Number(v.toFixed(9)))).toEqual((a.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(9))));
+    // So does the fitted gradient a solid shape keeps.
+    const [keptWas, keptNow] = [doc.shapes[1]!, out.shapes[1]!];
+    expect(keptNow.paint).toEqual(keptWas.paint);
+    const c = ownGradientToLogoSpace(keptWas.geometry, keptWas.fitted!);
+    const d = ownGradientToLogoSpace(keptNow.geometry, keptNow.fitted!);
+    expect((d.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(9)))).toEqual((c.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(9))));
+    expect(keptNow.geometry).not.toEqual(keptWas.geometry);
   });
 
   it('gives the same document each time, and one that reads back the same from SVG', () => {

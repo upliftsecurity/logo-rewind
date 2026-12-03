@@ -158,7 +158,11 @@ connector) gets the same results.
   while its shapes, fitted under it, can't meet the colour target. The test
   logos are repainted and checked in Node
   (`packages/fixtures/test/repaint.test.ts`) against the limits in
-  `packages/fixtures/src/repaint.ts`.
+  `packages/fixtures/src/repaint.ts`. A shape it paints solid keeps the
+  gradient it would take otherwise. The `paint-solid`, `paint-gradient` and
+  `set-flat-color` steps (`repaint/by-hand.ts`) switch a shape between solid,
+  in its flat colour, and that gradient, and change its flat colour, by
+  hand.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

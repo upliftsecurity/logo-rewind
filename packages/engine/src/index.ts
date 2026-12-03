@@ -107,7 +107,18 @@ export {
 export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
 export { FIT, FitError, fitAndStack, fitShapes, fitStep, groupOutlines, type FitAndStack } from './fit/fit.ts';
 export { STACK } from './fit/stack.ts';
-export { REPAINT, RepaintError, chooseFill, repaintAndReport, repaintShapes, repaintStep, type GlowRepaint, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
+export { REPAINT, RepaintError, chooseFill, chooseGradient, repaintAndReport, repaintShapes, repaintStep, type GlowRepaint, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
+export {
+  PaintByHandError,
+  paintGradient,
+  paintGradientStep,
+  paintSolid,
+  paintSolidStep,
+  setFlatColor,
+  setFlatColorStep,
+  type FlatColorParams,
+  type PaintByHandParams,
+} from './repaint/by-hand.ts';
 export { GLOW_PAINT, fitGlow, type FittedGlow, type GlowInput, type GlowShape } from './repaint/glow.ts';
 export { coverOf, coverShapes, type Cover, type ShapeCover } from './repaint/cover.ts';
 export {

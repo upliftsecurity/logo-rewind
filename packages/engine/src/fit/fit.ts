@@ -10,7 +10,7 @@
 import { ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
 import { transformGeometry } from '../model/transform-geometry.ts';
-import type { Contour, EdgesLayer, Geometry, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
+import type { Contour, EdgesLayer, Geometry, Gradient, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
 import { LabelContractError, frameFromLabels, labelsOnFrame } from '../measure/frame.ts';
 import { REAL_GEOMETRY, outlineFeatures } from '../measure/real-geometry.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
@@ -197,10 +197,14 @@ function fadeLookup(layer: LabelLayer, data: Uint16Array, edges?: EdgesLayer): (
   };
 }
 
-/** A shape's paint on its new outline: an own gradient re-expressed in the new outline's box, so it draws where it drew. */
-function repaint(shape: Shape, geometry: Geometry): Paint {
-  if (shape.paint.kind !== 'gradient') return shape.paint;
-  return { kind: 'gradient', gradient: ownGradientFromLogoSpace(geometry, ownGradientToLogoSpace(shape.geometry, shape.paint.gradient)) };
+/**
+ * A shape on a new outline: its own gradient, and any fitted gradient it
+ * keeps, re-expressed in the new outline's box, so each draws where it drew.
+ */
+function onOutline(shape: Shape, geometry: Geometry): Shape {
+  const moved = (g: Gradient) => ownGradientFromLogoSpace(geometry, ownGradientToLogoSpace(shape.geometry, g));
+  const paint: Paint = shape.paint.kind === 'gradient' ? { kind: 'gradient', gradient: moved(shape.paint.gradient) } : shape.paint;
+  return { ...shape, geometry, paint, ...(shape.fitted ? { fitted: moved(shape.fitted) } : {}) };
 }
 
 /** Whether a paint hides what lies under it everywhere it draws. */
@@ -264,7 +268,7 @@ export function fitAndStack(doc: LogoDocument): FitAndStack {
     regions,
     shapes: doc.shapes.map((s) => {
       const geometry = s.labelId === undefined ? undefined : outlines.get(s.labelId);
-      return geometry ? { ...s, geometry, paint: repaint(s, geometry) } : s;
+      return geometry ? onOutline(s, geometry) : s;
     }),
   });
   const cut = withOutlines(fitted.cut);
@@ -273,7 +277,7 @@ export function fitAndStack(doc: LogoDocument): FitAndStack {
     shapes: cut.shapes.flatMap((s) => {
       const c = s.labelId === undefined ? undefined : fitted.continuations.get(s.labelId);
       const original = doc.shapes.find((o) => o.id === s.id)!;
-      return c ? [s, { ...s, id: `${s.id}-continuations`, order: s.order + 0.5, geometry: c, paint: repaint(original, c) }] : [s];
+      return c ? [s, { ...onOutline(original, c), id: `${s.id}-continuations`, order: s.order + 0.5 }] : [s];
     }),
   };
   return { stacked: withOutlines(fitted.stacked), cut, pieces, depths: fitted.depths, notes: fitted.notes };

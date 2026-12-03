@@ -14,7 +14,9 @@
 //
 // Each shape takes the simplest fill that meets the colour target (#1's), or,
 // when none does, the closest; one whose best fill misses the target's 95th
-// percentile is complex shading, flagged in the `complex-shading` region.
+// percentile is complex shading, flagged in the `complex-shading` region. A
+// shape painted solid keeps the gradient it would take otherwise, to be
+// switched to by hand (by-hand.ts).
 //
 // Each glow separation found is drawn once over its shapes' visible parts,
 // directly above the topmost of them, filled with radial gradients in its
@@ -24,7 +26,7 @@
 import { TARGETS } from '../measure/overlay.ts';
 import { ownGradientFromLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
-import type { EdgesLayer, Glow, ImageLayer, LabelLayer, LogoDocument, Paint, PaintKind, RadialGradient, Region, Shape, SharedGradient } from '../model/types.ts';
+import type { EdgesLayer, Glow, ImageLayer, LabelLayer, LogoDocument, PaintKind, RadialGradient, Region, Shape, SharedGradient } from '../model/types.ts';
 import { ownGradientElementId } from '../model/validate.ts';
 import { groupOutlines } from '../fit/fit.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
@@ -113,18 +115,31 @@ function complexity(c: FitResult['candidates'][number]): number {
  * shading when even that misses the target's 95th percentile.
  */
 export function chooseFill(candidates: FitResult['candidates']): { kind: PaintKind; kept: FitResult['candidates'][number] } {
-  type Candidate = FitResult['candidates'][number];
-  const byP95 = (a: Candidate, b: Candidate) => a.p95 - b.p95 || a.mean - b.mean;
-  const meets = (c: Candidate) => c.mean <= REPAINT.MEAN && c.p95 <= REPAINT.P95;
   const flat = candidates[0]!;
   const gradients = candidates.slice(1);
   const gain = flat.mean - Math.min(...gradients.map((c) => c.mean));
-  let kept: Candidate;
-  if (meets(flat) && !(gain >= PAINT.FADE_MEAN_GAIN)) kept = flat;
-  else kept = gradients.filter(meets).sort((a, b) => complexity(a) - complexity(b) || byP95(a, b))[0] ?? candidates.slice().sort((a, b) => byP95(a, b) || complexity(a) - complexity(b))[0]!;
+  const kept = meets(flat) && !(gain >= PAINT.FADE_MEAN_GAIN) ? flat : (simplestMeeting(gradients) ?? closest(candidates));
   const kind: PaintKind = kept.p95 > REPAINT.P95 ? 'complex' : kept.fit.kind === 'solid' ? 'solid' : 'fade';
   return { kind, kept };
 }
+
+/**
+ * The gradient a shape keeps, from fitPaint's candidates, to be switched to
+ * by hand while it is painted solid: the one chooseFill keeps when the flat
+ * colour is left out. Undefined when there is none.
+ */
+export function chooseGradient(candidates: FitResult['candidates']): FitResult['candidates'][number] | undefined {
+  const gradients = candidates.filter((c) => c.fit.kind !== 'solid');
+  return gradients.length ? (simplestMeeting(gradients) ?? closest(gradients)) : undefined;
+}
+
+type Candidate = FitResult['candidates'][number];
+const byP95 = (a: Candidate, b: Candidate) => a.p95 - b.p95 || a.mean - b.mean;
+const meets = (c: Candidate) => c.mean <= REPAINT.MEAN && c.p95 <= REPAINT.P95;
+/** The simplest of the fills that meet the colour target, the lowest 95th percentile among those as simple. */
+const simplestMeeting = (cs: Candidate[]) => cs.filter(meets).sort((a, b) => complexity(a) - complexity(b) || byP95(a, b))[0];
+/** The closest fill, by 95th percentile, then mean, then simplicity. */
+const closest = (cs: Candidate[]) => cs.slice().sort((a, b) => byP95(a, b) || complexity(a) - complexity(b))[0]!;
 
 /** The layers repainting works from; a version without them can't be repainted. */
 function separation(doc: LogoDocument): { labels: LabelLayer; samples: ImageLayer; source: ImageLayer } {
@@ -239,8 +254,16 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
     if (!shown(l)) return shape;
     const { report: r, fit } = fills.get(l) ?? fillOf(k);
     report.push(r);
-    const paint: Paint = fit.kind === 'solid' ? { kind: 'solid', color: { ...fit.color }, opacity: fit.opacity } : { kind: 'gradient', gradient: ownGradientFromLogoSpace(shape.geometry, fit) };
-    const repainted = { ...shape, paint };
+    // A shape painted solid keeps its gradient, to be switched to by hand.
+    const { fitted: _fitted, ...base } = shape;
+    let repainted: Shape;
+    if (fit.kind === 'solid') {
+      const gradient = chooseGradient(r.candidates)?.fit;
+      repainted = { ...base, paint: { kind: 'solid', color: { ...fit.color }, opacity: fit.opacity } };
+      if (gradient && gradient.kind !== 'solid') repainted.fitted = ownGradientFromLogoSpace(shape.geometry, gradient);
+    } else {
+      repainted = { ...base, paint: { kind: 'gradient', gradient: ownGradientFromLogoSpace(shape.geometry, fit) } };
+    }
     if (r.kind === 'complex') complex.push(repainted);
     return repainted;
   });
