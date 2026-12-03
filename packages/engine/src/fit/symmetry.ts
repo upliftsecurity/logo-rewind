@@ -35,6 +35,10 @@ export const SYMMETRY = {
   FADE_WEIGHT: 0.05,
   /** Samples: a boundary's stretch across a symmetry's line shorter than this is counted on the side it came from. */
   MIN_RUN: 6,
+  /** Degrees: a copy is turned at most this much onto the stretch it is averaged with. */
+  MAX_TURN: 10,
+  /** Label px: a copy's end that crosses a line of the wedge this close to where the stretch's end crosses it is the same crossing, and matched to it. */
+  ANCHOR: 2,
 };
 
 // ---------------------------------------------------------------------------
@@ -732,6 +736,8 @@ export interface Crossing {
   i: number;
   /** The point it crosses at, on the line between the two images. */
   at: Point;
+  /** Whether it is at a corner that is its own copy across the line. */
+  corner: boolean;
 }
 
 /** A stretch of a path in one element's image of the wedge. */
@@ -784,6 +790,7 @@ export function onRay(w: Wedge, c: Point, ray: 0 | 1, s: number): Point {
 export function runsOf(u: Unit, w: Wedge, paths: Path[], work: ChainWork[]): Run[] {
   const runs: Run[] = [];
   const isCorner = (s: PathSample) => work[s.chain]!.knots.some((k) => k.corner && k.junction < 0 && k.k === s.k);
+  const corners = paths.flatMap((p) => p.samples.filter(isCorner));
   paths.forEach((path, pi) => {
     const n = path.samples.length;
     const dom = path.samples.map((s) => domainOf(u, w, s.p));
@@ -815,7 +822,7 @@ export function runsOf(u: Unit, w: Wedge, paths: Path[], work: ChainWork[]): Run
       const e = (path.closed ? st[(short - 1 + m) % m] : (st[short - 1] ?? st[short + 1]))!.e;
       for (let i = 0; i < s.len; i++) dom[(s.from + i) % n] = e;
     }
-    // Where a path crosses a mirror's line near a corner that is its own copy (within CORNER of the line), it crosses at that corner, on the line.
+    // Where a path crosses a mirror's line near a corner that is its own copy (no other corner lies nearer its image, within 2 REACH), it crosses at that corner, on the line.
     const at = new Map<number, Point>();
     {
       const st0 = stretches();
@@ -833,7 +840,10 @@ export function runsOf(u: Unit, w: Wedge, paths: Path[], work: ChainWork[]): Run
           if (!path.closed && (raw < 0 || raw >= n)) continue;
           const i = ((raw % n) + n) % n;
           const ps = path.samples[i]!;
-          if (!isCorner(ps) || dist(isoApply(M, ps.p), ps.p) > 2 * SYMMETRY.CORNER) continue;
+          if (!isCorner(ps)) continue;
+          const image = isoApply(M, ps.p);
+          const self = dist(image, ps.p);
+          if (self > 2 * SYMMETRY.REACH || corners.some((c) => c !== ps && dist(image, c.p) < self)) continue;
           if (!best || Math.abs(off) < Math.abs(best.off)) best = { i, off };
         }
         if (!best) continue;
@@ -863,7 +873,7 @@ export function runsOf(u: Unit, w: Wedge, paths: Path[], work: ChainWork[]): Run
         return ray === 0 ? f < 0 : f > 0;
       };
       const ray: 0 | 1 = side(0) && !side(1) ? 0 : !side(0) && side(1) ? 1 : norm360(angleOf({ x: b.x - u.centre.x, y: b.y - u.centre.y }) - w.a0) > 180 + w.width / 2 ? 0 : 1;
-      return { i, at: at.get(i) ?? isoApply(u.elements[e]!.iso, rayCrossing(w, u.centre, ray, a, b)) };
+      return { i, at: at.get(i) ?? isoApply(u.elements[e]!.iso, rayCrossing(w, u.centre, ray, a, b)), corner: at.has(i) };
     };
     st.forEach((s, idx) => {
       const i0 = s.from;
@@ -912,15 +922,59 @@ export interface MeanSample {
   by: number[];
 }
 
+/** A turn and a shift, p ↦ R(p − from) + to, R turning by the angle whose cosine and sine are given. */
+interface Rigid {
+  from: Point;
+  to: Point;
+  cos: number;
+  sin: number;
+}
+const rigidApply = (A: Rigid, p: Point): Point => {
+  const x = p.x - A.from.x;
+  const y = p.y - A.from.y;
+  return { x: A.cos * x - A.sin * y + A.to.x, y: A.sin * x + A.cos * y + A.to.y };
+};
+/** The turn and shift that best take points a onto points b, weighted, by least squares. */
+function rigidFit(a: Point[], b: Point[], w: number[]): Rigid {
+  let W = 0;
+  const ca = { x: 0, y: 0 };
+  const cb = { x: 0, y: 0 };
+  a.forEach((p, i) => {
+    W += w[i]!;
+    ca.x += p.x * w[i]!;
+    ca.y += p.y * w[i]!;
+    cb.x += b[i]!.x * w[i]!;
+    cb.y += b[i]!.y * w[i]!;
+  });
+  const from = { x: ca.x / W, y: ca.y / W };
+  const to = { x: cb.x / W, y: cb.y / W };
+  let dot = 0;
+  let cross = 0;
+  a.forEach((p, i) => {
+    const u = { x: p.x - from.x, y: p.y - from.y };
+    const v = { x: b[i]!.x - to.x, y: b[i]!.y - to.y };
+    dot += w[i]! * (u.x * v.x + u.y * v.y);
+    cross += w[i]! * (u.x * v.y - u.y * v.x);
+  });
+  const l = Math.hypot(dot, cross) || 1;
+  return { from, to, cos: dot / l, sin: cross / l };
+}
+
 /**
  * Each stretch drawn once (a run in the wedge), its samples averaged with
  * each copy's matching point, mapped into the wedge. A copy is matched to
  * the stretch it lies along (most of its samples nearest it) in order: from
  * the end of the copy nearer the stretch's start, each sample of the stretch
  * to the nearest point a little way on along the copy, so a match never runs
- * back or jumps across a sharp point to the copy's other side. Past a copy's
- * end, and further than REACH from it, a sample has no match in it. Fades
- * weigh little beside hard edges. Returns, by run index, the averaged samples.
+ * back or jumps across a sharp point to the copy's other side. The copy is
+ * first turned and shifted onto the stretch as well as it fits (at most
+ * MAX_TURN), so copies of a shape drawn a little turned, as the eye's tilted
+ * lids, match tip to tip. Past a copy's end, and further than REACH from it,
+ * a sample has no match in it; where a copy that matches part of a stretch
+ * has none, as where it is cut off by another shape's line, it counts as
+ * carrying on as the stretch's other copies do, turned and shifted back, so
+ * the average doesn't jump where it ends. Fades weigh little beside hard
+ * edges. Returns, by run index, the averaged samples.
  */
 export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries, lay: Layout): Map<number, MeanSample[]> {
   const { unit: u, paths, runs } = lay;
@@ -934,7 +988,7 @@ export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries
   };
   // The stretches drawn once, their samples, and each sample's class pair.
   const reps = runs.map((r, ri) => ({ r, ri })).filter(({ r }) => r.element === 0);
-  const repPts = new Map(reps.map(({ r, ri }) => [ri, samplesOf(r)]));
+  const repPts = new Map(reps.map(({ ri, r }) => [ri, samplesOf(r)]));
   const nearestRep = (q: Point, key: string) => {
     let best = null as { ri: number; s: number; d: number } | null;
     for (const [ri, ps] of repPts) {
@@ -946,8 +1000,63 @@ export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries
     }
     return best;
   };
-  // Each sample's matches: for each element, the point and its fade, the nearer where two copies match it.
-  const matches = new Map<number, Map<number, { p: Point; fade: boolean; d: number }>[]>(reps.map(({ ri }) => [ri, repPts.get(ri)!.map(() => new Map())]));
+  /** Each sample of a stretch matched in order along a copy P: the copy's segment, the share along it, and how far; null where none. */
+  const walk = (P: Point[], rep: PathSample[]) => {
+    const m = P.length;
+    const found: ({ k: number; t: number; d: number } | null)[] = rep.map(() => null);
+    // Where the copy starts along the stretch: its first point's nearest sample.
+    let j = 0;
+    const W = 12;
+    for (let s = 0; s < rep.length; s++) {
+      const q = rep[s]!.p;
+      let best: { k: number; t: number; d: number } | null = null;
+      for (let k = Math.max(0, j - 1); k < Math.min(m - 1, j + W); k++) {
+        const a = P[k]!;
+        const b = P[k + 1]!;
+        const ab = { x: b.x - a.x, y: b.y - a.y };
+        const l2 = ab.x * ab.x + ab.y * ab.y;
+        const t = l2 ? Math.max(0, Math.min(1, ((q.x - a.x) * ab.x + (q.y - a.y) * ab.y) / l2)) : 0;
+        const d = dist({ x: a.x + ab.x * t, y: a.y + ab.y * t }, q);
+        if (!best || d < best.d) best = { k, t, d };
+      }
+      if (!best) continue;
+      // Before the copy's start or past its end: no match there (it carries on as the others do).
+      const before = best.k === 0 && best.t === 0;
+      const after = best.k === m - 2 && best.t === 1;
+      if ((before || after) && best.d > 1) {
+        if (after) break;
+        continue;
+      }
+      if (best.d > SYMMETRY.REACH) continue;
+      j = best.k;
+      found[s] = best;
+    }
+    return found;
+  };
+  /** Each sample of a stretch matched to the point as far along a copy P, by share of length, as it is along the stretch; none further than REACH. */
+  const alongBoth = (P: Point[], rep: PathSample[]) => {
+    const cum = (ps: Point[]) => ps.reduce<number[]>((acc, p, i) => (acc.push(i ? acc[i - 1]! + dist(ps[i - 1]!, p) : 0), acc), []);
+    const R = cum(rep.map((x) => x.p));
+    const C = cum(P);
+    const scale = R[R.length - 1]! > 0 ? C[C.length - 1]! / R[R.length - 1]! : 0;
+    let k = 0;
+    return rep.map((x, s) => {
+      const u = R[s]! * scale;
+      while (k < P.length - 2 && C[k + 1]! < u) k++;
+      const l = C[k + 1]! - C[k]!;
+      const t = l > 0 ? Math.max(0, Math.min(1, (u - C[k]!) / l)) : 0;
+      const d = dist(pointAlong(P, { k, t }), x.p);
+      return d <= SYMMETRY.REACH || s === 0 || s === rep.length - 1 ? { k, t, d } : null;
+    });
+  };
+  const pointAlong = (P: Point[], f: { k: number; t: number }): Point => {
+    const a = P[f.k]!;
+    const b = P[f.k + 1]!;
+    return { x: a.x + (b.x - a.x) * f.t, y: a.y + (b.y - a.y) * f.t };
+  };
+  // Each sample's matches: for each element, the point, its fade and its weight's share, the nearer where two copies match it.
+  type Match = { p: Point; fade: boolean; d: number; taper: number };
+  const matches = new Map<number, Map<number, Match>[]>(reps.map(({ ri }) => [ri, repPts.get(ri)!.map(() => new Map())]));
   runs.forEach((r) => {
     if (r.element === 0) return;
     const e = u.elements[r.element]!;
@@ -960,44 +1069,61 @@ export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries
       if (hit) votes.set(hit.ri, (votes.get(hit.ri) ?? 0) + 1);
     }
     const ri = [...votes].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
-    if (ri === undefined) return;
+    if (ri === undefined || pts.length < 2) return;
     const rep = repPts.get(ri)!;
     // Run the copy the way the stretch runs.
     const fwd = dist(rep[0]!.p, pts[0]!) + dist(rep[rep.length - 1]!.p, pts[pts.length - 1]!) <= dist(rep[0]!.p, pts[pts.length - 1]!) + dist(rep[rep.length - 1]!.p, pts[0]!);
     const order = fwd ? pts.map((_, k) => k) : pts.map((_, k) => pts.length - 1 - k);
     const P = order.map((k) => pts[k]!);
     const F = order.map((k) => !!work[copy[k]!.chain]!.fade[copy[k]!.k]);
-    const m = P.length;
-    // Where the copy starts along the stretch: its first point's nearest sample.
-    let j = 0;
-    const W = 12;
-    const out = matches.get(ri)!;
-    for (let s = 0; s < rep.length; s++) {
-      const q = rep[s]!.p;
-      let best: { j: number; t: number; p: Point; d: number } | null = null;
-      for (let k = Math.max(0, j - 1); k < Math.min(m - 1, j + W); k++) {
-        const a = P[k]!;
-        const b = P[k + 1]!;
-        const ab = { x: b.x - a.x, y: b.y - a.y };
-        const l2 = ab.x * ab.x + ab.y * ab.y;
-        const t = l2 ? Math.max(0, Math.min(1, ((q.x - a.x) * ab.x + (q.y - a.y) * ab.y) / l2)) : 0;
-        const p = { x: a.x + ab.x * t, y: a.y + ab.y * t };
-        const d = dist(p, q);
-        if (!best || d < best.d) best = { j: k, t, p, d };
-      }
-      if (!best) continue;
-      // Before the copy's start or past its end: no match there, unless within a corner's rounding.
-      const before = best.j === 0 && best.t === 0;
-      const after = best.j === m - 2 && best.t === 1;
-      if ((before || after) && best.d > SYMMETRY.CORNER) {
-        if (after) break;
-        continue;
-      }
-      if (best.d > SYMMETRY.REACH) continue;
-      j = best.j;
-      const had = out[s]!.get(r.element);
-      if (!had || best.d < had.d) out[s]!.set(r.element, { p: best.p, fade: best.t < 0.5 ? F[best.j]! : F[best.j + 1]!, d: best.d });
+    const fadeAt = (f: { k: number; t: number }) => (f.t < 0.5 ? F[f.k]! : F[f.k + 1]!);
+    // Ends where the copy and the stretch cross one line at one point (the eye's right point, seen from either lid), or each at a corner that is its own copy across it, near each other (the eye's two inner points): matched to each other.
+    const rr = runs[ri]!;
+    const same = (x: Run['start'], y: Run['start']) => {
+      if (!('crossing' in x) || !('crossing' in y)) return false;
+      const d = dist(isoApply(e.inv, x.crossing.at), y.crossing.at);
+      return d <= SYMMETRY.ANCHOR || (x.crossing.corner && y.crossing.corner && d <= SYMMETRY.REACH);
+    };
+    const anchors = { start: same(fwd ? r.start : r.end, rr.start), end: same(fwd ? r.end : r.start, rr.end) };
+    const anchor = (found: ({ k: number; t: number; d: number } | null)[], Q: Point[]) => {
+      const m = Q.length;
+      if (anchors.start) found[0] = { k: 0, t: 0, d: dist(Q[0]!, rep[0]!.p) };
+      if (anchors.end) found[rep.length - 1] = { k: m - 2, t: 1, d: dist(Q[m - 1]!, rep[rep.length - 1]!.p) };
+      return found;
+    };
+    // Turned and shifted onto the stretch, its anchored ends weighing as much as a quarter of its matches, and matched again, a few times;
+    // a copy that shares both the stretch's ends is matched by the share of its length instead, end to end.
+    let found = anchors.start && anchors.end ? alongBoth(P, rep) : anchor(walk(P, rep), P);
+    for (let round = 0; round < 3 && !(anchors.start && anchors.end); round++) {
+      const a: Point[] = [];
+      const b: Point[] = [];
+      const w: number[] = [];
+      found.forEach((f, s) => {
+        if (!f) return;
+        a.push(pointAlong(P, f));
+        b.push(rep[s]!.p);
+        w.push(fadeAt(f) ? SYMMETRY.FADE_WEIGHT : 1);
+      });
+      if (a.length < SYMMETRY.MIN_RUN) break;
+      const heavy = Math.max(1, a.length / 4);
+      if (anchors.start) w[0] = heavy;
+      if (anchors.end) w[w.length - 1] = heavy;
+      const A = rigidFit(a, b, w);
+      if (Math.abs(Math.atan2(A.sin, A.cos)) > (SYMMETRY.MAX_TURN * Math.PI) / 180) break;
+      const turned = P.map((p) => rigidApply(A, p));
+      found = anchor(walk(turned, rep), turned);
     }
+    // Where the copy's matches end inside the stretch, it weighs less over its last 2 REACH samples, so the average doesn't jump where it ends.
+    const first = found.findIndex((f) => f);
+    const last = found.length - 1 - [...found].reverse().findIndex((f) => f);
+    const L = 2 * SYMMETRY.REACH;
+    const out = matches.get(ri)!;
+    found.forEach((f, s) => {
+      if (!f) return;
+      const taper = Math.min(1, first > 0 ? (s - first + 1) / L : 1, last < rep.length - 1 ? (last - s + 1) / L : 1);
+      const had = out[s]!.get(r.element);
+      if (!had || f.d < had.d) out[s]!.set(r.element, { p: pointAlong(P, f), fade: fadeAt(f), d: f.d, taper });
+    });
   });
   const out = new Map<number, MeanSample[]>();
   for (const { ri } of reps) {
@@ -1006,13 +1132,15 @@ export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries
       ri,
       rep.map((ps, s) => {
         const own = !!work[ps.chain]!.fade[ps.k];
-        let W = own ? SYMMETRY.FADE_WEIGHT : 1;
-        let x = ps.p.x * W;
-        let y = ps.p.y * W;
+        const w0 = own ? SYMMETRY.FADE_WEIGHT : 1;
+        const here = [...matches.get(ri)![s]!].sort((a, b) => a[0] - b[0]);
+        let x = ps.p.x * w0;
+        let y = ps.p.y * w0;
+        let W = w0;
         let hard = !own;
         const by: number[] = [];
-        for (const [e, hit] of [...matches.get(ri)![s]!].sort((a, b) => a[0] - b[0])) {
-          const w = hit.fade ? SYMMETRY.FADE_WEIGHT : 1;
+        for (const [e, hit] of here) {
+          const w = (hit.fade ? SYMMETRY.FADE_WEIGHT : 1) * hit.taper;
           x += hit.p.x * w;
           y += hit.p.y * w;
           W += w;
@@ -1477,11 +1605,12 @@ function finishSymmetry(
   const atomOfChain = new Map<number, Atom[]>();
   for (const a of atoms) atomOfChain.set(a.source, [...(atomOfChain.get(a.source) ?? []), a]);
   const atomKeyOf = (a: Atom, j: number) => `${a.chain}:${pieceAt(ext[a.chain]!, j)}`;
+  // A piece a constraint names: the atom piece most of its samples map back onto, with the map from the atom to it.
   const onAtoms = (c: number, i: number): SolvePiece[] => {
     const ui = unitOfChain.get(c)!;
     const lay = layouts[ui]!;
     const u = lay.unit;
-    const out = new Map<string, SolvePiece>();
+    const votes = new Map<string, { piece: SolvePiece; n: number }>();
     for (const k of pieceSamples(work[c]!, i)) {
       const p = work[c]!.samples[k]!;
       const el = domainOf(u, lay.wedge, p);
@@ -1497,10 +1626,12 @@ function finishSymmetry(
       if (!best || (best as { d: number }).d > SYMMETRY.REACH) continue;
       const b = best as { a: Atom; j: number };
       const key = atomKeyOf(b.a, b.j);
-      out.set(`${key}|${el}`, { key, T: u.elements[el]!.iso });
+      const v = votes.get(`${key}|${el}`) ?? votes.set(`${key}|${el}`, { piece: { key, T: u.elements[el]!.iso }, n: 0 }).get(`${key}|${el}`)!;
+      v.n++;
     }
-    if (!out.size) throw new SolveError('The outline has changed: a piece a suggestion names isn’t on its shape’s symmetric outline.');
-    return [...out.values()];
+    const most = [...votes.values()].sort((a, b) => b.n - a.n)[0];
+    if (!most) throw new SolveError('The outline has changed: a piece a suggestion names isn’t on its shape’s symmetric outline.');
+    return [most.piece];
   };
   const pieceCons = input.constraints.filter((c): c is PieceConstraint => c.kind !== 'mirror' && c.kind !== 'turn');
   const problem: SolveProblem = {
@@ -1718,10 +1849,10 @@ function drawUnits(
     }),
   );
   /** The nearest place on an atom of the unit, of class pair `key` (and of rep path `path`, where given), to q in the wedge. */
-  const nearestAtom = (ui: number, key: string, q: Point, reach: number, path?: number) => {
+  const nearestAtom = (ui: number, key: string, q: Point, reach: number, paths?: Set<number>) => {
     let best: { atom: Atom; at: Place; p: Point; d: number } | null = null;
     for (const a of atoms) {
-      if (a.unit !== ui || a.key !== key || (path !== undefined && a.path !== path)) continue;
+      if (a.unit !== ui || a.key !== key || (paths && !paths.has(a.path))) continue;
       const d = drawnAtoms.get(a)!;
       const hit = nearestPlace(d, q, Math.min(reach, best?.d ?? Infinity));
       if (!hit) continue;
@@ -1773,10 +1904,11 @@ function drawUnits(
     pos.set(j, isoApply(el.iso, p));
   }
 
-  // Each path's copy under each element is a copy of one path in the wedge: the one most of its samples lie nearest.
+  // Each path's copy under each element is a copy of the paths in the wedge its samples lie nearest: each the nearest for at least a third as many as the most often nearest is.
+  // (One path can be the copy of two, where junctions part a boundary on one side and not the other: the knot's loop-bottom-right's edge, outside and inside.)
   const pathOfChain = new Map<number, number>();
   layouts.forEach((lay) => lay.paths.forEach((p, pi) => p.uses.forEach((x) => pathOfChain.set(x.chain, pi))));
-  const affinity = new Map<string, number>();
+  const affinity = new Map<string, Set<number>>();
   {
     const votes = new Map<string, Map<number, number>>();
     for (const [c, ui] of unitOfChain) {
@@ -1792,7 +1924,10 @@ function drawUnits(
         v.set(hit.atom.path, (v.get(hit.atom.path) ?? 0) + 1);
       });
     }
-    for (const [id, v] of votes) affinity.set(id, [...v].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0]);
+    for (const [id, v] of votes) {
+      const most = Math.max(...v.values());
+      affinity.set(id, new Set([...v].filter(([, n]) => 3 * n >= most).map(([path]) => path)));
+    }
   }
   // Each unit chain from the copies.
   for (const [c, ui] of unitOfChain) {
