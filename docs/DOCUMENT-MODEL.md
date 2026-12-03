@@ -121,7 +121,7 @@ A `Region` groups shapes and carries `flags`:
 | Field | What |
 |-------|------|
 | `id` | Unique among regions. |
-| `flags` | Words such as `lettering` or `glow`. Later phases may add their own. |
+| `flags` | Words such as `lettering` (a line of text; see "Lettering") or `glow`. Later phases may add their own. |
 | `shapeIds` | The shapes in the region. |
 | `labelIds` | The label IDs in the region, for work done on the label map before there are shapes. |
 | `layerIds` | Optional: raster layers that belong to the region. A `glow` region names the glow's own image layer and groups the shapes the glow lies over. |
@@ -317,9 +317,10 @@ Every shape keeps its `id`, `order`, `labelId`, `flat` colour and `paint`;
 an own gradient is re-expressed in the new outline's box
 (`ownGradientFromLogoSpace` of where it drew), so it draws where it drew. A
 shape with no label, or whose label the map has lost, keeps its geometry.
-Layers, shared gradients and regions stay as they are. The step stops,
-saying why, when there is no label map or no traced shape. Its tolerances
-are `FIT` in `packages/engine/src/fit/params.ts`.
+The lettering is found afresh (see "Lettering"); layers, shared gradients
+and other regions stay as they are. The step stops, saying why, when there
+is no label map or no traced shape. Its tolerances are `FIT` in
+`packages/engine/src/fit/params.ts`.
 
 ### Stacking
 
@@ -362,6 +363,56 @@ gives the same shapes cut at their shared boundaries, and the cut shapes
 with each shape's continuations drawn as a shape of their own just above it
 (`<id>-continuations`), which the stacking checks compare. Its constants are
 `STACK` in `packages/engine/src/fit/stack.ts`.
+
+### Lettering
+
+The `fit` step also finds the logo's lettering (#6). v1 fits letters like any
+other outline and matches them to no font; the flag tells later phases to
+leave them alone, and the app to show that no font was matched. Each shape is
+measured by its box: its label's pixels in the map the fit fits, specks left
+out, or its outline's bounds when it has no label there.
+
+- **Lines of text.** A line is at least 3 shapes on one baseline: each
+  bottom lies within 5% of the line's tallest letter's height of that
+  letter's bottom, and that letter is at most twice as tall as the shortest
+  (a capital beside an x-height). Taken left to right, each overlaps the one
+  before it across at most 30% of the narrower one's width, as kerning does,
+  and lies no further from it than the tallest letter's height, a word
+  space. Each shape is tried as a line's tallest letter, tallest first.
+- **Small parts.** A shape no wider and no taller than half the line's
+  tallest letter is part of the line, such as an i's dot, when its centre
+  lies within that distance of the line's letters across, and it reaches no
+  further than that above their top and ends no more than 5% of that height
+  below their lowest bottom.
+- **Regions.** Each line becomes a region flagged `lettering` and nothing
+  else, `lettering-<n>` with the lowest n no region has, top line first: its
+  `shapeIds` in reading order, left to right, and its `labelIds` their
+  labels. The fit's lettering replaces the version's: a region flagged
+  `lettering` alone goes, and one flagged with other words too keeps them
+  without it.
+
+Two steps change the lettering by hand, each with params
+`{ shapes: string[] }`, the shapes' ids:
+
+- `flag-lettering` puts each shape in the line it sits on: of the regions
+  flagged `lettering` alone that share at least half its height, the one
+  whose lowest bottom lies closest to its own. Otherwise it starts a region
+  of its own, which shapes after it in the same step may join. A shape
+  already flagged stays where it is. A region flagged with other words too
+  takes no shapes, as those words would then cover them. Its label reads
+  "Flagged shapes 3 and 4 as lettering".
+- `unflag-lettering` takes each shape, and its label, out of every region
+  flagged `lettering`. A region flagged `lettering` alone that is left with
+  no shapes goes. One flagged with other words too keeps them for all its
+  shapes, and its other shapes stay lettering in a region of their own. Its
+  label reads "Flagged shape 7 as not lettering".
+
+The labels name shapes by their numbers in the shape-label map, or by id
+when they have none. Each step stops, saying why, when it is given no
+shapes or one the version doesn't have, when every shape it flags is already
+lettering, or when none it unflags is. Fitting finds the lettering afresh, so
+flagging by hand comes after fitting. The constants are `LETTERING` in
+`packages/engine/src/fit/lettering.ts`.
 
 ## Steps and versions
 

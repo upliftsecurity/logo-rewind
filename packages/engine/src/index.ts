@@ -106,6 +106,17 @@ export {
 export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
 export { FIT, FitError, fitAndStack, fitShapes, fitStep, type FitAndStack } from './fit/fit.ts';
 export { STACK } from './fit/stack.ts';
+export {
+  LETTERING,
+  LETTERING_FLAG,
+  LetteringError,
+  findLettering,
+  flagLettering,
+  flagLetteringStep,
+  unflagLettering,
+  unflagLetteringStep,
+  type LetteringParams,
+} from './fit/lettering.ts';
 
 export { ICON_FRAME, iconFrame, logoBounds, logoReach, shapeBounds, type IconFrame, type IconKind } from './export/frame.ts';
 export { ExportError, SVG_EXPORT, exportSvg, type SvgExportOptions, type SvgVersion } from './export/svg.ts';

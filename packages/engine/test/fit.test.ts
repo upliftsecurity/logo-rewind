@@ -286,7 +286,12 @@ describe('the fit step', { timeout: 60_000 }, () => {
     ],
   };
   const input = (): LogoDocument => {
-    const doc = traced(layer, { regions: [{ id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-2'], labelIds: [2] }] });
+    const doc = traced(layer, {
+      regions: [
+        { id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-2'], labelIds: [2] },
+        { id: 'mark', flags: ['emblem'], shapeIds: ['shape-1'], labelIds: [1] },
+      ],
+    });
     const s = doc.shapes[0]!;
     doc.shapes[0] = { ...s, paint: { kind: 'gradient', gradient: ownGradientFromLogoSpace(s.geometry, gradient) } };
     return doc;
@@ -301,12 +306,12 @@ describe('the fit step', { timeout: 60_000 }, () => {
     expect(validateDocument(document)).toEqual([]);
   });
 
-  it('keeps every shape’s id, order, label, flat colour and paint, and the layers and regions', () => {
+  it('keeps every shape’s id, order, label, flat colour and paint, the layers, and the regions but lettering, which it finds afresh', () => {
     const doc = input();
     const out = fitShapes(doc);
     expect(out.shapes.map((s) => [s.id, s.order, s.labelId, s.flat])).toEqual(doc.shapes.map((s) => [s.id, s.order, s.labelId, s.flat]));
     expect(out.layers).toEqual(doc.layers);
-    expect(out.regions).toEqual(doc.regions);
+    expect(out.regions).toEqual([doc.regions[1]]);
     expect(out.gradients).toEqual(doc.gradients);
     // The own gradient draws where it drew: the same in logo coordinates.
     const was = doc.shapes[0]!;
