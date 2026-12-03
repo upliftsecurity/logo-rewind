@@ -9,7 +9,9 @@
 import { ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
 import { transformGeometry } from '../model/transform-geometry.ts';
-import type { EdgesLayer, Geometry, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
+import type { Contour, EdgesLayer, Geometry, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
+import { LabelContractError, frameFromLabels, labelsOnFrame } from '../measure/frame.ts';
+import { REAL_GEOMETRY, outlineFeatures } from '../measure/real-geometry.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
 import { withoutSpecks } from './clean.ts';
@@ -19,12 +21,32 @@ import { boundaryGraph, edgeMidpoints } from './graph.ts';
 import { alignSmoothPairs, classifyPieces, concentricArcs, placeKnots, positionKnots, smoothJunctions } from './knots.ts';
 import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
+import { balanceDepths } from './balance.ts';
+import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type StackNote, type StackOrder } from './stack.ts';
 import type { ChainWork } from './work.ts';
 
 export { FIT, FitError } from './params.ts';
 
-/** The fitted outlines of every shape in a label map, in logo coordinates, by label. */
-export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer): Map<number, Geometry> {
+/** Fitted outlines by label, in logo coordinates: cut at the shared boundaries, and stacked. */
+export interface FittedOutlines {
+  /** Each shape's outline as the map draws it, every boundary drawn by both shapes on it. */
+  cut: Map<number, Geometry>;
+  /** The same, each shape below another carrying on under it (stack.ts). Without a painting order, the cut outlines. */
+  stacked: Map<number, Geometry>;
+  /** Shapes that keep their cut outline where they could carry on, and why. */
+  notes: StackNote[];
+  /** The share of the way across each shape above (`lower:upper`, labels) each shape carries on, as balanced. */
+  depths: Map<string, number>;
+  /** Each shape's continuations on their own, by label: the stacked outline less the cut one. */
+  continuations: Map<number, Geometry>;
+}
+
+/**
+ * The fitted outlines of every shape in a label map, in logo coordinates, by
+ * label; stacked by `order` when given, at the depths `depth` gives each
+ * shape under each shape above it.
+ */
+export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number): FittedOutlines {
   const { width: w, height: h } = layer;
   const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
   const g = boundaryGraph(data, w, h);
@@ -51,7 +73,7 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer): Map<number, 
 
   // Each shape's outlines from its chains, in logo coordinates.
   const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
-  const out = new Map<number, Geometry>();
+  const cut = new Map<number, Geometry>();
   for (const [label, loops] of g.outlines) {
     const contours = loops.map((loop) => assemble(loop, drawn));
     const alone = loops.every((loop) => loop.every((u) => !g.chains[u.chain]!.right || !g.chains[u.chain]!.left));
@@ -59,9 +81,73 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer): Map<number, 
     const tol = loops.flatMap((loop) => loop.flatMap((u) => [...work[u.chain]!.tol]));
     const fades = loops.some((loop) => loop.some((u) => work[u.chain]!.fade.some((f) => f === 1)));
     const local = typedShape(contours, alone, samples, tol, fades) ?? { kind: 'path' as const, contours, fillRule: 'nonzero' as const };
-    out.set(label, transformGeometry(local, m));
+    cut.set(label, transformGeometry(local, m));
   }
-  return out;
+  const notes: StackNote[] = [];
+  const depths = new Map<string, number>();
+  const continuations = new Map<number, Geometry>();
+  if (!order) return { cut, stacked: cut, notes, depths, continuations };
+
+  // Each shape below another carries on under it, its own boundaries with anything else drawn as fitted.
+  const stacked = new Map(cut);
+  const boxes = labelBoxes(data, w, h);
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (const b of boxes.values()) [x0, y0, x1, y1] = [Math.min(x0, b.x0), Math.min(y0, b.y0), Math.max(x1, b.x1), Math.max(y1, b.y1)];
+  const longer = Math.max(x1 - x0, y1 - y0);
+  // The fit's lines that draw straight runs.
+  const runLines: { a: Point; b: Point; id: number }[] = [];
+  for (const d of drawn) {
+    let at = d.start;
+    for (const x of d.segs) {
+      if (x.seg.kind === 'line' && x.line >= 0) runLines.push({ a: at, b: x.seg.to, id: x.line });
+      at = x.seg.to;
+    }
+  }
+  const measured = measuredRuns(layer);
+  const inWindow = (r: { x0: number; y0: number; w: number; h: number }, a: Point, b: Point) => Math.max(a.x, b.x) >= r.x0 && Math.min(a.x, b.x) <= r.x0 + r.w && Math.max(a.y, b.y) >= r.y0 && Math.min(a.y, b.y) <= r.y0 + r.h;
+  for (const [label, loops] of g.outlines) {
+    const covered = (other: number) => other !== 0 && order.above(other, label) && order.opaque(other);
+    if (!loops.some((loop) => loop.some((u) => covered(u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left)))) continue;
+    const r = reachOf(label, data, w, h, boxes.get(label)!, longer, order, (upper) => depth?.(label, upper) ?? STACK.DEPTH);
+    if (!r) continue;
+    r.lines = runLines.filter(({ a, b }) => inWindow(r, a, b));
+    r.runs = { ...measured, runs: measured.runs.filter(({ a, b }) => inWindow(r, a, b)) };
+    if (!depth) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, drawn, covered), data, w, { x0, y0, x1, y1 }, order.rank)) depths.set(`${label}:${upper}`, share);
+    const { contours, pieces } = stackShape(r, g, drawn, covered, notes);
+    if (!pieces.length) continue;
+    stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
+    continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
+  }
+  return { cut, stacked, notes, depths, continuations };
+}
+
+/**
+ * The straight runs the measuring tools read on a label map (#1's, each
+ * listed once), in map pixels, with their band and end margin in map pixels:
+ * where an anchor point would break a run, and where it would not. None for a
+ * map coarser than the label contract, which has no measuring frame.
+ */
+function measuredRuns(layer: LabelLayer): MeasuredRuns {
+  let frame;
+  try {
+    frame = frameFromLabels(layer);
+  } catch (e) {
+    if (e instanceof LabelContractError) return { runs: [], band: 0, endMargin: 0 };
+    throw e;
+  }
+  const sx = layer.bounds.width / layer.width;
+  const sy = layer.bounds.height / layer.height;
+  const fromFrame = (p: Point): Point => ({ x: (p.x / frame.scale + frame.originX - layer.bounds.x) / sx, y: (p.y / frame.scale + frame.originY - layer.bounds.y) / sy });
+  const { runs } = outlineFeatures(labelsOnFrame(frame, layer), frame.width, frame.height);
+  const toMap = 1 / (frame.scale * Math.max(sx, sy));
+  return {
+    runs: runs.map(({ line, t0, t1 }) => ({
+      a: fromFrame({ x: line.cx + line.dx * t0, y: line.cy + line.dy * t0 }),
+      b: fromFrame({ x: line.cx + line.dx * t1, y: line.cy + line.dy * t1 }),
+    })),
+    band: REAL_GEOMETRY.BAND * toMap,
+    endMargin: REAL_GEOMETRY.END_MARGIN * toMap,
+  };
 }
 
 /** Whether a pixel edge (between two corners) lies on a fade: the shapes either side of it are marked fading there. */
@@ -92,22 +178,85 @@ function repaint(shape: Shape, geometry: Geometry): Paint {
   return { kind: 'gradient', gradient: ownGradientFromLogoSpace(geometry, ownGradientToLogoSpace(shape.geometry, shape.paint.gradient)) };
 }
 
+/** Whether a paint hides what lies under it everywhere it draws. */
+function opaquePaint(doc: LogoDocument, p: Paint): boolean {
+  const gradient = p.kind === 'gradient' ? p.gradient : p.kind === 'shared' ? doc.gradients.find((g) => g.id === p.gradientId)?.gradient : null;
+  if (p.kind === 'solid') return p.opacity >= 1;
+  return !!gradient && gradient.stops.every((st) => st.opacity >= 1);
+}
+
+/**
+ * The document's painting order for stacking, by label: a shape painted
+ * above another hides what lies under it where its paint is opaque.
+ */
+export function stackOrder(doc: LogoDocument): StackOrder {
+  const byLabel = new Map(doc.shapes.filter((s) => s.labelId !== undefined).map((s) => [s.labelId!, s]));
+  return {
+    rank: (label) => byLabel.get(label)?.order ?? -1,
+    above: (upper, lower) => {
+      const u = byLabel.get(upper);
+      const l = byLabel.get(lower);
+      return !!u && !!l && u.order > l.order;
+    },
+    opaque: (label) => {
+      const s = byLabel.get(label);
+      return !!s && opaquePaint(doc, s.paint);
+    },
+  };
+}
+
+/** A fit with its stacking laid open, for the measuring tools and tests. */
+export interface FitAndStack {
+  /** Each shape below another carrying on under it: what the `fit` step gives. */
+  stacked: LogoDocument;
+  /** The same shapes cut at their shared boundaries. */
+  cut: LogoDocument;
+  /** The cut shapes with each shape's continuations drawn as a shape of their own just above it. */
+  pieces: LogoDocument;
+  /** The share of the way across each shape above (`lower:upper`, labels) each shape carries on. */
+  depths: Map<string, number>;
+  /** Shapes that keep part of their cut outline where they could carry on, and why. */
+  notes: StackNote[];
+}
+
 /**
  * Fits the traced shapes' outlines to the document's shape-label map: each
  * shape with a label keeps everything but its outline. Layers, gradients and
- * regions stay as they are.
+ * regions stay as they are. Each shape below another carries on under it
+ * (stacking); the cut shapes and the continuations come back too.
  */
-export function fitShapes(doc: LogoDocument): LogoDocument {
+export function fitAndStack(doc: LogoDocument): FitAndStack {
   const layer = tracedLabels(doc);
   if (!layer) throw new FitError('Separate the logo into shapes before fitting them.');
   if (!doc.shapes.some((s) => s.labelId !== undefined)) throw new FitError('Trace the logo before fitting its shapes.');
   const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
-  const fitted = fitOutlines(layer, edges);
-  const shapes = doc.shapes.map((s) => {
-    const geometry = s.labelId === undefined ? undefined : fitted.get(s.labelId);
-    return geometry ? { ...s, geometry, paint: repaint(s, geometry) } : s;
+  const fitted = fitOutlines(layer, edges, stackOrder(doc));
+  const withOutlines = (outlines: Map<number, Geometry>): LogoDocument => ({
+    ...doc,
+    layers: [...doc.layers],
+    shapes: doc.shapes.map((s) => {
+      const geometry = s.labelId === undefined ? undefined : outlines.get(s.labelId);
+      return geometry ? { ...s, geometry, paint: repaint(s, geometry) } : s;
+    }),
   });
-  return { ...doc, layers: [...doc.layers], shapes };
+  const cut = withOutlines(fitted.cut);
+  const pieces: LogoDocument = {
+    ...cut,
+    shapes: cut.shapes.flatMap((s) => {
+      const c = s.labelId === undefined ? undefined : fitted.continuations.get(s.labelId);
+      const original = doc.shapes.find((o) => o.id === s.id)!;
+      return c ? [s, { ...s, id: `${s.id}-continuations`, order: s.order + 0.5, geometry: c, paint: repaint(original, c) }] : [s];
+    }),
+  };
+  return { stacked: withOutlines(fitted.stacked), cut, pieces, depths: fitted.depths, notes: fitted.notes };
+}
+
+/**
+ * Fits the traced shapes' outlines to the document's shape-label map, each
+ * shape below another carrying on under it (fitAndStack).
+ */
+export function fitShapes(doc: LogoDocument): LogoDocument {
+  return fitAndStack(doc).stacked;
 }
 
 /** The `fit` step: fits the version's traced shapes (fitShapes). */
