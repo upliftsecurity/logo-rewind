@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRealGeometry, countGeometryPoints, countPoints, traceOutlines, type Geometry, type Segment } from '../src/index.ts';
+import { checkRealGeometry, countGeometryPoints, countPoints, traceOutlines, type Geometry, type LabelLayer, type LogoDocument, type Point, type Segment } from '../src/index.ts';
 import { drawLabels, logo, shape, solid } from './measure-helpers.ts';
 
 const line = (x: number, y: number): Segment => ({ kind: 'line', to: { x, y } });
@@ -150,6 +150,36 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(top.cornersTouching).toBe(4);
     expect(top.anchorsInside).toBe(0);
     expect(top.pass).toBe(true);
+  });
+
+  it("fails a run where another shape's outline along it is split, though the run's segment draws it whole", async () => {
+    const bar = shape('bar', 1, { kind: 'rect', x: 100, y: 600, width: 1200, height: 400, rotation: 0 }, solid(200, 0, 0), 1);
+    // The k-th run over 1000 px long, counting horizontal runs from the top.
+    const longRun = (result: LogoDocument, labels: LabelLayer, k: number) =>
+      checkRealGeometry(result, labels)
+        .straightRuns.filter((r) => r.length > 1000 && Math.abs(r.from.y - r.to.y) < 2)
+        .sort((a, b) => a.from.y - b.from.y)[k]!;
+    const path = (start: Point, segments: Segment[]): Geometry => ({ kind: 'path', fillRule: 'nonzero', contours: [{ start, segments, closed: true }] });
+    // A slab on the bar sharing its whole top edge, with the slab's bottom drawn in two pieces.
+    const slab = logo(1400, 1400, [bar, shape('slab', 2, { kind: 'rect', x: 100, y: 200, width: 1200, height: 400, rotation: 0 }, solid(0, 0, 200), 2)]);
+    const slabLabels = await drawLabels(slab, 1400, 1400);
+    expect(longRun(slab, slabLabels, 1).pass).toBe(true);
+    const slabSplit = structuredClone(slab);
+    slabSplit.shapes[1]!.geometry = path({ x: 100, y: 200 }, [line(1300, 200), line(1300, 600), line(700, 600), line(100, 600)]);
+    // Below the slab's top edge.
+    const shared = longRun(slabSplit, slabLabels, 1);
+    expect(shared.coverage).toBeGreaterThanOrEqual(0.9);
+    expect(shared.anchorsInside).toBe(1);
+    expect(shared.pass).toBe(false);
+    // The block standing on the bar, with its bottom drawn in two pieces.
+    const block = logo(1400, 1400, [bar, shape('block', 2, { kind: 'rect', x: 500, y: 300, width: 300, height: 300, rotation: 0 }, solid(0, 0, 200), 2)]);
+    const blockLabels = await drawLabels(block, 1400, 1400);
+    const blockSplit = structuredClone(block);
+    blockSplit.shapes[1]!.geometry = path({ x: 500, y: 300 }, [line(800, 300), line(800, 600), line(650, 600), line(500, 600)]);
+    const standing = longRun(blockSplit, blockLabels, 0);
+    expect(standing.cornersTouching).toBe(2);
+    expect(standing.anchorsInside).toBe(1);
+    expect(standing.pass).toBe(false);
   });
 
   it('fails a run drawn as two pieces from two shapes, wherever they meet and whether or not they overlap', async () => {

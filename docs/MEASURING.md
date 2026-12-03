@@ -194,14 +194,16 @@ frame.
   run's segment is the one that draws most of it. A run passes when the
   segments drawing it are all straight (lines, or a rectangle's sides), the
   run's segment alone draws at least 90% of it, and no anchor point within
-  2 px of the line between its ends breaks it. An anchor breaks the run when
-  it is on the outline the run's segment belongs to, or where the run's
-  segment doesn't draw the run on both sides of it: there the run is drawn
-  in two pieces, whether its own outline turns off the run and comes back or
-  another shape's outline carries it on. Where another shape's corner
-  touches the run and the run's segment draws straight across it, the
-  anchor doesn't break the run (`cornersTouching` counts them). Anchors
-  within 6 px of an end belong to the corner.
+  2 px of the line between its ends breaks it. An anchor breaks the run in
+  three cases, each a place where the run is drawn in two pieces: it is on
+  the outline the run's segment belongs to; the run's segment doesn't draw
+  the run on both sides of it, so another shape's outline carries the run
+  on; or its own outline carries on along the run on both sides of it.
+  Another shape's corner, where that shape's outline turns off the run,
+  doesn't break the run when the run's segment draws straight across it
+  (`cornersTouching` counts them). A shape whose outline leaves the run and
+  comes back, as an arch standing on two feet does, touches it at corners.
+  Anchors within 6 px of an end belong to the corner.
 - **Circles** are whole outlines within 2 px of a circle of radius 10 px or
   more. A circle passes when the result draws it with arcs only (a circle or
   round ellipse shape, or a path's arcs), at most four per shape, covering at
