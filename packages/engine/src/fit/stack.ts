@@ -1,11 +1,12 @@
 // Stacking (upliftsecurity/logo-rewind#6): where two shapes share a
 // boundary, the upper one's outline draws it and the lower one carries on
 // underneath, as a designer draws it, so no line of background shows
-// between them. The lower shape keeps its fitted outline as it is, every
-// straight run still one line, and gains a closed outline of its own for
+// between them. Along a straight run the lower shape keeps its fitted
+// outline, the run still one line, and gains a closed outline of its own for
 // each continuation, in the same path: from inside the shape, across the
 // shared boundary, along a curve inside the shapes above at a depth, and
-// back. The depth is a share of the way across the shapes above toward their
+// back. Elsewhere its outline leaves the shared boundary and runs under the
+// shapes above at the depth, back to the boundary where it ends. The depth is a share of the way across the shapes above toward their
 // edges with anything it may not go under (the background, shapes below it,
 // shapes whose paint doesn't hide it), chosen boundary by boundary
 // (balance.ts); no further than a pixel of a 16 px icon; and clear of those

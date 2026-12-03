@@ -326,8 +326,9 @@ are `FIT` in `packages/engine/src/fit/params.ts`.
 Fitted shapes are stacked (#6): where two share a boundary, the upper one,
 later in painting order, draws it, and the lower one carries on underneath,
 as a designer draws it, so no line of background shows between them. The
-lower shape keeps its fitted outline and gains each continuation in the same
-nonzero path.
+lower shape's path, nonzero, keeps its fitted outline along straight runs,
+with each continuation there an outline of its own, and leaves the shared
+boundary elsewhere.
 
 - **Along a straight run** its outline keeps the run's line whole, and each
   continuation is a closed outline of its own: from 3 px inside the shape,

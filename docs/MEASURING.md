@@ -253,8 +253,10 @@ more: **hidden continuations**. The stacked shapes must match the same
 shapes cut at their shared boundaries to within 1 in 255, in every channel
 and in alpha, everywhere more than one pixel from a shared boundary
 (`continuationsShow`). Each shape's continuations are drawn there as a shape
-of their own over the cut shapes, and each stacked shape is checked to
-cover exactly its cut shape and its continuations (`sameRegion`): drawn as
+of their own, directly above its own cut shape and below every shape painted
+above it (`fitAndStack`'s `pieces`, at its shape's order + 0.5), and each
+stacked shape is checked to cover exactly its cut shape and its
+continuations (`sameRegion`): drawn as
 one path, the renderer rounds the same edge differently with the
 continuations in the path (a lotus edge pixel reads 154 of 255 with them,
 178 without, 173 exact), so comparing paths would measure the renderer.
