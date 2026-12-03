@@ -66,7 +66,7 @@ export interface FitOptions {
 export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number, options: FitOptions = {}): FittedOutlines {
   const { width: w, height: h } = layer;
   const { data: fitted, g, work, drawn, m, base } = fitBoundaries(layer, edges, options.solve);
-  const cut = cutOutlines(g, work, drawn, m);
+  const cut = cutOutlines(g, work, drawn, m, base ? (c) => drawn[c] !== base[c] : () => false);
   const groups = (options.groups ?? []).map((labels) => groupOutline(g, drawn, m, labels));
   // Solved, the outlines are stacked on the map as they draw it: the fitted
   // map where they haven't moved, and drawn afresh where they have.
@@ -129,8 +129,8 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
   return { cut, stacked, notes, depths, continuations, groups, map: data };
 }
 
-/** Each shape's outlines from its chains' drawings, in logo coordinates, by label. */
-function cutOutlines(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[], m: Matrix): Map<number, Geometry> {
+/** Each shape's outlines from its chains' drawings, in logo coordinates, by label; `moved` tells the chains solving drew again. */
+function cutOutlines(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[], m: Matrix, moved: (chain: number) => boolean): Map<number, Geometry> {
   const cut = new Map<number, Geometry>();
   for (const [label, loops] of g.outlines) {
     const contours = loops.map((loop) => assemble(loop, drawn));
@@ -138,7 +138,8 @@ function cutOutlines(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[],
     const samples = loops.flatMap((loop) => loop.flatMap((u) => work[u.chain]!.samples));
     const tol = loops.flatMap((loop) => loop.flatMap((u) => [...work[u.chain]!.tol]));
     const fades = loops.some((loop) => loop.some((u) => work[u.chain]!.fade.some((f) => f === 1)));
-    const local = typedShape(contours, alone, samples, tol, fades) ?? { kind: 'path' as const, contours, fillRule: 'nonzero' as const };
+    const solved = loops.some((loop) => loop.some((u) => moved(u.chain)));
+    const local = typedShape(contours, alone, samples, tol, fades, solved) ?? { kind: 'path' as const, contours, fillRule: 'nonzero' as const };
     cut.set(label, transformGeometry(local, m));
   }
   return cut;

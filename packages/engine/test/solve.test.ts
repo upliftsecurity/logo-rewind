@@ -107,17 +107,19 @@ const centre = suggestion('g-centre', 'Gave 2 circles one centre', { kind: 'cent
 
 const base = fitted(scene);
 
-/** Every segment of a shape's outline, with where it starts. */
+/** Every segment of a shape's outline, with where it starts, a closed contour's closing line included. */
 function segmentsOf(doc: LogoDocument, label: number): { from: Point; seg: Segment }[] {
   const g = typedToPath(doc.shapes.find((s) => s.labelId === label)!.geometry);
   if (g.kind !== 'path') return [];
   return g.contours.flatMap((c) => {
     let at = c.start;
-    return c.segments.map((seg) => {
+    const out = c.segments.map((seg) => {
       const from = at;
       at = seg.to;
       return { from, seg };
     });
+    if (c.closed && (at.x !== c.start.x || at.y !== c.start.y)) out.push({ from: at, seg: { kind: 'line', to: c.start } });
+    return out;
   });
 }
 
@@ -247,6 +249,56 @@ describe('solving the accepted suggestions', { timeout: 120_000 }, () => {
   it('leaves lettering alone', () => {
     const doc = { ...base, regions: [{ id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-1'], labelIds: [1] }] };
     expect(() => solveShapes(doc, [vertical])).toThrow(/lettering/);
+  });
+
+  it('refuses a constraint on a shape beside a letter that would move the letter’s outline', () => {
+    // A block and a letter side by side, their bottoms one edge 0.7° off horizontal.
+    const bottom = (x: number) => 900 + (x - 200) * Math.tan((0.7 * Math.PI) / 180);
+    const layer = labelMap((x, y) => (x >= 200 && x < 500 && y >= 400 && y < bottom(x) ? 1 : x >= 500 && x < 650 && y >= 600 && y < bottom(x) ? 2 : 0));
+    const plain = fitted(layer);
+    const flat = suggestion('o', 'Made a line horizontal', { kind: 'direction', angle: 0, pieces: [ref([0, 1], 300, bottom(300))] });
+    // Unflagged, solving moves the letter's outline with the block's.
+    expect(maxDiff(solveShapes(plain, [flat]).shapes[1]!.geometry, plain.shapes[1]!.geometry)).toBeGreaterThan(0.1);
+    const lettered = { ...plain, regions: [{ id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-2'], labelIds: [2] }] };
+    expect(() => solveShapes(lettered, [flat])).toThrow(/would change shape 2, and suggestions leave lettering as it is/);
+  });
+
+  it('keeps constraints exact on a box the fit draws as a rectangle', () => {
+    // A lone 400 by 600 box turned 0.6°: the fit draws it as a rectangle.
+    const turn = (0.6 * Math.PI) / 180;
+    const inBox = (x: number, y: number) => {
+      const u = (x - 550) * Math.cos(turn) + (y - 550) * Math.sin(turn);
+      const v = -(x - 550) * Math.sin(turn) + (y - 550) * Math.cos(turn);
+      return Math.abs(u) < 200 && Math.abs(v) < 300;
+    };
+    const box = fitted(labelMap((x, y) => (inBox(x, y) ? 1 : 0)));
+    expect(box.shapes[0]!.geometry.kind).toBe('rect');
+    const LEFT = ref([0, 1], 350, 550);
+    const RIGHT = ref([0, 1], 750, 550);
+    const TOP = ref([0, 1], 550, 250);
+    const BOTTOM = ref([0, 1], 550, 850);
+    // Its left side alone made vertical: no rectangle draws that and its other sides, so it is a path.
+    const left = solveShapes(box, [suggestion('p', 'Made a line vertical', { kind: 'direction', angle: 90, pieces: [LEFT] })]);
+    expect(left.shapes[0]!.geometry.kind).toBe('path');
+    const l = lineNear(left, 1, LEFT.at);
+    expect(Math.abs(l.a.x - l.b.x)).toBeLessThan(1e-9);
+    expect(Math.abs(l.a.y - l.b.y)).toBeGreaterThan(500);
+    // Every side held upright: it is a rectangle again, unturned.
+    const square = solveShapes(box, [
+      suggestion('q', 'Made 2 lines vertical', { kind: 'direction', angle: 90, pieces: [LEFT, RIGHT] }),
+      suggestion('r', 'Made 2 lines horizontal', { kind: 'direction', angle: 0, pieces: [TOP, BOTTOM] }),
+    ]);
+    const g = square.shapes[0]!.geometry;
+    expect(g.kind).toBe('rect');
+    if (g.kind === 'rect') expect(g.rotation).toBe(0);
+    for (const r of [LEFT, RIGHT]) {
+      const { a, b } = lineNear(square, 1, r.at);
+      expect(Math.abs(a.x - b.x)).toBeLessThan(1e-9);
+    }
+    for (const r of [TOP, BOTTOM]) {
+      const { a, b } = lineNear(square, 1, r.at);
+      expect(Math.abs(a.y - b.y)).toBeLessThan(1e-9);
+    }
   });
 
   it('moves each shape’s own gradient with its outline’s box, and back', () => {

@@ -8,7 +8,8 @@
 // gradient, such as a glow's, with the box of the visible outlines of what it
 // paints; a glow's outline is its shapes' visible parts again. Paint changes
 // in no other way, and the painting order, regions and layers stay as they
-// are.
+// are. Lettering doesn't change at all: a set that would change it is
+// refused.
 import { boxToLogo, ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import { localBounds } from '../model/geometry.ts';
 import { IDENTITY, multiply } from '../model/matrix.ts';
@@ -137,6 +138,15 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
   // The visible outlines as they are, and solved with the set.
   const before = fitOutlines(layer, edges, undefined, undefined, { solve: solveInput(doc) });
   const after = fitOutlines(layer, edges, solvedStackOrder(doc), undefined, { solve: solveInput(doc, accepted), groups });
+  // Lettering stays exactly as it is: its outline as solving with the
+  // document's own set draws it, and its stacked outline as the document has it.
+  const lettering = solveInput(doc).fixedLabels!;
+  const same = (a: Geometry | undefined, b: Geometry | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  for (const s of doc.shapes) {
+    const l = s.labelId;
+    if (l === undefined || !lettering.has(l)) continue;
+    if (!same(after.cut.get(l), before.cut.get(l)) || !same(after.stacked.get(l), s.geometry)) throw new SolveError(`That would change shape ${l}, and suggestions leave lettering as it is.`);
+  }
 
   // Each shape's paint follows its visible outline's box.
   const maps = new Map(

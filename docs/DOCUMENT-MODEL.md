@@ -601,7 +601,11 @@ cusp's point, or the two sides of a band at its tip), the knot lies halfway
 between them and a straight step joins each to it, so each keeps to its own
 line, circle or ellipse exactly. So the outlines depend only on the set:
 accepting A, B and C and then reverting B gives what accepting A and C
-gives. With none accepted they are the fit's own. The shapes are stacked
+gives. With none accepted they are the fit's own. A whole shape solving
+moved stays a `rect` or `roundedRect` only where its solved outline lies on
+one; otherwise it becomes a path, so every constraint still holds. The
+lettering doesn't change: its outlines, stacked and cut, stay exactly as
+they are. The shapes are stacked
 again, on the label map as the solved outlines draw it: the fitted map, with
 the pixels whose centres the solved outlines give to another shape drawn
 afresh. A shape still hides what lies under it where the paint tracing gave
@@ -623,7 +627,8 @@ they are.
 A step stops, saying why, when the version has no fitted shapes, when the
 suggestion is accepted already or, to revert, isn't; when a piece a
 constraint names isn't on the fit; when it names a shape flagged
-`lettering`; when the constraints can't hold together (a line held to two
+`lettering`, or solving would change one, as where a solved line ends at a
+letter's corner; when the constraints can't hold together (a line held to two
 directions, lines both parallel and at a right angle, a stretch both a
 line and an arc, a radius for a line, or a stretch drawn as curves held to
 anything but being a line, an arc or an ellipse); and when solving would

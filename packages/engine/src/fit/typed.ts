@@ -1,11 +1,11 @@
 // Whole shapes: an outline that is one circle, ellipse, rectangle or rounded
 // rectangle becomes that typed shape, which an editor shows and edits as such.
-import { arcToCenter } from '../model/geometry.ts';
+import { arcToCenter, pointOnCenterArc } from '../model/geometry.ts';
 import type { Contour, Geometry, Point } from '../model/types.ts';
 import { STRAIGHT_RUN } from '../measure/outline.ts';
 import { fitLine, type Line } from './curves.ts';
 
-/** How closely two arcs must agree to be arcs of one circle or ellipse. */
+/** How closely two arcs must agree to be arcs of one circle or ellipse, and a solved outline must lie on a box to be drawn as one. */
 const SAME = 1e-6;
 
 /**
@@ -18,12 +18,38 @@ const SAME = 1e-6;
  * (or their own, if looser: `tol`) of one and its straight sides are four
  * lines at right angles (square corners in a fade, `fades`, only where the
  * fit found them); only for a shape
- * that touches no other (`alone`), since it redraws the outline.
+ * that touches no other (`alone`), since it redraws the outline. An outline
+ * solving moved (`solved`) is one only where it lies on it, so the box holds
+ * every constraint the outline does.
  */
-export function typedShape(contours: Contour[], alone: boolean, samples: Point[], tol: number[], fades: boolean): Geometry | null {
+export function typedShape(contours: Contour[], alone: boolean, samples: Point[], tol: number[], fades: boolean, solved = false): Geometry | null {
   if (contours.length !== 1) return null;
   const c = contours[0]!;
-  return ellipseOf(c) ?? (alone ? boxOf(c, samples, tol, fades) : null);
+  return ellipseOf(c) ?? (alone ? boxOf(c, samples, tol, fades, solved) : null);
+}
+
+/** Points along a contour: each segment's ends and three points between. */
+function pointsAlong(c: Contour): Point[] {
+  const out: Point[] = [c.start];
+  let at = c.start;
+  for (const s of c.segments) {
+    for (const t of [0.25, 0.5, 0.75]) {
+      if (s.kind === 'line') out.push({ x: at.x + (s.to.x - at.x) * t, y: at.y + (s.to.y - at.y) * t });
+      else if (s.kind === 'cubic') {
+        const u = 1 - t;
+        out.push({
+          x: u * u * u * at.x + 3 * u * u * t * s.c1.x + 3 * u * t * t * s.c2.x + t * t * t * s.to.x,
+          y: u * u * u * at.y + 3 * u * u * t * s.c1.y + 3 * u * t * t * s.c2.y + t * t * t * s.to.y,
+        });
+      } else {
+        const a = arcToCenter(at, s);
+        if (a) out.push(pointOnCenterArc(a, a.startAngle + a.sweepAngle * t));
+      }
+    }
+    out.push(s.to);
+    at = s.to;
+  }
+  return out;
 }
 
 function ellipseOf(c: Contour): Geometry | null {
@@ -66,9 +92,11 @@ function boxDistance(u: number, v: number, hw: number, hh: number, r: number): n
  * A rectangle or rounded rectangle through the samples. The fitted contour's
  * four longest lines, #1's straight runs, give its turn and its sides; its
  * corner radius is the one that keeps the furthest sample nearest. Every
- * sample lies as close to it as a straight run's lie to their line.
+ * sample lies as close to it as a straight run's lie to their line. For an
+ * outline solving moved (`solved`), the outline's own points stand in for
+ * the samples, and every one lies on it.
  */
-function boxOf(c: Contour, samples: Point[], tol: number[], fades: boolean): Geometry | null {
+function boxOf(c: Contour, samples: Point[], tol: number[], fades: boolean, solved: boolean): Geometry | null {
   const lines: { line: Line; length: number }[] = [];
   let at = c.start;
   for (const s of c.segments) {
@@ -92,7 +120,9 @@ function boxOf(c: Contour, samples: Point[], tol: number[], fades: boolean): Geo
   const turn = ref + angles.reduce((s, a) => s + off(a), 0) / 4;
   const ux = Math.cos(turn);
   const uy = Math.sin(turn);
-  const local = samples.map((p) => ({ u: p.x * ux + p.y * uy, v: -p.x * uy + p.y * ux }));
+  // Solved, the outline's own points, which needn't keep to the pixels, judged as lying on it.
+  const judged = solved ? pointsAlong(c) : samples;
+  const local = judged.map((p) => ({ u: p.x * ux + p.y * uy, v: -p.x * uy + p.y * ux }));
   // Each side where its line lies: two across the box's turn, two along it.
   const across: number[] = [];
   const along: number[] = [];
@@ -110,9 +140,10 @@ function boxOf(c: Contour, samples: Point[], tol: number[], fades: boolean): Geo
   if (hw <= 0 || hh <= 0) return null;
   const cu = (u0 + u1) / 2;
   const cv = (v0 + v1) / 2;
+  const on = SAME * Math.max(1, hw, hh);
   const worst = (r: number) => {
     let w = 0;
-    local.forEach((p, i) => (w = Math.max(w, Math.abs(boxDistance(p.u - cu, p.v - cv, hw, hh, r)) / Math.max(tol[i]!, STRAIGHT_RUN.TOLERANCE))));
+    local.forEach((p, i) => (w = Math.max(w, Math.abs(boxDistance(p.u - cu, p.v - cv, hw, hh, r)) / (solved ? on : Math.max(tol[i]!, STRAIGHT_RUN.TOLERANCE)))));
     return w;
   };
   // Golden-section search for the corner radius.
