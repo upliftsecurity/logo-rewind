@@ -346,9 +346,12 @@ nonzero path.
   wherever it lies more than a pixel at that size from a shared boundary. It
   carries on only under shapes painted above it whose paint is opaque, and
   where there is no room, as where a shape above narrows to a point, there
-  is none. Between those sizes a continuation reaching more than about two
-  fifths of the way across a shape above can tint that shape's far edge
-  pixel with its colour.
+  is none. It stays wholly under the shapes above, but between those sizes
+  a continuation reaching more than about two fifths of the way across a
+  thin shape above can tint that shape's far edge pixel with its colour, as
+  a designer's own stacked drawing does (#6 decided this on 2026-12-03: the
+  depth that keeps tab sizes clear comes first). The test logos' tint stays
+  within 40 of 255.
 - **Never a hole.** A continuation's outline never crosses itself or turns
   straight back on itself, which in the shape's path would cut a hole in it,
   so each stacked shape covers exactly its cut shape and its continuations.

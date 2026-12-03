@@ -1,13 +1,14 @@
 // Stacking the test logos (#6, "Done when", pull request 2): each separated
 // and corrected as phase 2's tests do, traced as phase 3's do, then fitted
 // and stacked, drawn with no background: no line of background inside the
-// logo, none at tab sizes, and the continuations hidden.
+// logo, none at tab sizes, the continuations hidden, and between the sizes
+// they are hidden at, no more than a faint tint on a far edge.
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import { fitAndStack, seamsAlongBoundaries, seamsInside, traceStep, type FitAndStack, type LogoDocument } from '@logo-rewind/engine';
 import { fixtureIds } from '../src/node.ts';
 import { separationLabels } from '../src/separation.ts';
-import { BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
+import { BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TINT, TINT_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
 import { corrected } from './separated.ts';
 
 const rasterizer = new NodeRasterizer();
@@ -63,6 +64,15 @@ describe('stacking the test logos', { timeout: 900_000 }, () => {
     for (const size of SEAM_SIZES) {
       const h = await continuationsShow(s.pieces, s.cut, labels, size, rasterizer);
       expect(h.worst, `${size} px${h.at ? ` at (${h.at.x.toFixed(0)}, ${h.at.y.toFixed(0)})` : ''}`).toBeLessThanOrEqual(HIDDEN);
+    }
+  });
+
+  test.each(ids)(`%s: between those sizes, at ${TINT_SIZES.join(', ')} px, a continuation tints a far edge by no more than ${TINT} in 255`, async (id) => {
+    const s = stack(id);
+    const labels = separationLabels(s.stacked);
+    for (const size of TINT_SIZES) {
+      const h = await continuationsShow(s.pieces, s.cut, labels, size, rasterizer);
+      expect(h.worst, `${size} px${h.at ? ` at (${h.at.x.toFixed(0)}, ${h.at.y.toFixed(0)})` : ''}`).toBeLessThanOrEqual(TINT);
     }
   });
 

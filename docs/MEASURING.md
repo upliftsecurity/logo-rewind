@@ -258,6 +258,10 @@ cover exactly its cut shape and its continuations (`sameRegion`): drawn as
 one path, the renderer rounds the same edge differently with the
 continuations in the path (a lotus edge pixel reads 154 of 255 with them,
 178 without, 173 exact), so comparing paths would measure the renderer.
+The same comparison at sixteen sizes between 20 and 448 px may differ by up
+to 40 in 255 (`TINT`): there a continuation that reaches more than about two
+fifths of the way across a thin shape above can share a pixel with that
+shape's far edge.
 
 ## Points (`countPoints`)
 

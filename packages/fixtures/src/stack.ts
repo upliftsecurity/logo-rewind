@@ -17,6 +17,15 @@ export const HIDDEN = 1;
 export const SEAM_SIZES = [16, 32, 512, 2048];
 /** The tab sizes the shared-boundary check draws at. */
 export const TAB_SIZES = [16, 32];
+/**
+ * Between the sizes the continuations stay hidden at, a continuation reaching
+ * more than about two fifths of the way across a thin shape above can tint
+ * that shape's far edge pixel (#6, decided 2026-12-03): no more than this, of
+ * 255, at TINT_SIZES.
+ */
+export const TINT = 40;
+/** The sizes the tint is swept at, px across the logo's longer side. */
+export const TINT_SIZES = [20, 24, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 256, 320, 384, 448];
 
 /** Points along every contour of a shape, at most `step` apart, in logo coordinates. */
 function outlinePoints(doc: LogoDocument, shapeIndex: number, step: number): Point[][] {
