@@ -1,8 +1,9 @@
-// Accepting suggestions on the test logos (#7, pull request 1): hand-written
-// suggestions for each logo, one of every kind of constraint solving holds
-// among them, and how closely a solved document holds each, measured on its
-// own outlines. The Node tests and the browser tests share them.
-import { arcToCenter, typedToPath, type AcceptedSuggestion, type Constraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Segment } from '@logo-rewind/engine';
+// Accepting suggestions on the test logos (#7, pull requests 1 and 2):
+// hand-written suggestions for each logo, one of every kind of constraint
+// solving holds among them, symmetries included, and how closely a solved
+// document holds each, measured on its own outlines (symmetries' in
+// symmetry.ts). The Node tests and the browser tests share them.
+import { arcToCenter, typedToPath, type AcceptedSuggestion, type Constraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
 
 /** Logo px: an accepted relationship holds within this on every boundary it constrains. */
 export const SOLVED_EXACT = 0.001;
@@ -31,13 +32,23 @@ const at = (a: number, b: number, x: number, y: number): PieceRef => ({ labels: 
 /**
  * Hand-written suggestions for each test logo, by its id: the pieces each
  * names, by the labels either side and a point on the logo's fit as phase 4
- * makes it from the corrected separation. Each can be accepted on its own,
- * and all of a logo's together.
+ * makes it from the corrected separation, and the shapes each symmetry maps
+ * onto each other, by label. Symmetries are the manifests' (the knot's star
+ * on its own, as #7 has it), last. Each can be accepted on its own, and all
+ * of a logo's together.
  */
 const EYE: AcceptedSuggestion[] = [
   { id: 'eye-1', label: 'Gave the iris’s circles one centre', constraints: [{ kind: 'centre', pieces: [at(0, 8, 541.5, 405), at(0, 8, 544.5, 386)] }] },
   { id: 'eye-2', label: 'Made the K’s upper arm’s edges parallel', constraints: [{ kind: 'parallel', pieces: [at(0, 1, 600.5, 139), at(0, 1, 581.5, 132)] }] },
   { id: 'eye-3', label: 'Made the K’s stem’s sides vertical', constraints: [{ kind: 'direction', angle: 90, pieces: [at(0, 1, 280, 325.5), at(0, 1, 299, 195.5)] }] },
+  {
+    id: 'eye-sym',
+    label: 'Made the eye symmetric',
+    constraints: [
+      { kind: 'mirror', axis: 'vertical', shapes: [[[2]]] },
+      { kind: 'mirror', axis: 'horizontal', shapes: [[[2]]] },
+    ],
+  },
 ];
 
 export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
@@ -53,6 +64,10 @@ export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
       ],
     },
     { id: 'lotus-3', label: 'Made the petals’ inner edges vertical', constraints: [{ kind: 'direction', angle: 90, pieces: [at(0, 4, 589, 136.5), at(0, 5, 485, 156.5)] }] },
+    { id: 'lotus-sym-1', label: 'Made the petals mirror images', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[5], [4]]] }] },
+    { id: 'lotus-sym-2', label: 'Made the wings mirror images', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[1], [2]]] }] },
+    { id: 'lotus-sym-3', label: 'Made the flame symmetric', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[3]]] }] },
+    { id: 'lotus-sym-4', label: 'Made the keel symmetric', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[6]]] }] },
   ],
   'concept-b-knot': [
     { id: 'knot-1', label: 'Gave the loops’ outer arcs one radius', constraints: [{ kind: 'radius', pieces: [at(0, 2, 153, 142.5), at(0, 1, 935, 142.5), at(0, 4, 128, 862.5), at(0, 3, 934, 889.5)] }] },
@@ -60,6 +75,20 @@ export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
     { id: 'knot-3', label: 'Made an edge of arm-bottom run at 45°', constraints: [{ kind: 'direction', angle: 45, pieces: [at(0, 6, 357.5, 693)] }] },
     { id: 'knot-4', label: 'Made 2 loops’ edges parallel', constraints: [{ kind: 'parallel', pieces: [at(0, 2, 106.5, 442), at(0, 3, 976.5, 583)] }] },
     { id: 'knot-5', label: 'Made 2 loops’ edges meet at a right angle', constraints: [{ kind: 'perpendicular', pieces: [at(0, 1, 838, 588.5), at(0, 3, 976.5, 583)] }] },
+    {
+      id: 'knot-sym-1',
+      label: 'Made the knot the same under a half turn',
+      // Hook-right's image is loop-bottom-left and arm-left together.
+      constraints: [{ kind: 'turn', angle: 180, shapes: [[[2], [3]], [[5], [6]], [[1], [4, 7]], [[8]]] }],
+    },
+    {
+      id: 'knot-sym-2',
+      label: 'Made the star symmetric',
+      constraints: [
+        { kind: 'turn', angle: 90, shapes: [[[8]]] },
+        { kind: 'mirror', axis: 'vertical', shapes: [[[8]]] },
+      ],
+    },
   ],
   'concept-c-kansei': [
     { id: 'kansei-1', label: 'Made mark-stem’s sides vertical', constraints: [{ kind: 'direction', angle: 90, pieces: [at(0, 1, 471, 115.5), at(0, 1, 271, 343.5)] }] },
@@ -153,7 +182,7 @@ const centreOf = (s: Placed) => arcToCenter(s.from, s.seg as Extract<Segment, { 
  * exactly, in logo px: the most any of the segments drawing its pieces lies
  * off the line, direction, circle or ellipse it holds them to.
  */
-export function constraintMiss(cut: LogoDocument, c: Constraint): number {
+export function constraintMiss(cut: LogoDocument, c: Exclude<Constraint, SymmetryConstraint>): number {
   if (c.kind === 'direction' || c.kind === 'parallel' || c.kind === 'perpendicular' || c.kind === 'line') {
     const lines = c.pieces.map((p) => nearest(cut, p, 'line'));
     if (c.kind === 'direction') {

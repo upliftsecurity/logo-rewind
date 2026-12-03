@@ -1,8 +1,10 @@
-// Accepting suggestions on the test logos (#7, pull request 1): each
+// Accepting suggestions on the test logos (#7, pull requests 1 and 2): each
 // separated and corrected as phase 2's tests do, traced, fitted and stacked
 // as phase 4's do, and repainted as phase 4b's do, then solved with
-// hand-written suggestions (HAND_SUGGESTIONS), each on its own and all
-// together. Each holds exactly; the result depends only on the set; the same
+// hand-written suggestions (HAND_SUGGESTIONS), symmetries included, each on
+// its own and all together. Each holds exactly, a symmetry but where it pairs
+// nothing (noPartner), about one line or centre; the result depends only on
+// the set; the same
 // shapes touch and the painting order stays; the lettering doesn't change;
 // #6's stacking and seam checks and #13's glow checks pass on the solved
 // logo, along shared boundaries at tab sizes judged against the logo unsolved
@@ -29,18 +31,22 @@ import {
   sharedBoundarySites,
   solveAndStack,
   svgToDocument,
+  symmetryMiss,
   traceStep,
   typedToPath,
   withoutGlows,
   type AcceptedSuggestion,
+  type Constraint,
   type Gradient,
   type LogoDocument,
   type Matrix,
   type SolveAndStack,
+  type SymmetryConstraint,
 } from '@logo-rewind/engine';
 import { fixtureIds, loadManifest } from '../src/node.ts';
 import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src/repaint.ts';
 import { HAND_SUGGESTIONS, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVE_TIME_SHARE, constraintMiss, framedTogether, solvedSeamCeiling, touchingShapes } from '../src/solve.ts';
+import { EYE, K, handSymmetryMiss } from '../src/symmetry.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
 import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
 
@@ -82,6 +88,17 @@ function solved(id: string, set: readonly AcceptedSuggestion[]): { s: SolveAndSt
   return out;
 }
 
+const isSymmetry = (c: Constraint): c is SymmetryConstraint => c.kind === 'mirror' || c.kind === 'turn';
+
+/** The heights of the eye's end on the K's line (where the K is on its outline's other side at its leftmost), collected while measuring the eye's symmetry across its horizontal line. */
+function symmetryMissWithEnd(s: SolveAndStack, across: SymmetryConstraint, end: number[]): void {
+  const left = localBounds(typedToPath(s.cut.shapes.find((sh) => sh.labelId === EYE)!.geometry))!.x;
+  symmetryMiss(s.cut, across, SOLVED_EXACT, (p, _image, other) => {
+    if (other === K && p.x <= left + SOLVED_EXACT) end.push(p.y);
+    return false;
+  });
+}
+
 /** Each suggestion on its own, then all of them together. */
 const sets = (id: string) => [...HAND_SUGGESTIONS[id]!.map((a) => [a]), HAND_SUGGESTIONS[id]!];
 const named = (set: readonly AcceptedSuggestion[]) => set.map((a) => a.id).join(' + ');
@@ -111,11 +128,50 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(maxDiff(comparable(solved(id, []).s.stacked), comparable(doc))).toBe(0);
   });
 
-  test.each(ids)(`%s: each hand-written suggestion, on its own and all together, holds within ${SOLVED_EXACT} px`, (id) => {
+  test.each(ids)(`%s: each hand-written suggestion, on its own and all together, holds within ${SOLVED_EXACT} px, a symmetry on every boundary it pairs`, (id) => {
     for (const set of sets(id)) {
       const { s } = solved(id, set);
       expect(s.stacked.accepted!.map((a) => a.id)).toEqual(set.map((a) => a.id).sort());
-      for (const a of set) for (const c of a.constraints) expect(constraintMiss(s.cut, c), `${named(set)}: ${a.label}, ${c.kind}`).toBeLessThanOrEqual(SOLVED_EXACT);
+      for (const a of set) {
+        a.constraints.forEach((c, i) => {
+          if (!isSymmetry(c)) {
+            expect(constraintMiss(s.cut, c), `${named(set)}: ${a.label}, ${c.kind}`).toBeLessThanOrEqual(SOLVED_EXACT);
+            return;
+          }
+          const m = handSymmetryMiss(id, a.id, i, s.cut, c, SOLVED_EXACT);
+          const where = m.unpaired.map((u) => `${u.between.join('|')} from (${u.from.x.toFixed(1)}, ${u.from.y.toFixed(1)}), ${u.length.toFixed(1)} px, ${u.worst.toFixed(4)} px off`).join('; ');
+          expect(m.worst, `${named(set)}: ${a.label}, ${c.kind} ${i}: ${where}`).toBeLessThanOrEqual(SOLVED_EXACT);
+          expect(m.points.length).toBeGreaterThan(500);
+        });
+      }
+    }
+  });
+
+  test.each(ids.filter((id) => HAND_SUGGESTIONS[id]!.some((a) => a.constraints.some(isSymmetry))))(`%s: with all its suggestions accepted, its symmetries turn about one line or centre (within ${SOLVED_EXACT} px)`, (id) => {
+    const { s } = solved(id, HAND_SUGGESTIONS[id]!);
+    const found = HAND_SUGGESTIONS[id]!.flatMap((a) => a.constraints.flatMap((c, i) => (isSymmetry(c) ? [{ c, centre: handSymmetryMiss(id, a.id, i, s.cut, c, SOLVED_EXACT).centre }] : [])));
+    const xs = found.filter(({ c }) => c.kind === 'turn' || c.axis === 'vertical').map(({ centre }) => centre.x);
+    const ys = found.filter(({ c }) => c.kind === 'turn' || c.axis === 'horizontal').map(({ centre }) => centre.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(SOLVED_EXACT);
+    if (ys.length) expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(SOLVED_EXACT);
+  });
+
+  test.each(ids.filter((id) => id.startsWith('concept-d-kansei-eye')))(`%s: with the eye made symmetric, on its own and with all, its two points lie at one height and its end on the K’s line is centred on it (within ${SOLVED_EXACT} px)`, (id) => {
+    const sym = HAND_SUGGESTIONS[id]!.find((a) => a.id === 'eye-sym')!;
+    for (const set of [[sym], HAND_SUGGESTIONS[id]!]) {
+      const { s } = solved(id, set);
+      const across = sym.constraints[1] as SymmetryConstraint;
+      // The end: the eye's outline where the K is on its other side.
+      const end: number[] = [];
+      const height = handSymmetryMiss(id, sym.id, 1, s.cut, across, SOLVED_EXACT).centre.y;
+      symmetryMissWithEnd(s, across, end);
+      expect(end.length, named(set)).toBeGreaterThan(10);
+      expect(Math.abs((Math.min(...end) + Math.max(...end)) / 2 - height), named(set)).toBeLessThanOrEqual(SOLVED_EXACT);
+      // The right point: the outline's rightmost point.
+      const eye = typedToPath(s.cut.shapes.find((sh) => sh.labelId === EYE)!.geometry);
+      const ends = eye.kind === 'path' ? eye.contours.flatMap((c) => [c.start, ...c.segments.map((g) => g.to)]) : [];
+      const right = ends.reduce((a, b) => (b.x > a.x ? b : a));
+      expect(Math.abs(right.y - height), named(set)).toBeLessThanOrEqual(SOLVED_EXACT);
     }
   });
 
@@ -129,9 +185,11 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     }
   });
 
-  test.each(ids.filter((id) => HAND_SUGGESTIONS[id]!.length >= 3))('%s: accepting A, B and C, then reverting B, gives the same document as accepting A and C (every number within 1e-9)', (id) => {
+  test.each(ids.filter((id) => HAND_SUGGESTIONS[id]!.length >= 3))('%s: accepting A, B and C, then reverting B, gives the same document as accepting A and C (every number within 1e-9); B a symmetry where the logo has one', (id) => {
     const doc = repaint(id);
-    const [a, b, c] = HAND_SUGGESTIONS[id]!;
+    const all = HAND_SUGGESTIONS[id]!;
+    const symmetry = all.find((a) => a.constraints.some(isSymmetry));
+    const [a, b, c] = symmetry ? [all[0], symmetry, all[1]] : all;
     const reverted = revertSuggestion(acceptSuggestion(acceptSuggestion(acceptSuggestion(doc, a!), b!), c!), b!.id);
     const direct = acceptSuggestion(acceptSuggestion(doc, c!), a!);
     expect(maxDiff(comparable(reverted), comparable(direct))).toBeLessThanOrEqual(1e-9);

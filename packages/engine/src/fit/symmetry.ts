@@ -10,8 +10,10 @@
 // with no partner keep their own fit, their ends moved onto the outline that
 // moved: the boundary between two shapes that together are one shape's image
 // (the crease), a shape's boundary along another shape's straight run (the
-// eye's end on the K's line), and the edges of shapes painted over a
-// symmetric shape.
+// eye's end on the K's line), the edges of shapes painted over a symmetric
+// shape, and a stretch whose copy lies further than REACH away or meets other
+// shapes (where the knot's bands darken into the background, separated
+// differently on each half).
 import { IDENTITY } from '../model/matrix.ts';
 import type { Matrix, Point, SymmetryConstraint } from '../model/types.ts';
 import { dist, type Line } from './curves.ts';
@@ -969,12 +971,13 @@ function rigidFit(a: Point[], b: Point[], w: number[]): Rigid {
  * back or jumps across a sharp point to the copy's other side. The copy is
  * first turned and shifted onto the stretch as well as it fits (at most
  * MAX_TURN), so copies of a shape drawn a little turned, as the eye's tilted
- * lids, match tip to tip. Past a copy's end, and further than REACH from it,
- * a sample has no match in it; where a copy that matches part of a stretch
- * has none, as where it is cut off by another shape's line, it counts as
- * carrying on as the stretch's other copies do, turned and shifted back, so
- * the average doesn't jump where it ends. Fades weigh little beside hard
- * edges. Returns, by run index, the averaged samples.
+ * lids, match tip to tip; a copy that shares both the stretch's ends is
+ * matched by share of length. Past a copy's end, and further than REACH from
+ * it, a sample has no match in it; where a copy's matches end inside the
+ * stretch, as where it is cut off by another shape's line, it weighs less
+ * over the last 2 REACH samples it matches, so the average doesn't jump
+ * there. Fades weigh little beside hard edges. Returns, by run index, the
+ * averaged samples.
  */
 export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries, lay: Layout): Map<number, MeanSample[]> {
   const { unit: u, paths, runs } = lay;
@@ -1020,7 +1023,7 @@ export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries
         if (!best || d < best.d) best = { k, t, d };
       }
       if (!best) continue;
-      // Before the copy's start or past its end: no match there (it carries on as the others do).
+      // Before the copy's start or past its end: no match there.
       const before = best.k === 0 && best.t === 0;
       const after = best.k === m - 2 && best.t === 1;
       if ((before || after) && best.d > 1) {
@@ -1219,8 +1222,23 @@ export function applySymmetry(g: BoundaryGraph, work: ChainWork[], features: Fea
   const atoms: Atom[] = [];
   const rails = new Map<number, Line>();
   // Corners of the unit chains, to match an atom's corners with its copies'.
+  // A junction only two of them pass is one where the outline turns there (they leave it less than 150° apart): the L's corner, whose half turn ends the boundary between two shapes.
   const cornersOf = new Map<number, Point[]>();
-  sym.units.forEach((u, ui) => cornersOf.set(ui, u.chains.flatMap((c) => work[c]!.knots.filter((k) => k.corner && k.junction < 0).map((k) => k.pos))));
+  sym.units.forEach((u, ui) => {
+    const leaving = new Map<number, Point[]>();
+    for (const c of u.chains) {
+      const ch = g.chains[c]!;
+      const s = work[c]!.samples;
+      if (ch.closed || s.length < 2) continue;
+      const k = Math.min(4, s.length - 1);
+      for (const [j, from, to] of [[ch.from, s[0]!, s[k]!], [ch.to, s[s.length - 1]!, s[s.length - 1 - k]!]] as const) {
+        const l = dist(from, to) || 1;
+        (leaving.get(j) ?? leaving.set(j, []).get(j)!).push({ x: (to.x - from.x) / l, y: (to.y - from.y) / l });
+      }
+    }
+    const turns = [...leaving].filter(([, v]) => v.length === 2 && v[0]!.x * v[1]!.x + v[0]!.y * v[1]!.y > Math.cos((150 * Math.PI) / 180)).map(([j]) => g.junctions[j]!);
+    cornersOf.set(ui, [...u.chains.flatMap((c) => work[c]!.knots.filter((k) => k.corner && k.junction < 0).map((k) => k.pos)), ...turns]);
+  });
 
   layouts.forEach((lay, ui) => {
     const u = lay.unit;
@@ -1666,6 +1684,36 @@ function finishSymmetry(
     });
   }
   const dirty = solveProblem(G, ext, features, smooth, problem);
+  // A crossing's two ends are one point: where solving moved one onto a solved line or arc and the other's piece is a curve, the curve's end goes with it, leaving in its direction.
+  for (const a of atoms) {
+    a.ends.forEach((e, i) => {
+      const p = partners.get(`${a.chain}:${i}`);
+      if (!('crossing' in e) || !p || p.atom === a || p.atom.chain < a.chain) return;
+      const el = layouts[a.unit]!.unit.elements[p.element]!;
+      const endOf = (chain: number, end: number) => {
+        const cw = ext[chain]!;
+        const K = cw.knots.length;
+        return end === 0 ? { knot: cw.knots[0]!, piece: cw.pieces[0]!, other: cw.knots[1]!, end } : { knot: cw.knots[K - 1]!, piece: cw.pieces[cw.pieces.length - 1]!, other: cw.knots[K - 2]!, end };
+      };
+      const mine = endOf(a.chain, i);
+      const theirs = endOf(p.atom.chain, p.end);
+      if ((mine.piece.fixed !== undefined) === (theirs.piece.fixed !== undefined) || mine.knot.corner || !mine.other || !theirs.other) return;
+      // `to` is `from` mapped by `map` (theirs is mine mapped back by the element).
+      const [from, to, lin, map] = mine.piece.fixed !== undefined ? [mine, theirs, linInv(el.lin), el.inv] : [theirs, mine, el.lin, el.iso];
+      to.knot.pos = isoApply(map, from.knot.pos);
+      // The way out of `from`'s atom there: along its line, or round its circle, away from its other knot.
+      const P = from.piece;
+      let out: Point | null = null;
+      if (P.line) out = unitOf({ x: P.line.dx, y: P.line.dy });
+      else if (P.circle) out = unitOf({ x: -(from.knot.pos.y - P.circle.cy), y: from.knot.pos.x - P.circle.cx });
+      if (!out) return;
+      if (out.x * (from.knot.pos.x - from.other.pos.x) + out.y * (from.knot.pos.y - from.other.pos.y) < 0) out = { x: -out.x, y: -out.y };
+      // Across the crossing the outline carries on: `to`'s way out is back into `from`'s map.
+      const o = linApply(lin, out);
+      to.knot.tangent = to.end === 1 ? { x: -o.x, y: -o.y } : o;
+      dirty.add(a.chain).add(p.atom.chain);
+    });
+  }
   reachLines(g, ext, layouts, atoms, elementAt, unitOfChain, name);
   const drawnAtoms = new Map(atoms.map((a) => [a, drawChain(G, ext[a.chain]!, a.chain)]));
   return drawUnits(g, work, ext, sym, layouts, atoms, drawnAtoms, repOf, unitOfChain, dirty);
@@ -2052,6 +2100,14 @@ function drawUnits(
         s.b = m[0];
         t.a = m[1];
       }
+    }
+    // A closed chain that is a copy of a closed chain drawn whole in the wedge: that drawing mapped, run the chain's way round.
+    if (ch.closed && !stretches[0]!.atom.ends.length && stretches.every((s) => s.atom === stretches[0]!.atom && s.e === stretches[0]!.e)) {
+      const s = stretches[0]!;
+      const mapped = mapDrawing(u.elements[s.e]!.iso, drawnAtoms.get(s.atom)!, (id) => (s.e ? id + s.e * 1_000_000 : id));
+      const area = (pts: Point[]) => pts.reduce((sum, p, i) => sum + p.x * pts[(i + 1) % pts.length]!.y - pts[(i + 1) % pts.length]!.x * p.y, 0);
+      out.set(c, area(endsOf(mapped)) * area(cw.samples) < 0 ? orient(mapped, true) : mapped);
+      continue;
     }
     // Drawn: each stretch a copy's, with the gaps between fitted to the chain's own samples.
     const parts: ChainDrawing[] = [];

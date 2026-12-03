@@ -75,6 +75,7 @@ export { CIRCLE, STRAIGHT_RUN, straightRuns, traceOutlines } from './measure/out
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
 export { POINT_TARGET, measureResult, type MeasureInput, type MeasureReport, type PointReport } from './measure/measure.ts';
 export { SEAMS, placement, seamView, seamsAlongBoundaries, seamsInside, sharedBoundarySites, type BoundarySeam, type InsideSeam } from './measure/seams.ts';
+export { symmetryMiss, type SymmetryMiss, type Unpaired } from './measure/symmetry.ts';
 
 export { FLAT_MIN_OPACITY, SEPARATION_LAYERS, SeparateError, labelPaints, separate, separateStep, shapePaints, splitShapes, type GlowOver } from './separate/separate.ts';
 export { CorrectionError, mergeShapes, mergeShapesStep, splitShape, splitShapeStep, type MergeParams, type SplitParams } from './separate/correct.ts';
