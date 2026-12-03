@@ -22,9 +22,6 @@ import type { SmoothEnds } from './knots.ts';
 import { SolveError, checkLettering, pieceSamples, resolvePiece, solveProblem, type PieceConstraint, type SolveInput, type SolvePiece, type SolveProblem } from './solve.ts';
 import type { ChainWork, Feature, Knot, Piece } from './work.ts';
 
-/** A hook the measuring scripts set to follow how units are drawn. */
-export const symmetryDebug: { log?: (line: string) => void } = {};
-
 export const SYMMETRY = {
   /** Label px: symmetries whose lines or centres lie this close share one. */
   SHARE: 2,
@@ -39,7 +36,6 @@ export const SYMMETRY = {
   /** Samples: a boundary's stretch across a symmetry's line shorter than this is counted on the side it came from. */
   MIN_RUN: 6,
 };
-
 
 // ---------------------------------------------------------------------------
 // The square's symmetries
@@ -916,64 +912,6 @@ export interface MeanSample {
   by: number[];
 }
 
-/** A segment of a copy, mapped into the wedge: its ends, their fades, and whether its end is a path's cut-off end. */
-interface Seg {
-  a: Point;
-  b: Point;
-  fadeA: boolean;
-  fadeB: boolean;
-  /** An end that is where a path is cut off by another shape's line: 0 none, 1 a, 2 b. */
-  loose: 0 | 1 | 2;
-  /** An end where the copy's stretch ends: 0 none, 1 a, 2 b. */
-  edge: 0 | 1 | 2;
-  /** The copy's run, by index into the layout's runs. */
-  run: number;
-}
-
-/** Copies' segments in a grid, by element and class pair. */
-class SegIndex {
-  private readonly cells = new Map<string, Map<number, Seg[]>>();
-  private readonly size = 8;
-  add(key: string, s: Seg): void {
-    const grid = this.cells.get(key) ?? this.cells.set(key, new Map()).get(key)!;
-    const x0 = Math.floor(Math.min(s.a.x, s.b.x) / this.size);
-    const x1 = Math.floor(Math.max(s.a.x, s.b.x) / this.size);
-    const y0 = Math.floor(Math.min(s.a.y, s.b.y) / this.size);
-    const y1 = Math.floor(Math.max(s.a.y, s.b.y) / this.size);
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) (grid.get(x * 65536 + y) ?? grid.set(x * 65536 + y, []).get(x * 65536 + y)!).push(s);
-  }
-  /** The nearest point to q on a segment of `key` within reach (of those `ok` allows), with its fade and whether it is a cut-off end. */
-  nearest(q: Point, key: string, reach: number, ok: (run: number) => boolean = () => true): { p: Point; d: number; fade: boolean; loose: boolean } | null {
-    const grid = this.cells.get(key);
-    if (!grid) return null;
-    const cx = Math.floor(q.x / this.size);
-    const cy = Math.floor(q.y / this.size);
-    const rings = Math.ceil(reach / this.size) + 1;
-    let best = null as { p: Point; d: number; fade: boolean; loose: boolean } | null;
-    for (let r = 0; r <= rings; r++) {
-      for (let x = cx - r; x <= cx + r; x++) {
-        for (let y = cy - r; y <= cy + r; y++) {
-          if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r) continue;
-          for (const s of grid.get(x * 65536 + y) ?? []) {
-            if (!ok(s.run)) continue;
-            const ab = { x: s.b.x - s.a.x, y: s.b.y - s.a.y };
-            const l2 = ab.x * ab.x + ab.y * ab.y;
-            const t = l2 ? Math.max(0, Math.min(1, ((q.x - s.a.x) * ab.x + (q.y - s.a.y) * ab.y) / l2)) : 0;
-            const p = { x: s.a.x + ab.x * t, y: s.a.y + ab.y * t };
-            const d = dist(p, q);
-            // Past the end of a copy's stretch it has no partner, unless within a corner's rounding of it.
-            const atEdge = (s.edge === 1 && t === 0) || (s.edge === 2 && t === 1);
-            if (atEdge && d > SYMMETRY.CORNER) continue;
-            if (d < reach && (!best || d < best.d)) best = { p, d, fade: t < 0.5 ? s.fadeA : s.fadeB, loose: (s.loose === 1 && t === 0) || (s.loose === 2 && t === 1) };
-          }
-        }
-      }
-      if (best && best.d <= r * this.size) break;
-    }
-    return best;
-  }
-}
-
 /**
  * Each stretch drawn once (a run in the wedge), its samples averaged with
  * each copy's matching point, mapped into the wedge. A copy is matched to
@@ -1578,7 +1516,6 @@ function finishSymmetry(
     rails,
   };
   checkLettering(G, problem, input, name);
-  for (const a of atoms) symmetryDebug.log?.(`atom ${a.chain} unit ${a.unit} src ${a.source}${a.reversed ? 'r' : ''} n=${ext[a.chain]!.samples.length} knots ${ext[a.chain]!.knots.map((k) => `${k.k}${k.corner ? 'C' : ''}${k.junction >= 0 ? `j${k.junction}` : ''}`).join(',')} pieces ${ext[a.chain]!.pieces.map((p) => p.kind).join(',')}`);
   // Across each crossing, the piece beyond is the element's map of the atom piece that ends where the crossing maps back to.
   for (const a of atoms) {
     a.ends.forEach((e, i) => {
@@ -1998,7 +1935,6 @@ function drawUnits(
       return fwd ? v : { x: -v.x, y: -v.y };
     };
     const gap = (from: Point, to: Point, k0: number, k1: number, t0: Point | null, t1: Point | null): ChainDrawing => {
-      symmetryDebug.log?.(`  gap chain ${c}: (${from.x.toFixed(2)},${from.y.toFixed(2)}) -> (${to.x.toFixed(2)},${to.y.toFixed(2)}) samples ${k0}..${k1}`);
       const idx: number[] = [];
       for (let k = k0; k <= k1; k++) idx.push(((k % n) + n) % n);
       const segs = fitGap(idx.map((k) => cw.samples[k]!), idx.map((k) => cw.tol[k]!), from, to, t0, t1);
@@ -2019,7 +1955,6 @@ function drawUnits(
     if (endPos && dist(at, endPos) > 1e-6) parts.push(gap(at, endPos, lastK + 1, n - 1, lastT, null));
     if (ch.closed && dist(at, parts[0]!.start) > 1e-6) parts.push(gap(at, parts[0]!.start, lastK + 1, stretches[0]!.k0 - 1 + n, lastT, tangentAt(stretches[0]!, false)));
     const drawn = joinDrawings(parts.filter((x) => x.segs.length));
-    symmetryDebug.log?.(`chain ${c} (${ch.left}|${ch.right}) n=${n}: ${stretches.map((s) => `[e${s.e} a${s.atom.chain}(src ${s.atom.source}) ${s.k0}-${s.k1}]`).join(' ')} parts ${parts.length}`);
     out.set(c, startPos ? { ...drawn, start: startPos } : drawn);
   }
 
