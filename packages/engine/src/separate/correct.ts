@@ -133,7 +133,7 @@ export function glowsOver(doc: LogoDocument, w: number, h: number, labelsOf: (l:
         opacity[Y * w + X] = image.data[(gy * image.width + gx) * 4 + 3]! / 255;
       }
     }
-    glows.push({ labelIds: r.labelIds.flatMap(labelsOf), color, opacity });
+    glows.push({ labelIds: r.labelIds.flatMap(labelsOf), color, opacity, regionId: r.id });
   }
   return glows;
 }

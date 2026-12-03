@@ -1,6 +1,7 @@
-import type { Geometry, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, SeparationWarning, Shape, SolidPaint } from '../model/types.ts';
+import type { Geometry, Glow, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, SeparationWarning, Shape, SolidPaint } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
 import { geometryTransform, rotationCenter } from '../model/geometry.ts';
+import { glowsByTopShape } from '../model/glow.ts';
 import { gradientInShapeSpace } from '../model/gradient.ts';
 import { isIdentity } from '../model/matrix.ts';
 import { assertValidDocument, ownGradientElementId } from '../model/validate.ts';
@@ -186,6 +187,19 @@ function labelPaintElement(p: LabelPaint): XmlElement {
   );
 }
 
+/**
+ * A glow: a group, `lr:glow` naming the shapes it lies over, holding its
+ * outline once for each of its gradients, filled with it, in order.
+ */
+function glowElement(g: Glow): XmlElement {
+  const { name, attrs } = geometryAttributes(g.geometry);
+  return element(
+    'g',
+    { id: g.id, 'lr:glow': g.shapeIds.join(' ') },
+    g.gradientIds.map((id) => element(name, { ...attrs, fill: `url(#${id})` })),
+  );
+}
+
 // Layer and region ids are written as lr:id, not id: a plain id attribute is
 // an element ID to browsers even in metadata, and could capture a url(#...)
 // meant for a gradient.
@@ -238,6 +252,7 @@ export function documentToSvg(doc: LogoDocument): string {
   }
   if (defs.length) children.push(element('defs', {}, defs));
 
+  const glowsAbove = glowsByTopShape(doc);
   for (const s of shapes) {
     const { name, attrs } = geometryAttributes(s.geometry);
     children.push(
@@ -250,6 +265,7 @@ export function documentToSvg(doc: LogoDocument): string {
         'lr:label': s.labelId === undefined ? undefined : String(s.labelId),
       }),
     );
+    for (const g of glowsAbove.get(s.id) ?? []) children.push(glowElement(g));
   }
 
   const root = element(

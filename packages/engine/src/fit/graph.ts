@@ -170,6 +170,56 @@ function dirOf(a: Point, b: Point): number {
   return 3;
 }
 
+/**
+ * The outlines of a group of shapes taken as one: closed loops of the chains
+ * between a shape of the group and anything else (another shape or the
+ * background), each run with the group on its right. Chains between two of
+ * its shapes are left out, so the loops have no edge where two of them meet.
+ * Where two of the group's chains leave a corner, the loop turns right, as a
+ * shape's own outline does, keeping pixels that touch only diagonally apart.
+ */
+export function groupLoops(g: BoundaryGraph, group: ReadonlySet<number>): ChainUse[][] {
+  const uses: ChainUse[] = [];
+  g.chains.forEach((c, chain) => {
+    if (group.has(c.right) && !group.has(c.left)) uses.push({ chain, reversed: false });
+    else if (group.has(c.left) && !group.has(c.right)) uses.push({ chain, reversed: true });
+  });
+  // The uses leaving each junction.
+  const leaving = new Map<number, ChainUse[]>();
+  for (const u of uses) {
+    const c = g.chains[u.chain]!;
+    if (c.closed) continue;
+    const at = u.reversed ? c.to : c.from;
+    leaving.set(at, [...(leaving.get(at) ?? []), u]);
+  }
+  const loops: ChainUse[][] = [];
+  const seen = new Set<ChainUse>();
+  for (const first of uses) {
+    if (seen.has(first)) continue;
+    const loop: ChainUse[] = [];
+    for (let cur = first; ; ) {
+      seen.add(cur);
+      loop.push(cur);
+      const c = g.chains[cur.chain]!;
+      if (c.closed) break;
+      const k = cornersOf(c, cur.reversed);
+      const din = dirOf(k[k.length - 2]!, k[k.length - 1]!);
+      const options = (leaving.get(cur.reversed ? c.from : c.to) ?? []).map((u) => {
+        const n = cornersOf(g.chains[u.chain]!, u.reversed);
+        return { u, d: dirOf(n[0]!, n[1]!) };
+      });
+      options.sort((a, b) => a.d - b.d);
+      const next = (options.length === 1 ? options[0] : (options.find((o) => o.d === (din + 1) % 4) ?? options[0]))?.u;
+      if (!next) throw new Error('Fitting went wrong: a group of shapes’ outline stops at a junction.');
+      if (next === first) break;
+      if (seen.has(next)) throw new Error('Fitting went wrong: a group of shapes’ outline runs into itself.');
+      cur = next;
+    }
+    loops.push(loop);
+  }
+  return loops;
+}
+
 /** The chain's pixel corners in the order a use runs them. */
 export function cornersOf(chain: Chain, reversed: boolean): Point[] {
   return reversed ? chain.corners.slice().reverse() : chain.corners;

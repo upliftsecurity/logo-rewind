@@ -150,9 +150,15 @@ connector) gets the same results.
   colour target, or a fade a person can see. A shape a shading-order warning
   names stays opaque and darkens, a shape others carry on under stays
   opaque, and every other shape fades out where the original does. Shading
-  no 2–3 stop gradient draws is flagged `complex-shading`. The test logos
-  are repainted and checked in Node (`packages/fixtures/test/repaint.test.ts`)
-  against the limits in `packages/fixtures/src/repaint.ts`.
+  no 2–3 stop gradient draws is flagged `complex-shading`. Each glow
+  separation found becomes a glow in the document (`glow.ts`), drawn once
+  over its shapes' visible parts, an outline the fit draws from its shapes'
+  own boundaries (`groupOutlines()` in `fit/fit.ts`). Its radial gradients
+  are fitted to the colour the glow's layer shows over its shapes, one more
+  while its shapes, fitted under it, can't meet the colour target. The test
+  logos are repainted and checked in Node
+  (`packages/fixtures/test/repaint.test.ts`) against the limits in
+  `packages/fixtures/src/repaint.ts`.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

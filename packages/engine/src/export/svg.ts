@@ -17,6 +17,7 @@ import type {
   SolidPaint,
 } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
+import { glowsByTopShape } from '../model/glow.ts';
 import { arcToCenter, geometryTransform, localBounds, pointOnCenterArc, rotationCenter, type CenterArc } from '../model/geometry.ts';
 import { IDENTITY, applyToPoint, invert, isIdentity, multiply, translation } from '../model/matrix.ts';
 import { transformEllipse } from '../model/transform-geometry.ts';
@@ -411,7 +412,7 @@ interface Placed {
  * the first <shape id>-paint-N no other id in the file uses.
  */
 function copyIds(doc: LogoDocument, placed: Placed[]): Map<string, string> {
-  const used = new Set<string>(doc.gradients.map((g) => g.id));
+  const used = new Set<string>([...doc.gradients.map((g) => g.id), ...(doc.glows ?? []).map((g) => g.id)]);
   for (const { shape } of placed) {
     used.add(shape.id);
     if (shape.paint.kind === 'gradient') used.add(ownGradientElementId(shape.id));
@@ -455,6 +456,7 @@ export function cleanSvg(doc: LogoDocument, version: SvgVersion): CleanSvg {
 
   const defs: XmlElement[] = [];
   const fills = new Map<string, Record<string, string | undefined>>();
+  const glowsAbove = new Map<string, XmlElement[]>();
   if (version === 'flat') {
     for (const { shape } of placed) fills.set(shape.id, solidAttributes(shape.flat));
   } else {
@@ -486,16 +488,33 @@ export function cleanSvg(doc: LogoDocument, version: SvgVersion): CleanSvg {
         }
       }
     }
+    // Each glow, its outline once per gradient, directly above the topmost shape it lies over.
+    for (const [top, glows] of glowsByTopShape(doc)) {
+      const drawn: XmlElement[] = [];
+      for (const g of glows) {
+        const geometry = roundGeometry(shift(g.geometry, -box.x, -box.y));
+        if (!geometry) continue;
+        const { name, attrs } = geometryElement(geometry);
+        for (const id of g.gradientIds) sharedUsed.add(id);
+        drawn.push(element('g', { id: g.id }, g.gradientIds.map((id) => element(name, { ...attrs, fill: `url(#${id})` }))));
+      }
+      glowsAbove.set(top, drawn);
+    }
     for (const sg of doc.gradients) if (sharedUsed.has(sg.id)) defs.push(gradientElement(sg.id, sg.gradient, toBox));
     defs.push(...own);
   }
 
   const children: XmlElement[] = [];
   if (defs.length) children.push(element('defs', {}, defs));
-  for (const { shape, geometry } of placed) {
+  // A glow follows the topmost shape it lies over, or, if rounding left that one out, the shape drawn last before it.
+  const order = new Map(doc.shapes.map((s) => [s.id, s.order]));
+  const glowsLeft = [...glowsAbove].sort((a, b) => order.get(a[0])! - order.get(b[0])!);
+  placed.forEach(({ shape, geometry }, k) => {
     const { name, attrs } = geometryElement(geometry);
     children.push(element(name, { id: shape.id, ...attrs, ...fills.get(shape.id) }));
-  }
+    const next = placed[k + 1]?.shape.order ?? Infinity;
+    while (glowsLeft.length && order.get(glowsLeft[0]![0])! < next) children.push(...glowsLeft.shift()![1]);
+  });
   const root = element(
     'svg',
     { xmlns: SVG_NAMESPACE, width: str(box.width), height: str(box.height), viewBox: `0 0 ${str(box.width)} ${str(box.height)}` },

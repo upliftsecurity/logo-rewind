@@ -35,6 +35,7 @@ Angles are in degrees. A positive rotation turns clockwise on screen, as SVG's
 | `gradients` | Shared gradients, which several shapes can use. |
 | `shapes` | The logo's shapes. |
 | `regions` | Groups of shapes that carry flags, such as lettering. |
+| `glows` | Glows drawn over the shapes (see "Glows"). A document with none may leave it out. |
 
 Colours (`Color`) are sRGB with integer channels `r`, `g`, `b` from 0 to 255.
 Opacity is always kept separately, from 0 (transparent) to 1 (opaque).
@@ -127,6 +128,24 @@ A `Region` groups shapes and carries `flags`:
 | `shapeIds` | The shapes in the region. |
 | `labelIds` | The label IDs in the region, for work done on the label map before there are shapes. |
 | `layerIds` | Optional: raster layers that belong to the region. A `glow` region names the glow's own image layer and groups the shapes the glow lies over. |
+
+## Glows
+
+A `Glow` is one colour laid over several shapes, drawn once, directly above
+the topmost of them (the one latest in painting order), over their visible
+parts as one outline, so it has no edge where two of them meet:
+
+| Field | What |
+|-------|------|
+| `id` | Unique among shapes, their own gradients' SVG ids, shared gradients and glows: the SVG form gives it as an XML id. |
+| `shapeIds` | The shapes it lies over: at least one, each named once. |
+| `geometry` | Its outline: any geometry but a turned ellipse or rectangle, as its gradients are placed in logo coordinates. Repainting makes it its shapes' visible parts as one path (see "Repainting"). |
+| `gradientIds` | The shared gradients that fill it, at least one. Its outline is drawn once for each, filled with it, in order, so they lie one over another. |
+
+Glows above the same shape are drawn in the order the document lists them.
+The flat version (`flatVersion()`) has none. A document with no glows may
+leave `glows` out, and one read from SVG does; `withoutGlows()` gives a
+document without its glows, to draw its shapes alone (as silhouettes, say).
 
 ## Raster layers
 
@@ -260,7 +279,8 @@ share one boundary. Each label becomes one shape:
   `nonzero`. The map's pixels are placed in logo coordinates by its bounds.
 - `paint` is the label's kept fit, a gradient becoming the shape's own
   (`ownGradientFromLogoSpace`), and `flat` its flat colour. Glows stay in
-  their layers for phase 4b to paint back.
+  their layers for repainting to paint back (see "Repainting"), and any
+  glows the version had are left out.
 
 Nothing is kept for the background. The shapes replace any the version had,
 and its shared gradients; its layers stay as they are, and each region names
@@ -419,10 +439,12 @@ flagging by hand comes after fitting. The constants are `LETTERING` in
 ### Repainting
 
 The `repaint` step, with params `{}`, paints each shape again with the paint
-it has in the original (#13). It runs on a separated, traced version,
-normally a fitted one, and changes only the shapes' `paint` and the region
-flagged `complex-shading`: outlines, order, flat colours, layers, gradients
-and other regions stay as they are.
+it has in the original (#13), and draws each glow separation found over the
+shapes it lies over. It runs on a separated, traced version, normally a
+fitted one, and changes only the shapes' `paint`, the region flagged
+`complex-shading`, and the glows with the shared gradients only they use:
+outlines, order, flat colours, layers, other gradients and other regions
+stay as they are.
 
 - **Where a shape is fitted.** Where it shows: the pixels of its own label
   in separation's map whose centres its outline covers, with no shape
@@ -447,10 +469,10 @@ and other regions stay as they are.
 - **The fills tried** are separation's (see "Label paints"): the flat
   colour, and straight, circular and oval gradients with 2 and 3 stops,
   each judged by its CIEDE2000 mean and 95th percentile against the
-  original, drawn at its own opacity over the background. A glow stays in
-  its layer: a shape one lies over is fitted to its own colour with the glow
-  taken out, and judged with the glow laid back over it, as separation fits
-  it.
+  original, drawn at its own opacity over the background. A shape a glow
+  lies over is fitted to its own colour with the glow drawn over it (below)
+  taken out first, then the background, and judged with the glow drawn back
+  over it.
 - **The fill kept.** The flat colour, drawn at the shape's mean opacity,
   when it meets the colour target (a mean of 5 or less and a 95th
   percentile of 10 or less) and no gradient lowers the mean from it by 1 or
@@ -464,12 +486,47 @@ and other regions stay as they are.
   region flagged `complex-shading` with one, `complex-shading`, holding
   every such shape and its label, or with none.
 
+**Glows.** Each region flagged `glow` whose layer separation keeps (see
+"Raster layers") becomes a glow over the region's shapes, when any of them
+shows on 50 pixels or more.
+
+- **Its outline** is its shapes' visible parts as one: the boundaries the fit
+  draws between one of its shapes and anything else (another shape or the
+  background), each fitted as for the shapes' own outlines
+  (`groupOutlines()`), so it runs exactly along them, with no edge where two
+  of them meet. On a version whose outlines aren't the fit's, such as one
+  traced and not fitted, it follows the fit's.
+- **Its gradients** are circular or oval radial gradients in the glow's
+  colour (its layer's), each with three stops: an opacity at the centre, one
+  at a middle stop, and 0 at the edge, each kept to the nearest 0.01. They
+  are fitted to the colour the glow's layer shows over its shapes, not to the
+  layer's opacity alone. Over each shape in its fill from separation (found
+  under the layer), the colour with the gradients over it is held to the
+  colour with the layer over it, each difference weighed as CIEDE2000 weighs
+  it near that colour and the larger ones most, every shape counting alike:
+  a little glow on a dark shape shows far more than on a light one. A shape
+  that fades out is weighed over white as well, drawn at the paint samples'
+  opacity: the gradients don't fade where the shape does, so they must lie
+  faint over its faint parts, as the layer does. The first gradient starts
+  fitted to the layer's opacity; each further one starts where the layer
+  lies furthest above those before it, and is fitted alone, then with them.
+- **How many.** One gradient, and one more while its shapes, each fitted
+  under the glow as above, can't all meet the colour target, up to three. A
+  shape that fades out must meet it over white too, against the original
+  lifted off its background (the paint samples drawn over white). The glow
+  whose shapes come closest is kept: the fewest missing, then the nearest.
+- **Its ids.** The glow takes its region's id, and its shared gradients
+  `<glow id>-paint`, `<glow id>-paint-2` and so on, or the first ids after
+  them that no shape or gradient has. Repainting replaces the version's
+  glows, and the shared gradients only they used.
+
 Its label reads "Repainted 8 shapes", counting the shapes with labels. It
 stops, saying why, when the version has no separation or no shapes with
 labels, or when separation's layers don't line up with the logo. A shape
 that shows on fewer than 50 pixels keeps its paint, too few to fit a
 gradient to. The constants are `REPAINT` in
-`packages/engine/src/repaint/repaint.ts` and `PAINT` in
+`packages/engine/src/repaint/repaint.ts`, `GLOW_PAINT` in
+`packages/engine/src/repaint/glow.ts` and `PAINT` in
 `packages/engine/src/separate/paint.ts`.
 
 ## Steps and versions
@@ -578,8 +635,9 @@ document that has any:
 
 - `version` non-empty; `width`, `height` positive; colours with integer
   channels 0–255; opacities 0–1; every number finite.
-- Shape ids and shared gradient ids unique together, and each shape's own
-  gradient's SVG id (`<shape id>-paint`) unique too. Shape orders unique.
+- Shape ids, shared gradient ids and glow ids unique together, and each
+  shape's own gradient's SVG id (`<shape id>-paint`) unique too. Shape orders
+  unique.
   Region and layer ids unique among themselves.
 - Positive radii and sizes; corner radii at most half the width and height;
   arc radii positive; an arc ends away from its start point (SVG draws
@@ -588,6 +646,9 @@ document that has any:
   radial radius, and a transform that can be inverted.
 - A shape with its own gradient has a bounding box of positive width and
   height; a shared paint names an existing shared gradient.
+- A glow lies over at least one shape, each existing and named once; is
+  filled with at least one shared gradient, each existing; and has a valid
+  outline that isn't a turned ellipse or rectangle.
 - Label IDs from 1 to 65535; regions name existing shapes and layers; raster
   data has the length its size says; edges values are 0, 1 or 2; an image
   role is one word.
@@ -621,6 +682,7 @@ The file is ordinary SVG that any viewer draws:
 | Shared gradient on a turned ellipse or rectangle | `fill="url(#<shape id>-paint)"`: a copy of the shared gradient, turned back by the shape's rotation (below) |
 | Gradient transform | `gradientTransform="matrix(a b c d e f)"` |
 | Stop | `<stop offset stop-color stop-opacity>` |
+| Glow | `<g id>` directly after the topmost shape it lies over, holding its outline once for each of its gradients, in order, each with `fill="url(#<gradient id>)"` |
 
 Shapes are written in painting order. What only Logo Rewind needs is in the
 namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
@@ -629,6 +691,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 |-------|------|
 | `<svg>` | `lr:format` (the SVG form's version, `1`), `lr:version`, `lr:background` |
 | Each shape | `lr:order`, `lr:flat` (+ `lr:flat-opacity` when not 1), `lr:label` |
+| Each glow's `<g>` | `lr:glow`: the shapes it lies over, space-separated |
 | Own gradients | `lr:owner`: the shape it belongs to |
 | Copies of shared gradients | `lr:owner`: the turned shape it belongs to; `lr:shared`: the shared gradient it copies |
 | `<metadata>` → `<lr:layers>` | One `<lr:layer>` per raster layer: `lr:id`, `kind`, bounds (`x`, `y`, `width`, `height`), `pixel-width`, `pixel-height`, an image's `role` when it has one, and the pixels as a PNG data URL in `href`. Images are 8-bit RGBA PNGs, label maps 16-bit greyscale PNGs, edges maps 8-bit greyscale PNGs. |
@@ -646,6 +709,14 @@ shape's rotation (`gradientInShapeSpace()`). Its id is `<shape id>-paint`, or
 Reading it back gives the shape its shared paint again. A copy that no longer
 matches the original turned back, as after an editor changed one of them, is
 read as it draws, with a warning.
+
+A glow's group is read back as a glow: its outline from the first element in
+it, its gradients from each element's fill, and its shapes from `lr:glow`,
+each once. Each of these is left out with a warning: a group moved or turned
+(by its own `transform`, an element's or a group's around it); an element in
+it not filled with one of the document's shared gradients; a shape it names
+that the file doesn't have; and a glow left with no id, outline, gradient or
+shape.
 
 Layers and regions carry `lr:id` rather than `id`: browsers treat any `id`
 attribute as an element ID, even inside `<metadata>`, so a layer named like a

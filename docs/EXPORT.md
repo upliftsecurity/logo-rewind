@@ -118,7 +118,13 @@ const flatSvg = exportSvg(doc, { version: 'flat' });
     gradient, turned back by its rotation, named `<shape id>-paint` (or
     `-paint-2` and so on when that id is taken). A shared gradient that only
     turned shapes use is written only as their copies.
-- **The flat version** has no gradients: each shape's `fill` and
+- **Glows.** Each glow is a group, `<g id="<glow id>">`, directly after the
+  topmost shape it lies over (after the last shape before it, should
+  rounding leave that one out), holding its outline, moved and rounded as
+  the shapes' are, once for each of its gradients, each filled with one. Its
+  gradients are shared gradients, written as above. In an editor the glow
+  is one group above its shapes.
+- **The flat version** has no gradients and no glows: each shape's `fill` and
   `fill-opacity` are its flat colour.
 
 A document with no shapes, or none big enough to draw at 0.01 units, has

@@ -99,27 +99,30 @@ export function imageToLab(img: RgbaImage): Float32Array {
 const RAD = Math.PI / 180;
 const POW25_7 = 25 ** 7;
 
+/** A hue angle in degrees, 0–360. */
+function hueAngle(b: number, ap: number): number {
+  if (b === 0 && ap === 0) return 0;
+  const h = Math.atan2(b, ap) / RAD;
+  return h < 0 ? h + 360 : h;
+}
+
 /**
  * CIEDE2000 colour difference with kL = kC = kH = 1, as in Sharma, Wu and
  * Dalal (2005), "The CIEDE2000 color-difference formula: implementation
  * notes, supplementary test data, and mathematical observations".
  */
 export function deltaE2000(L1: number, a1: number, b1: number, L2: number, a2: number, b2: number): number {
-  const C1 = Math.hypot(a1, b1);
-  const C2 = Math.hypot(a2, b2);
+  // Square roots of sums of squares rather than Math.hypot, which is several times slower; neither can overflow here.
+  const C1 = Math.sqrt(a1 * a1 + b1 * b1);
+  const C2 = Math.sqrt(a2 * a2 + b2 * b2);
   const Cb7 = ((C1 + C2) / 2) ** 7;
   const G = 0.5 * (1 - Math.sqrt(Cb7 / (Cb7 + POW25_7)));
   const a1p = (1 + G) * a1;
   const a2p = (1 + G) * a2;
-  const C1p = Math.hypot(a1p, b1);
-  const C2p = Math.hypot(a2p, b2);
-  const hue = (b: number, ap: number): number => {
-    if (b === 0 && ap === 0) return 0;
-    const h = Math.atan2(b, ap) / RAD;
-    return h < 0 ? h + 360 : h;
-  };
-  const h1p = hue(b1, a1p);
-  const h2p = hue(b2, a2p);
+  const C1p = Math.sqrt(a1p * a1p + b1 * b1);
+  const C2p = Math.sqrt(a2p * a2p + b2 * b2);
+  const h1p = hueAngle(b1, a1p);
+  const h2p = hueAngle(b2, a2p);
   const dLp = L2 - L1;
   const dCp = C2p - C1p;
   const chromaProduct = C1p * C2p;

@@ -10,6 +10,7 @@ export { arcToCenter, geometryTransform, localBounds, pointOnCenterArc, rotation
 export { transformEllipse, transformGeometry, typedToPath } from './model/transform-geometry.ts';
 export { boxToLogo, gradientInShapeSpace, ownGradientFromLogoSpace, ownGradientToLogoSpace } from './model/gradient.ts';
 export { flatVersion } from './model/flat.ts';
+export { glowsByTopShape, withoutGlows } from './model/glow.ts';
 export {
   ID_PATTERN,
   InvalidDocumentError,
@@ -81,7 +82,7 @@ export { NoLogoError, SEPARATE_FRAME, cropToLogo, cropTransparent, standInBackgr
 export { MATTE, OUTLINE, matteShapes, outlineMarks } from './separate/matte.ts';
 export { ORDER, shadingOrder } from './separate/order.ts';
 export { EFFECTS, findEffects } from './separate/effects.ts';
-export { GLOW, findGlows, glowLayer, glowOpacity, glowPairs, type Glow, type GlowPart, type PairTest } from './separate/glow.ts';
+export { GLOW, findGlows, glowLayer, glowOpacity, glowPairs, type FoundGlow, type GlowPart, type PairTest } from './separate/glow.ts';
 export { SEGMENT } from './separate/segment.ts';
 export { CLEANUP, cleanUp } from './separate/cleanup.ts';
 export { JOIN } from './separate/join.ts';
@@ -104,9 +105,10 @@ export {
   type Tracer,
 } from './trace/trace.ts';
 export { VTRACER_VERSION, VtracerLoadError, type WasmModule } from './trace/vtracer-wasm.ts';
-export { FIT, FitError, fitAndStack, fitShapes, fitStep, type FitAndStack } from './fit/fit.ts';
+export { FIT, FitError, fitAndStack, fitShapes, fitStep, groupOutlines, type FitAndStack } from './fit/fit.ts';
 export { STACK } from './fit/stack.ts';
-export { REPAINT, RepaintError, chooseFill, repaintAndReport, repaintShapes, repaintStep, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
+export { REPAINT, RepaintError, chooseFill, repaintAndReport, repaintShapes, repaintStep, type GlowRepaint, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
+export { GLOW_PAINT, fitGlow, type FittedGlow, type GlowInput, type GlowShape } from './repaint/glow.ts';
 export { coverOf, coverShapes, type Cover, type ShapeCover } from './repaint/cover.ts';
 export {
   LETTERING,

@@ -28,6 +28,7 @@ import type { Bounds, Contour, LabelLayer, LogoDocument, Point, Segment } from '
 import type { Rasterizer } from '../raster/rasterizer.ts';
 import { squaredDistance } from '../small/distance.ts';
 import { viewSvg } from './render.ts';
+import { withoutGlows } from '../model/glow.ts';
 
 export const SEAMS = {
   /** Share of the logo's longer side the label map is shrunk by to find pixels inside the logo: 2 px at the 1024 scale. */
@@ -145,7 +146,7 @@ export function asOne(doc: LogoDocument): LogoDocument {
     contours.push(...(areas[largest]! < 0 ? g.contours.map(reversed) : g.contours));
   }
   const black = { kind: 'solid' as const, color: { r: 0, g: 0, b: 0 }, opacity: 1 };
-  return { ...doc, background: null, gradients: [], shapes: [{ id: 'logo', order: 0, geometry: { kind: 'path', contours, fillRule: 'nonzero' }, paint: black, flat: black }] };
+  return { ...withoutGlows(doc), background: null, gradients: [], shapes: [{ id: 'logo', order: 0, geometry: { kind: 'path', contours, fillRule: 'nonzero' }, paint: black, flat: black }] };
 }
 
 export interface InsideSeam {

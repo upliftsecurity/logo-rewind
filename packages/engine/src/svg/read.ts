@@ -1,6 +1,7 @@
 import type {
   Color,
   Geometry,
+  Glow,
   Gradient,
   GradientStop,
   LabelLayer,
@@ -79,6 +80,7 @@ class Reader {
   private readonly shared: SharedGradient[] = [];
   private readonly sharedKeys = new Map<string, string>();
   private readonly shapes: Shape[] = [];
+  private readonly glows: Glow[] = [];
   private readonly usedIds = new Set<string>();
   private width = 0;
   private height = 0;
@@ -186,6 +188,15 @@ class Reader {
       shapes: this.shapes,
       regions,
     };
+    // Each glow over the shapes the file has, each named once.
+    const shapeIds = new Set(this.shapes.map((sh) => sh.id));
+    const glows = this.glows.flatMap((g) => {
+      const named = [...new Set(g.shapeIds)];
+      const kept = named.filter((id) => shapeIds.has(id));
+      if (kept.length < named.length) this.warn(`The glow "${g.id}" names shapes the file doesn't have${kept.length ? ', which were left out' : ', and was left out'}`);
+      return kept.length ? [{ ...g, shapeIds: kept }] : [];
+    });
+    if (glows.length) document.glows = glows;
     return { document, warnings: [...this.warnings] };
   }
 
@@ -402,6 +413,10 @@ class Reader {
       switch (name) {
         case 'g':
         case 'a':
+          if (name === 'g' && this.lrAttr(child, 'glow') !== undefined) {
+            this.glow(child, state);
+            break;
+          }
           if (child.attributes.has('opacity') || this.styleOf(child).has('opacity')) {
             this.warn('Group opacity was applied to each shape in the group separately');
           }
@@ -491,6 +506,35 @@ class Reader {
     const label = this.lrAttr(el, 'label');
     if (label !== undefined) shape.labelId = Number(label);
     this.shapes.push(shape);
+  }
+
+  /**
+   * A glow as documentToSvg() writes it: a group naming the shapes it lies
+   * over in lr:glow, holding its outline once per gradient, each filled with
+   * one. Its outline is read from the first.
+   */
+  private glow(el: XmlElement, parent: Inherited): void {
+    const id = el.attributes.get('id');
+    const parts = el.children.filter((c): c is XmlElement => c.type === 'element');
+    const where = `The glow "${id ?? ''}"`;
+    if (!isIdentity(parent.transform) || el.attributes.has('transform') || parts.some((p) => p.attributes.has('transform'))) {
+      this.warn(`${where} is turned or moved, which a glow can't be, and was left out`);
+      return;
+    }
+    const geometry = parts.length ? this.baseGeometry(parts[0]!, this.styleOf(parts[0]!).get('fill-rule') === 'evenodd' ? 'evenodd' : 'nonzero') : null;
+    const gradientIds: string[] = [];
+    for (const p of parts) {
+      const url = /^url\(\s*['"]?#([^'")]+)['"]?\s*\)/.exec(this.styleOf(p).get('fill') ?? '');
+      const g = url ? this.gradientsById.get(url[1]!) : undefined;
+      if (g && this.lrAttr(g, 'owner') === undefined && g.attributes.get('gradientUnits') === 'userSpaceOnUse') gradientIds.push(this.sharedGradientFor(url![1]!, IDENTITY));
+      else this.warn(`${where} has a part not filled with a shared gradient, which was left out`);
+    }
+    if (!id || !ID_PATTERN.test(id) || this.usedIds.has(id) || !geometry || !gradientIds.length) {
+      this.warn(`${where} is incomplete and was left out`);
+      return;
+    }
+    this.usedIds.add(id);
+    this.glows.push({ id, shapeIds: (this.lrAttr(el, 'glow') ?? '').split(/\s+/).filter(Boolean), geometry, gradientIds });
   }
 
   /**

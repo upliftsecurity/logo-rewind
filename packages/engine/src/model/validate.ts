@@ -171,7 +171,7 @@ export function validateDocument(doc: LogoDocument): string[] {
   }
   if (doc.background !== null && !isValidColor(doc.background)) errors.push('document: invalid background colour');
 
-  // One XML id space: shapes, their own gradients, and shared gradients.
+  // One XML id space: shapes, their own gradients, shared gradients and glows.
   const xmlIds = new Set<string>();
   const claim = (id: string, where: string) => {
     if (!ID_PATTERN.test(id)) errors.push(`${where}: id "${id}" must match ${ID_PATTERN}`);
@@ -199,6 +199,20 @@ export function validateDocument(doc: LogoDocument): string[] {
     checkPaint(s.paint, s.geometry, where, shared, errors, claim, s.id);
     checkSolid(s.flat, `${where} flat colour`, errors);
     if (s.labelId !== undefined && !isLabelId(s.labelId)) errors.push(`${where}: labelId must be an integer 1-65535`);
+  }
+
+  for (const g of doc.glows ?? []) {
+    const where = `glow ${g.id}`;
+    claim(g.id, where);
+    if (!g.shapeIds.length) errors.push(`${where}: it must lie over at least one shape`);
+    if (new Set(g.shapeIds).size !== g.shapeIds.length) errors.push(`${where}: a shape is named twice`);
+    for (const id of g.shapeIds) if (!shapeIds.has(id)) errors.push(`${where}: no shape "${id}"`);
+    checkGeometry(g.geometry, where, errors);
+    if (g.geometry.kind !== 'path' && g.geometry.kind !== 'circle' && g.geometry.rotation !== 0) {
+      errors.push(`${where}: its outline must not be turned, as its gradients are placed in logo coordinates`);
+    }
+    if (!g.gradientIds.length) errors.push(`${where}: it needs at least one gradient`);
+    for (const id of g.gradientIds) if (!shared.has(id)) errors.push(`${where}: no shared gradient "${id}"`);
   }
 
   const regionIds = new Set<string>();

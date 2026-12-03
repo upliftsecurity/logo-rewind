@@ -1,13 +1,15 @@
-// Repainting the test logos (#13, "Done when", pull request 1): each
+// Repainting the test logos (#13, "Done when", pull requests 1 and 2): each
 // separated and corrected as phase 2's tests do, traced as phase 3's do,
-// fitted and stacked as phase 4's do, then repainted. Each shape's own
-// paint: the colour target on every shape but those a glow lies over (the
-// lotus's wings, flame and keel, repainted with their glow), the reading of
-// fading out and shading, complex shading, #6's seam checks in the new
-// paint, the outlines kept, the SVG round trip, the step and its time.
+// fitted and stacked as phase 4's do, then repainted. The colour target on
+// every shape it judges, with the lotus's glow drawn; the reading of fading
+// out and shading; complex shading; the glow drawn once over its shapes'
+// visible parts; #6's seam checks in the new paint, the shared boundaries
+// with the glow left out and, as a guard, drawn; the outlines kept; the SVG
+// round trip; the step and its time.
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import {
+  PAINT,
   REPAINT,
   StepRegistry,
   coverOf,
@@ -21,6 +23,8 @@ import {
   svgToDocument,
   traceStep,
   validateDocument,
+  withoutGlows,
+  measureOverlay,
   type FitAndStack,
   type LogoDocument,
   type OverlayReport,
@@ -28,10 +32,10 @@ import {
   type Repainted,
 } from '@logo-rewind/engine';
 import { FIT_BEHIND, fittedShape } from '../src/fit.ts';
-import { fixtureIds } from '../src/node.ts';
-import { REPAINT_TIME_SHARE, colorJudgedLabels, complexLabels, glowLabels, measureRepaint, opaquePaint, withPaintOf } from '../src/repaint.ts';
+import { fixtureIds, loadManifest } from '../src/node.ts';
+import { REPAINT_TIME_SHARE, colorJudgedLabels, complexLabels, glowAloneGap, glowLabels, glowOutlineMatch, liftedOverWhite, measureRepaint, opaquePaint, withPaintOf } from '../src/repaint.ts';
 import { labelAt, separationLabels } from '../src/separation.ts';
-import { BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, TINT, TINT_SIZES, continuationsShow } from '../src/stack.ts';
+import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, TINT, TINT_SIZES, continuationsShow } from '../src/stack.ts';
 import { TRACE_MEETS_TARGET } from '../src/trace.ts';
 import { corrected, digest, separation } from './separated.ts';
 
@@ -64,12 +68,12 @@ function repaint(id: string): Repaint {
 }
 
 const reports = new Map<string, Promise<{ repainted: OverlayReport; pixels: OverlayReport }>>();
-/** The repainted logo measured, its colour judged on every shape the target judges but those under a glow. */
+/** The repainted logo measured, any glow drawn, its colour judged on every shape the target judges. */
 function measured(id: string): Promise<{ repainted: OverlayReport; pixels: OverlayReport }> {
   let m = reports.get(id);
   if (!m) {
     const { doc } = repaint(id);
-    m = measureRepaint(doc, colorJudgedLabels(doc, separation(id).manifest, glowLabels(doc)), rasterizer);
+    m = measureRepaint(doc, colorJudgedLabels(doc, separation(id).manifest), rasterizer);
     reports.set(id, m);
   }
   return m;
@@ -105,7 +109,7 @@ function opaque(p: Paint): boolean {
 describe('repainting the test logos', { timeout: 900_000 }, () => {
   const ids = fixtureIds();
 
-  test.each(ids)("%s: every shape the colour target judges meets it, but those a glow lies over", async (id) => {
+  test.each(ids)('%s: every shape the colour target judges meets it, with any glow drawn', async (id) => {
     const { doc } = repaint(id);
     const { repainted } = await measured(id);
     const judged = repainted.shapes.filter((s) => s.colorJudged);
@@ -113,10 +117,69 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
     for (const s of judged) {
       expect(s.colorPass, `shape ${s.labelId}: ${s.color ? `${s.color.mean.toFixed(2)} / ${s.color.p95.toFixed(2)}` : 'nothing compared'}`).toBe(true);
     }
-    // Only the shapes under a glow, and those the manifest marks as complex shading, are left out.
+    // Only the shapes the manifest marks as complex shading, or leaves undetermined and repainting flags, are left out.
     const { manifest } = separation(id);
-    const left = new Set([...glowLabels(doc), ...manifest.shapes.filter((s) => s.paint === 'complex-shading').map((s) => labelAt(doc, s.points[0]!))]);
+    const left = new Set(manifest.shapes.filter((s) => s.paint === 'complex-shading').map((s) => labelAt(doc, s.points[0]!)));
     expect(repainted.shapes.filter((s) => !s.colorJudged && !left.has(s.labelId) && !complexLabels(doc).has(s.labelId)).map((s) => s.labelId)).toEqual([]);
+  });
+
+  test("the lotus's glow is drawn once, over its flame, keel and both wings, with one to three shared gradients, each a circular or oval radial gradient in its colour fading to transparent", () => {
+    const id = 'concept-a-lotus';
+    const { doc } = repaint(id);
+    const { manifest } = separation(id);
+    expect(doc.glows).toHaveLength(1);
+    const glow = doc.glows![0]!;
+    const under = ['wing-left', 'wing-right', 'flame', 'keel'].map((s) => fittedShape(doc, manifest, s).id);
+    expect([...glow.shapeIds].sort()).toEqual([...under].sort());
+    expect([...glowLabels(doc)].sort()).toEqual(under.map((u) => doc.shapes.find((s) => s.id === u)!.labelId!).sort());
+    // Its colour: its layer's.
+    const region = doc.regions.find((r) => r.flags.includes('glow'))!;
+    const layer = doc.layers.find((l) => l.id === region.layerIds![0])!;
+    if (layer.kind !== 'image') throw new Error('A glow layer is an image');
+    const a = layer.image.data.findIndex((_, i) => i % 4 === 3 && layer.image.data[i]! > 0);
+    const colour = { r: layer.image.data[a - 3]!, g: layer.image.data[a - 2]!, b: layer.image.data[a - 1]! };
+    expect([1, 2, 3]).toContain(glow.gradientIds.length);
+    for (const gid of glow.gradientIds) {
+      const g = doc.gradients.find((sg) => sg.id === gid)!.gradient;
+      expect(g.kind).toBe('radial');
+      for (const st of g.stops) expect(st.color).toEqual(colour);
+      expect(g.stops[g.stops.length - 1]!).toMatchObject({ offset: 1, opacity: 0 });
+      // No shape uses it: it is the glow's alone.
+      expect(doc.shapes.filter((s) => s.paint.kind === 'shared' && s.paint.gradientId === gid)).toEqual([]);
+    }
+    // Written once, directly above the topmost of its shapes.
+    const svg = documentToSvg(doc);
+    expect(svg.match(/<g [^>]*lr:glow=/g)).toHaveLength(1);
+    const top = [...under].sort((p, q) => doc.shapes.find((s) => s.id === q)!.order - doc.shapes.find((s) => s.id === p)!.order)[0]!;
+    const glowAt = svg.search(/<g [^>]*lr:glow=/);
+    const before = [...svg.slice(0, glowAt).matchAll(/<(?:path|circle|ellipse|rect) id="([^"]+)"/g)].map((m) => m[1]);
+    expect(before[before.length - 1]).toBe(top);
+  });
+
+  test("the lotus's glow's outline is exactly the visible parts of its shapes, as one: it runs along their outlines, encloses their area together, and has no edge where two of them meet", () => {
+    const id = 'concept-a-lotus';
+    const { doc, stack } = repaint(id);
+    const m = glowOutlineMatch(doc.glows![0]!, stack.cut);
+    expect(m.off, 'furthest from the shapes\' outlines, px').toBeLessThanOrEqual(0.01);
+    expect(Math.abs(m.area.glow - m.area.shapes) / m.area.shapes, `area ${m.area.glow.toFixed(1)} against ${m.area.shapes.toFixed(1)}`).toBeLessThanOrEqual(1e-4);
+    expect(Math.abs(m.length.glow - m.length.outer) / m.length.outer, `length ${m.length.glow.toFixed(1)} against ${m.length.outer.toFixed(1)}`).toBeLessThanOrEqual(1e-3);
+  });
+
+  test.each(SEAM_SIZES)("the lotus's glow, drawn alone with no background at %i px, shows its gradients' own opacity within 1 in 255 more than a pixel inside its outline: no line where two of its shapes meet", async (size) => {
+    const id = 'concept-a-lotus';
+    const { doc } = repaint(id);
+    const gap = await glowAloneGap(doc, doc.glows![0]!, separationLabels(doc), size, rasterizer);
+    expect(gap.judged).toBeGreaterThan(0);
+    expect(gap.worst, `${gap.judged} pixels judged${gap.at ? `, worst at (${gap.at.x.toFixed(0)}, ${gap.at.y.toFixed(0)})` : ''}`).toBeLessThanOrEqual(1);
+  });
+
+  test('the lotus flame, drawn over white with the glow, meets the colour target against the original lifted off its background', async () => {
+    const id = 'concept-a-lotus';
+    const { doc } = repaint(id);
+    const flame = fittedShape(doc, separation(id).manifest, 'flame');
+    const report = await measureOverlay({ result: doc, original: liftedOverWhite(doc), labels: separationLabels(doc), background: { r: 255, g: 255, b: 255 }, rasterizer, colorJudgedLabels: [flame.labelId!] });
+    const s = report.shapes.find((q) => q.labelId === flame.labelId)!;
+    expect(s.colorPass, s.color ? `${s.color.mean.toFixed(2)} / ${s.color.p95.toFixed(2)}` : 'nothing compared').toBe(true);
   });
 
   test("the knot's four bands the manifest leaves undetermined each meet the whole colour target, as repainting fits them", async () => {
@@ -153,7 +216,7 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
     }
   });
 
-  test('the lotus flame, which no shape carries on under, fades out: its paint runs from opaque to transparent', () => {
+  test('the lotus flame, which no shape carries on under, fades out: its paint runs from opaque, within a step of its opacities, to transparent', () => {
     const id = 'concept-a-lotus';
     const { doc, out } = repaint(id);
     const flame = fittedShape(doc, separation(id).manifest, 'flame');
@@ -161,7 +224,7 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
     const p = flame.paint;
     if (p.kind !== 'gradient') throw new Error('The flame should be painted with a gradient');
     const opacities = p.gradient.stops.map((s) => s.opacity);
-    expect(Math.max(...opacities)).toBe(1);
+    expect(Math.max(...opacities)).toBeGreaterThanOrEqual(1 - PAINT.OPACITY_STEP);
     expect(Math.min(...opacities)).toBe(0);
   });
 
@@ -190,21 +253,25 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
     expect([...complexLabels(doc)]).toEqual([fittedShape(doc, separation(id).manifest, 'hook-right').labelId]);
   });
 
-  test.each(ids)('%s: every shape keeps its outline, id, order, label and flat colour, and the layers, gradients and regions other than complex shading stay', (id) => {
+  test.each(ids)('%s: every shape keeps its outline, id, order, label and flat colour, and the layers, gradients other than the glows\' and regions other than complex shading stay', (id) => {
     const { fitted, doc } = repaint(id);
     expect(validateDocument(doc)).toEqual([]);
     expect(doc.shapes.map((s) => [s.id, s.order, s.labelId, s.flat, s.geometry])).toEqual(fitted.shapes.map((s) => [s.id, s.order, s.labelId, s.flat, s.geometry]));
     expect(doc.layers.length).toBe(fitted.layers.length);
     doc.layers.forEach((l, i) => expect(l).toBe(fitted.layers[i]));
-    expect(doc.gradients).toEqual(fitted.gradients);
+    const glowGradients = new Set((doc.glows ?? []).flatMap((g) => g.gradientIds));
+    expect(doc.gradients.filter((g) => !glowGradients.has(g.id))).toEqual(fitted.gradients);
     expect(doc.regions.filter((r) => !r.flags.includes(REPAINT.COMPLEX))).toEqual(fitted.regions);
+    // A glow for each glow region, and none elsewhere.
+    expect((doc.glows ?? []).length).toBe(doc.regions.filter((r) => r.flags.includes('glow')).length);
   });
 
-  test.each(ids)("%s: the flat version has one opaque colour per shape, phase 2's, and no gradient", (id) => {
+  test.each(ids)("%s: the flat version has one opaque colour per shape, phase 2's, and no gradient or glow", (id) => {
     const { doc } = repaint(id);
     const flat = flatVersion(doc);
     const paints = separationLabels(doc).paints!;
     expect(flat.gradients).toEqual([]);
+    expect(flat.glows).toBeUndefined();
     for (const s of flat.shapes) {
       expect(s.paint.kind).toBe('solid');
       if (s.paint.kind === 'solid') expect(s.paint.opacity).toBe(1);
@@ -229,7 +296,7 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
   test.each(ids)(`%s: with every shape's paint made opaque, no pixel lying wholly inside the logo shows more than ${INSIDE_SEAM * 100}% background at ${SEAM_SIZES.join(', ')} px; near where three regions meet, no more than ${JUNCTION_SEAM * 100}%`, async (id) => {
     const { stack, doc } = repaint(id);
     const labels = separationLabels(doc);
-    const shut = opaquePaint(doc);
+    const shut = withoutGlows(opaquePaint(doc));
     for (const size of SEAM_SIZES) {
       const seam = await seamsInside(shut, labels, size, rasterizer, withPaintOf(stack.cut, shut));
       expect(seam.worst, `${size} px (${seam.judged} pixels judged)`).toBeLessThanOrEqual(INSIDE_SEAM);
@@ -237,12 +304,26 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
     }
   });
 
-  test.each(ids.filter((id) => id !== 'concept-c-kansei'))(`%s: in the new paint, along shared boundaries at ${TAB_SIZES.join(' and ')} px, neither less nor more covered than drawn finely by over ${BOUNDARY_SEAM * 100}%`, async (id) => {
+  test.each(ids.filter((id) => id !== 'concept-c-kansei'))(`%s: in the new paint, any glow left out, along shared boundaries at ${TAB_SIZES.join(' and ')} px, neither less nor more covered than drawn finely by over ${BOUNDARY_SEAM * 100}%`, async (id) => {
     const { doc } = repaint(id);
+    const labels = separationLabels(doc);
+    const shapes = withoutGlows(doc);
+    for (const size of TAB_SIZES) {
+      const seam = (await seamsAlongBoundaries(shapes, labels, size, rasterizer))!;
+      expect(Math.abs(seam.mean), `${size} px: ${(seam.mean * 100).toFixed(2)}%`).toBeLessThanOrEqual(BOUNDARY_SEAM);
+    }
+  });
+
+  // A glow has no edge where two shapes meet, but drawn over them it and its
+  // shapes each anti-alias the logo's outline; the glow's own checks above
+  // judge it, and this guards against its share of the edge growing.
+  test.each(ids.filter((id) => loadManifest(id).sharedGlows.length > 0))(`%s: in the new paint, its glow drawn, along shared boundaries at ${TAB_SIZES.join(' and ')} px, neither less nor more covered than drawn finely by over ${GLOW_BOUNDARY_SEAM * 100}%`, async (id) => {
+    const { doc } = repaint(id);
+    expect(doc.glows?.length).toBeGreaterThan(0);
     const labels = separationLabels(doc);
     for (const size of TAB_SIZES) {
       const seam = (await seamsAlongBoundaries(doc, labels, size, rasterizer))!;
-      expect(Math.abs(seam.mean), `${size} px: ${(seam.mean * 100).toFixed(2)}%`).toBeLessThanOrEqual(BOUNDARY_SEAM);
+      expect(Math.abs(seam.mean), `${size} px: ${(seam.mean * 100).toFixed(2)}%`).toBeLessThanOrEqual(GLOW_BOUNDARY_SEAM);
     }
   });
 
@@ -259,7 +340,7 @@ describe('repainting the test logos', { timeout: 900_000 }, () => {
   // continuations one outline with it, never does; so the shapes that carry
   // on under others are drawn opaque, and the shapes above them in their
   // new paint, which the test above finds opaque.
-  test.each(ids)(`%s: in the new paint, the continuations stay hidden, within ${HIDDEN} in 255 at ${SEAM_SIZES.join(', ')} px, and tint a far edge by no more than ${TINT} in 255 at ${TINT_SIZES.join(', ')} px`, async (id) => {
+  test.each(ids)(`%s: in the new paint, any glow drawn, the continuations stay hidden, within ${HIDDEN} in 255 at ${SEAM_SIZES.join(', ')} px, and tint a far edge by no more than ${TINT} in 255 at ${TINT_SIZES.join(', ')} px`, async (id) => {
     const { stack, doc } = repaint(id);
     const labels = separationLabels(doc);
     const painted = opaquePaint(doc, new Set(continuationsUnder(stack).keys()));

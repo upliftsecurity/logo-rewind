@@ -15,6 +15,7 @@ import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { svgToDocument } from '../svg/read.ts';
 import { labelColor } from '../timeline/picture.ts';
 import { instantiateVtracer, type WasmModule } from './vtracer-wasm.ts';
+import { withoutGlows } from '../model/glow.ts';
 
 export const TRACE = {
   /**
@@ -177,7 +178,7 @@ export function traceShapes(doc: LogoDocument, tracer: Tracer): LogoDocument {
   });
   const has = new Set(image.labels);
   return {
-    ...doc,
+    ...withoutGlows(doc),
     layers: [...doc.layers],
     gradients: [],
     shapes,
