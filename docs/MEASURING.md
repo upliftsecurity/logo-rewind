@@ -182,7 +182,12 @@ The colour target judges shapes painted in a solid colour or a simple fade:
 the umbrella's rule is that the best 2–3 stop linear, radial or elliptical
 fit reaches p95 10 or less. Which labels those are is passed in as
 `colorJudgedLabels`, taken from the fixture's manifest. Every shape is judged
-when it is left out. Phase 4b's paint fitting will apply the rule itself.
+when it is left out. Repainting applies the rule itself (see
+[DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Repainting"): a shape whose closest
+fill misses p95 10 is flagged `complex-shading`. A repainted logo's colour is
+judged on each shape its manifest marks solid or a simple fade, and on each
+shape it leaves undetermined that repainting doesn't flag
+(`colorJudgedLabels` in `packages/fixtures/src/repaint.ts`).
 
 ## Real geometry (`checkRealGeometry`)
 

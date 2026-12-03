@@ -33,3 +33,4 @@ export { SEPARATION_CORRECTIONS, framePoint, labelAt, separationLabels } from '.
 export { TRACE_BEHIND, TRACE_MEETS_TARGET, TRACE_TIME_SHARE, measureTrace, pixelShapes } from './trace.ts';
 export { ARC_ALONG_EDGE, FIT_BEHIND, FIT_TIME_SHARE, circularArcs, edgeOnCircle, fittedShape, wholeCircle, type EdgeOnCircle, type FittedArc } from './fit.ts';
 export { BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, TINT, TINT_SIZES, continuationsShow, sameRegion, sharedBoundaryPoints, type Hidden } from './stack.ts';
+export { REPAINT_TIME_SHARE, colorJudgedLabels, complexLabels, glowLabels, measureRepaint, opaquePaint, withPaintOf } from './repaint.ts';

@@ -139,6 +139,20 @@ connector) gets the same results.
   `unflag-lettering` steps change it by hand. The test logos' lettering is
   checked against their manifests in `packages/fixtures/test/fit.test.ts`
   and `apps/web/e2e/fit.spec.ts`.
+- **Repainting.** The `repaint` step (`repaintStep`, code in
+  `packages/engine/src/repaint/`) paints each fitted shape again with the
+  paint it has in the original (see [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md),
+  "Repainting"). It finds where each shape shows from the fitted outlines
+  (`cover.ts`: the pixel centres each outline covers, the shapes painted in
+  order), and there fits the shape's flat colour and its straight, circular
+  and oval gradients with separation's fitting (`separate/paint.ts`), each
+  stop now carrying an opacity. It keeps the simplest fill that meets the
+  colour target, or a fade a person can see. A shape a shading-order warning
+  names stays opaque and darkens, a shape others carry on under stays
+  opaque, and every other shape fades out where the original does. Shading
+  no 2–3 stop gradient draws is flagged `complex-shading`. The test logos
+  are repainted and checked in Node (`packages/fixtures/test/repaint.test.ts`)
+  against the limits in `packages/fixtures/src/repaint.ts`.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

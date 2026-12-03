@@ -31,6 +31,8 @@ export const PAINT = {
   FADE_MEAN_GAIN: 1,
   /** Gradients are fitted to pixels at least this opaque; fainter ones are only judged. */
   FIT_MIN_OPACITY: 0.5,
+  /** Fitted opacities are kept to multiples of this, so a shape opaque to within half of it is drawn opaque. */
+  OPACITY_STEP: 0.01,
 };
 
 /**
@@ -56,6 +58,17 @@ export interface PaintGlow {
 
 /** The paint kept for a shape: its flat colour when it is solid, otherwise the best gradient, in logo coordinates. */
 export type PaintFit = SolidPaint | Gradient;
+
+export interface FitOptions {
+  /**
+   * Fit each stop's opacity as well as its colour (repainting, #13): the
+   * opacity to the matte's, so the paint fades out where the shape does, over
+   * any background, and the colour to the shape's own. Each fit is then judged
+   * drawn at its own opacity. Without this every fit is opaque, and is judged
+   * drawn at the matte's opacity.
+   */
+  opacity?: boolean;
+}
 
 export interface FitResult {
   kind: PaintKind;
@@ -83,8 +96,22 @@ interface Samples {
   /**
    * Least-squares weight per pixel, when a glow lies over the shape: (1 − its
    * opacity)², as taking a glow out multiplies a pixel's error by 1 / (1 − opacity).
+   * When opacity is fitted too, also the pixel's opacity squared, as a colour
+   * error shows in proportion to it.
    */
   w: Float64Array | null;
+  /** When opacity is fitted: each pixel's opacity (from the matte), the target for the paint's. */
+  as: Float64Array | null;
+  /** ... and its least-squares weight, (1 − any glow's opacity)². */
+  wa: Float64Array | null;
+  /**
+   * How much an opacity error counts against a colour error: the squared
+   * distance between the shape's colour and the background (summed over
+   * channels), which an opacity error mixes in.
+   */
+  d2: number;
+  /** Whether fits are drawn at their own opacity (FitOptions.opacity), not the matte's. */
+  opacity: boolean;
   n: number;
 }
 
@@ -92,7 +119,8 @@ interface Samples {
  * Every `stride`th pixel of `inner` at least `minAlpha` opaque. `cs` holds
  * each one's colour with the background taken out (the original colour where
  * the pixel is opaque), then any glow (not clamped, and weighted by how much
- * of the shape shows through it); `labs` the original's colour.
+ * of the shape shows through it); `labs` the original's colour. With
+ * `opacity`, each pixel's opacity is a target too (see Samples).
  */
 function samples(
   img: { width: number; data: Uint8ClampedArray },
@@ -102,6 +130,8 @@ function samples(
   stride: number,
   matte?: PaintMatte,
   minAlpha = 0,
+  opacity = false,
+  d2 = 0,
 ): Samples {
   const px: number[] = [];
   const cs: number[] = [];
@@ -137,7 +167,11 @@ function samples(
     background: bg,
     glow: matte?.glow ? Float64Array.from(glow) : null,
     glowColor: G,
-    w: matte?.glow ? Float64Array.from(glow, (o) => (1 - o) ** 2) : null,
+    w: opacity ? Float64Array.from(alpha, (a, k) => a * a * (1 - glow[k]!) ** 2) : matte?.glow ? Float64Array.from(glow, (o) => (1 - o) ** 2) : null,
+    as: opacity ? Float64Array.from(alpha) : null,
+    wa: opacity ? Float64Array.from(glow, (o) => (1 - o) ** 2) : null,
+    d2,
+    opacity,
     n: px.length / 2,
   };
 }
@@ -169,14 +203,54 @@ function solve(Ain: ArrayLike<number>, bin: ArrayLike<number>, k: number): numbe
   return x;
 }
 
-/** Colours to fit (r, g, b per pixel), each with a weight when they have one. */
-type Targets = { cs: Float64Array; w: Float64Array | null };
+/**
+ * Colours to fit (r, g, b per pixel), each with a weight when they have one;
+ * and, when opacity is fitted too, opacities with their own weights, whose
+ * error counts `d2` times.
+ */
+type Targets = { cs: Float64Array; w: Float64Array | null; as?: Float64Array | null; wa?: Float64Array | null; d2?: number };
 
 /**
  * Least squares of each colour channel against [1, t] (no `tm`) or the hinge
- * [1, t, max(0, t − tm)]: the coefficients per channel and the summed squared error.
+ * [1, t, max(0, t − tm)]: the coefficients per channel and the summed squared
+ * error. With opacities to fit, a fourth channel, the opacity's.
  */
 function fitLine(ts: Float64Array, X: Targets, tm?: number): { coef: number[][]; sse: number } {
+  const colour = fitColourLine(ts, X, tm);
+  if (!X.as) return colour;
+  const k = tm === undefined ? 2 : 3;
+  const A = new Float64Array(9);
+  const b = new Float64Array(3);
+  let aa = 0;
+  for (let i = 0; i < ts.length; i++) {
+    const t = ts[i]!;
+    const f2 = k === 3 ? Math.max(0, t - tm!) : 0;
+    const wi = X.wa![i]!;
+    const v = X.as[i]!;
+    A[0]! += wi;
+    A[1]! += wi * t;
+    A[2]! += wi * f2;
+    A[4]! += wi * t * t;
+    A[5]! += wi * t * f2;
+    A[8]! += wi * f2 * f2;
+    b[0]! += wi * v;
+    b[1]! += wi * t * v;
+    b[2]! += wi * f2 * v;
+    aa += wi * v * v;
+  }
+  A[3] = A[1]!;
+  A[6] = A[2]!;
+  A[7] = A[5]!;
+  const M = k === 2 ? [A[0]!, A[1]!, A[3]!, A[4]!] : Array.from(A);
+  const rhs = Array.from(b.subarray(0, k));
+  const x = solve(M, rhs, k);
+  let fit = 0;
+  for (let j = 0; j < k; j++) fit += x[j]! * rhs[j]!;
+  return { coef: [...colour.coef, x], sse: colour.sse + (X.d2 ?? 1) * (aa - fit) };
+}
+
+/** fitLine's colour channels. */
+function fitColourLine(ts: Float64Array, X: Targets, tm?: number): { coef: number[][]; sse: number } {
   const { cs, w } = X;
   const k = tm === undefined ? 2 : 3;
   const A = new Float64Array(9);
@@ -289,18 +363,36 @@ export function nelderMead(f: (x: number[]) => number, x0: number[], steps: numb
 
 const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 
-/** Stops at t0, the hinge (if any) and t1, offsets mapped by `offset(t)`. */
+/** An opacity as a fit gives it, kept to 0..1 and to the nearest OPACITY_STEP. */
+export function fittedOpacity(v: number): number {
+  return Math.max(0, Math.min(1, Math.round(v / PAINT.OPACITY_STEP) * PAINT.OPACITY_STEP));
+}
+
+/**
+ * Stops at t0, the hinge (if any) and t1, offsets mapped by `offset(t)`; each
+ * opaque, or at the fourth channel's opacity when the fit has one.
+ */
 function stopsFrom(coef: number[][], t0: number, t1: number, tm: number | undefined, offset: (t: number) => number): GradientStop[] {
-  const at = (t: number): Color => {
-    const v = coef.map((c) => c[0]! + c[1]! * t + (c.length > 2 ? c[2]! * Math.max(0, t - tm!) : 0));
-    return { r: clamp8(v[0]!), g: clamp8(v[1]!), b: clamp8(v[2]!) };
-  };
+  const at = (t: number): number[] => coef.map((c) => c[0]! + c[1]! * t + (c.length > 2 ? c[2]! * Math.max(0, t - tm!) : 0));
   const ts = tm === undefined ? [t0, t1] : [t0, tm, t1];
-  return ts.map((t) => ({ offset: Math.max(0, Math.min(1, offset(t))), color: at(t), opacity: 1 }));
+  return ts.map((t) => {
+    const v = at(t);
+    return { offset: Math.max(0, Math.min(1, offset(t))), color: { r: clamp8(v[0]!), g: clamp8(v[1]!), b: clamp8(v[2]!) }, opacity: v.length > 3 ? fittedOpacity(v[3]!) : 1 };
+  });
 }
 
 /** A gradient's colour at a point in logo coordinates (SVG's pad spread). */
 export function gradientAt(g: Gradient, x: number, y: number, inverse?: Matrix): [number, number, number] {
+  const [r, gr, b] = gradientRgbaAt(g, x, y, inverse);
+  return [r, gr, b];
+}
+
+/**
+ * A gradient's colour and opacity at a point in logo coordinates (SVG's pad
+ * spread), each interpolated between the stops on its own, as the Node
+ * rasterizer (Skia) draws SVG gradients.
+ */
+export function gradientRgbaAt(g: Gradient, x: number, y: number, inverse?: Matrix): [number, number, number, number] {
   let p = { x, y };
   if (g.transform) p = applyToPoint(inverse ?? invert(g.transform), p);
   let t: number;
@@ -312,22 +404,28 @@ export function gradientAt(g: Gradient, x: number, y: number, inverse?: Matrix):
     t = Math.hypot(p.x - g.cx, p.y - g.cy) / g.r;
   }
   const s = g.stops;
-  const rgb = (c: Color): [number, number, number] => [c.r, c.g, c.b];
-  if (t <= s[0]!.offset) return rgb(s[0]!.color);
+  const rgba = (st: GradientStop): [number, number, number, number] => [st.color.r, st.color.g, st.color.b, st.opacity];
+  if (t <= s[0]!.offset) return rgba(s[0]!);
   for (let k = 1; k < s.length; k++) {
     if (t <= s[k]!.offset) {
       const a = s[k - 1]!;
       const b = s[k]!;
       const u = (t - a.offset) / (b.offset - a.offset || 1);
-      return [a.color.r + u * (b.color.r - a.color.r), a.color.g + u * (b.color.g - a.color.g), a.color.b + u * (b.color.b - a.color.b)];
+      return [
+        a.color.r + u * (b.color.r - a.color.r),
+        a.color.g + u * (b.color.g - a.color.g),
+        a.color.b + u * (b.color.b - a.color.b),
+        a.opacity + u * (b.opacity - a.opacity),
+      ];
     }
   }
-  return rgb(s[s.length - 1]!.color);
+  return rgba(s[s.length - 1]!);
 }
 
 /**
  * Mean and 95th percentile of CIEDE2000 between a paint, with any glow laid
- * over it and drawn at the samples' opacity, and the samples.
+ * over it and drawn at the samples' opacity (or its own, when opacity is
+ * fitted), and the samples.
  */
 function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
   const d = new Float64Array(S.n);
@@ -335,10 +433,19 @@ function score(fit: PaintFit, S: Samples): { mean: number; p95: number } {
   const bg = S.background;
   let sum = 0;
   for (let i = 0; i < S.n; i++) {
-    let c = fit.kind === 'solid' ? [fit.color.r, fit.color.g, fit.color.b] : gradientAt(fit, S.px[i * 2]!, S.px[i * 2 + 1]!, inverse);
+    let own = 1;
+    let c: number[];
+    if (fit.kind === 'solid') {
+      c = [fit.color.r, fit.color.g, fit.color.b];
+      own = fit.opacity;
+    } else {
+      const v = gradientRgbaAt(fit, S.px[i * 2]!, S.px[i * 2 + 1]!, inverse);
+      c = [v[0], v[1], v[2]];
+      own = v[3];
+    }
     const o = S.glow ? S.glow[i]! : 0;
     if (o > 0) c = c.map((v, k) => v + o * (S.glowColor[k]! - v));
-    const a = S.alpha ? S.alpha[i]! : 1;
+    const a = S.opacity ? own : S.alpha ? S.alpha[i]! : 1;
     if (a < 1) c = c.map((v, k) => bg[k]! + a * (v - bg[k]!));
     c = c.map(Math.round);
     const lab = rgbToLab(c[0]!, c[1]!, c[2]!);
@@ -367,7 +474,9 @@ const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, ov
  * FADE_MEAN_GAIN or more, else a fade. A solid shape keeps its flat colour.
  * With a matte, each fit is drawn at the shape's opacity over the background
  * before it is judged, under any glow the matte gives: then `flat` is the
- * shape's own colour, with the glow taken out.
+ * shape's own colour, with the glow taken out. With `options.opacity`, each
+ * fit carries its own opacity instead (FitOptions), and the flat colour is
+ * drawn at the shape's mean opacity.
  */
 export function fitPaint(
   img: { width: number; height: number; data: Uint8ClampedArray },
@@ -375,6 +484,7 @@ export function fitPaint(
   label: number,
   flat: Color,
   matte?: PaintMatte,
+  options: FitOptions = {},
 ): FitResult {
   const { width: w, height: h } = img;
   const mask = new Uint8Array(w * h);
@@ -401,12 +511,18 @@ export function fitPaint(
   const searchStride = stride(PAINT.SEARCH_STRIDE, PAINT.MAX_SEARCH);
   const scoreStride = stride(PAINT.SCORE_STRIDE, PAINT.MAX_SCORE);
   // Geometry is searched and colours fitted on pixels opaque enough to show
-  // their colour; every pixel inside is judged.
-  const minAlpha = matte ? PAINT.FIT_MIN_OPACITY : 0;
-  let fitSet = samples(img, inner, w, h, scoreStride, matte, minAlpha);
-  if (fitSet.n < 20) fitSet = samples(img, inner, w, h, scoreStride, matte);
-  const search = samples(img, inner, w, h, searchStride, matte, minAlpha);
-  const scoreSet = matte ? samples(img, inner, w, h, scoreStride, matte) : fitSet;
+  // their colour; every pixel inside is judged. Fitting opacity too, every
+  // pixel counts, its colour in proportion to its opacity. A shape opaque at
+  // every pixel inside fits as one with no opacity to fit: the same fits, sooner.
+  let opacity = false;
+  if (options.opacity && matte) for (let i = 0; i < w * h && !opacity; i++) opacity = inner[i] === 1 && matte.alpha[i]! < 1;
+  const minAlpha = matte && !opacity ? PAINT.FIT_MIN_OPACITY : 0;
+  const bg = matte?.background ?? { r: 0, g: 0, b: 0 };
+  const d2 = opacity ? Math.max(1, (flat.r - bg.r) ** 2 + (flat.g - bg.g) ** 2 + (flat.b - bg.b) ** 2) : 0;
+  let fitSet = samples(img, inner, w, h, scoreStride, matte, minAlpha, opacity, d2);
+  if (fitSet.n < 20) fitSet = samples(img, inner, w, h, scoreStride, matte, 0, opacity, d2);
+  const search = samples(img, inner, w, h, searchStride, matte, minAlpha, opacity, d2);
+  const scoreSet = matte ? samples(img, inner, w, h, scoreStride, matte, 0, opacity, d2) : fitSet;
   const S = search.n >= 20 ? search : fitSet;
   const T = new Float64Array(S.n);
   const TS = new Float64Array(scoreSet.n);
@@ -414,7 +530,17 @@ export function fitPaint(
   const candidates: FitResult['candidates'] = [];
   const add = (name: string, fit: PaintFit) => candidates.push({ name, fit, ...score(fit, scoreSet) });
 
-  add('flat', { kind: 'solid', color: { r: flat.r, g: flat.g, b: flat.b }, opacity: 1 });
+  let flatOpacity = 1;
+  if (opacity) {
+    let sw = 0;
+    let sa = 0;
+    for (let i = 0; i < fitSet.n; i++) {
+      sw += fitSet.wa![i]!;
+      sa += fitSet.wa![i]! * fitSet.as![i]!;
+    }
+    flatOpacity = sw > 0 ? fittedOpacity(sa / sw) : 1;
+  }
+  add('flat', { kind: 'solid', color: { r: flat.r, g: flat.g, b: flat.b }, opacity: flatOpacity });
 
   // Straight: the direction searched for each colour count.
   const setLinear = (ts: Float64Array, X: Samples, deg: number) => {

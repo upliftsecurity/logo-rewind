@@ -49,9 +49,10 @@ manifest and decodes the image.
 
 `paint` is `solid`, `simple-fade` or `complex-shading` (shading v1 is
 expected to flag rather than rebuild), or `undetermined` when the image
-can't tell which, with a `paintNote` saying why. Until phase 4b can tell
-paint kinds apart itself, the measuring tools judge the colour of every
-shape but complex shading: `colorJudgedShapes(manifest)` lists them.
+can't tell which, with a `paintNote` saying why. The measuring tools judge
+the colour of every shape but complex shading: `colorJudgedShapes(manifest)`
+lists them. A repainted logo is judged as repainting reads its shapes (see
+[MEASURING.md](../../docs/MEASURING.md), "Colour").
 
 Over the knot's black background, a band darkening to black looks the same
 as a band fading out, and for some bands the reading decides the paint kind.
