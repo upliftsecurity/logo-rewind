@@ -129,6 +129,14 @@ connector) gets the same results.
   its anchor points off the runs the measuring tools read. The test logos
   are stacked and checked in Node (`packages/fixtures/test/stack.test.ts`)
   against the limits in `packages/fixtures/src/stack.ts`.
+- **Lettering.** The fit also finds the lettering (`lettering.ts`; see
+  [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Lettering"): rows of
+  letter-sized shapes on one baseline, measured by their boxes on the label
+  map, with small parts such as an i's dot. Each line of text becomes a
+  region flagged `lettering`. Its letters are fitted like any other outline;
+  the flag tells later phases to leave them alone. The `flag-lettering` and
+  `unflag-lettering` steps change it by hand. The test logos' lettering is
+  checked against their manifests in `packages/fixtures/test/fit.test.ts`.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

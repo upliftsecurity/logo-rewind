@@ -5,16 +5,20 @@
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import {
+  LETTERING_FLAG,
   POINT_TARGET,
+  StepRegistry,
   arcToCenter,
   baselinePoints,
   checkRealGeometry,
   countPoints,
   documentToSvg,
   fitStep,
+  flagLetteringStep,
   ownGradientToLogoSpace,
   svgToDocument,
   traceStep,
+  unflagLetteringStep,
   validateDocument,
   type LogoDocument,
   type OverlayReport,
@@ -164,7 +168,7 @@ function iris(doc: LogoDocument, id: string): void {
 describe('fitting the test logos', { timeout: 600_000 }, () => {
   const ids = fixtureIds();
 
-  test.each(ids)('%s: every shape keeps its id, order, label, flat colour and paint, and the layers, gradients and regions stay', (id) => {
+  test.each(ids)('%s: every shape keeps its id, order, label, flat colour and paint, and the layers, gradients and regions other than lettering stay', (id) => {
     const { traced, doc } = fit(id);
     expect(validateDocument(doc)).toEqual([]);
     expect(doc.shapes.map((s) => [s.id, s.order, s.labelId, s.flat])).toEqual(traced.shapes.map((s) => [s.id, s.order, s.labelId, s.flat]));
@@ -172,7 +176,32 @@ describe('fitting the test logos', { timeout: 600_000 }, () => {
     expect(doc.layers.length).toBe(traced.layers.length);
     doc.layers.forEach((l, i) => expect(l).toBe(traced.layers[i]));
     expect(doc.gradients).toEqual(traced.gradients);
-    expect(doc.regions).toEqual(traced.regions);
+    expect(traced.regions.filter((r) => r.flags.includes(LETTERING_FLAG))).toEqual([]);
+    expect(doc.regions.filter((r) => !r.flags.includes(LETTERING_FLAG))).toEqual(traced.regions);
+  });
+
+  test.each(ids)("%s: the shapes flagged as lettering are the manifest's letters, one line of them", (id) => {
+    const { doc } = fit(id);
+    const { manifest } = separation(id);
+    const lines = doc.regions.filter((r) => r.flags.includes(LETTERING_FLAG));
+    const letters = (manifest.lettering?.shapes ?? []).map((name) => fittedShape(doc, manifest, name).id);
+    expect(lines.flatMap((r) => r.shapeIds).sort()).toEqual([...new Set(letters)].sort());
+    expect(lines).toHaveLength(manifest.hasLettering ? 1 : 0);
+  });
+
+  test("flagging and unflagging lettering by hand are steps that replay: Kansei's i-dot taken out of its line and put back", () => {
+    const id = 'concept-c-kansei';
+    const { doc } = fit(id);
+    const dot = fittedShape(doc, separation(id).manifest, 'letter-i-dot');
+    const [line] = doc.regions.filter((r) => r.flags.includes(LETTERING_FLAG));
+    const steps = new StepRegistry().register(flagLetteringStep).register(unflagLetteringStep);
+    const out = steps.apply('unflag-lettering', { shapes: [dot.id] }, doc, `${id}-unflagged`);
+    expect(out.document.regions.find((r) => r.id === line!.id)!.shapeIds).toEqual(line!.shapeIds.filter((s) => s !== dot.id));
+    const back = steps.apply('flag-lettering', { shapes: [dot.id] }, out.document, `${id}-flagged`);
+    expect(back.document.regions).toEqual(doc.regions);
+    expect(steps.label(back.step.kind, back.step.params, back.document)).toBe(`Flagged shape ${dot.labelId} as lettering`);
+    expect(steps.replay(out.step, doc).regions).toEqual(out.document.regions);
+    expect(steps.replay(back.step, out.document).regions).toEqual(doc.regions);
   });
 
   test.each(ids)(`%s: at most ${POINT_TARGET.MAX_SHARE * 100}% of the point baseline`, (id) => {

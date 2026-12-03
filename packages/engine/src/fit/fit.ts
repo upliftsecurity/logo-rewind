@@ -5,7 +5,8 @@
 // as arcs (features.ts), other circular stretches between corners as arcs,
 // and the rest as the fewest lines and cubic Béziers within tolerance
 // (draw.ts), joined smoothly except where the outline turns a corner
-// (knots.ts).
+// (knots.ts). The lettering is found afresh as the shapes are fitted
+// (lettering.ts).
 import { ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
 import { transformGeometry } from '../model/transform-geometry.ts';
@@ -22,6 +23,7 @@ import { alignSmoothPairs, classifyPieces, concentricArcs, placeKnots, positionK
 import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
 import { balanceDepths } from './balance.ts';
+import { findLettering } from './lettering.ts';
 import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type StackNote, type StackOrder } from './stack.ts';
 import type { ChainWork } from './work.ts';
 
@@ -221,9 +223,10 @@ export interface FitAndStack {
 
 /**
  * Fits the traced shapes' outlines to the document's shape-label map: each
- * shape with a label keeps everything but its outline. Layers, gradients and
- * regions stay as they are. Each shape below another carries on under it
- * (stacking); the cut shapes and the continuations come back too.
+ * shape with a label keeps everything but its outline. The lettering is found
+ * afresh (findLettering); layers, gradients and other regions stay as they
+ * are. Each shape below another carries on under it (stacking); the cut
+ * shapes and the continuations come back too.
  */
 export function fitAndStack(doc: LogoDocument): FitAndStack {
   const layer = tracedLabels(doc);
@@ -231,9 +234,11 @@ export function fitAndStack(doc: LogoDocument): FitAndStack {
   if (!doc.shapes.some((s) => s.labelId !== undefined)) throw new FitError('Trace the logo before fitting its shapes.');
   const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
   const fitted = fitOutlines(layer, edges, stackOrder(doc));
+  const regions = findLettering(doc);
   const withOutlines = (outlines: Map<number, Geometry>): LogoDocument => ({
     ...doc,
     layers: [...doc.layers],
+    regions,
     shapes: doc.shapes.map((s) => {
       const geometry = s.labelId === undefined ? undefined : outlines.get(s.labelId);
       return geometry ? { ...s, geometry, paint: repaint(s, geometry) } : s;
