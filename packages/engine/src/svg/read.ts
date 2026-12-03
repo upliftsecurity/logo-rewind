@@ -2,7 +2,6 @@ import type {
   AcceptedSuggestion,
   Color,
   Constraint,
-  ConstraintKind,
   Geometry,
   Glow,
   Gradient,
@@ -12,6 +11,7 @@ import type {
   LogoDocument,
   Matrix,
   Paint,
+  PieceConstraintKind,
   PieceRef,
   RasterLayer,
   Region,
@@ -19,6 +19,7 @@ import type {
   Shape,
   SharedGradient,
   SolidPaint,
+  SymmetryConstraint,
 } from '../model/types.ts';
 import { parseCssColor } from '../model/color.ts';
 import { rotationCenter } from '../model/geometry.ts';
@@ -354,6 +355,12 @@ class Reader {
         for (const c of el.children) {
           if (c.type !== 'element' || !this.isLr(c, 'constraint')) continue;
           const kind = c.attributes.get('kind') ?? '';
+          if (kind === 'mirror' || kind === 'turn') {
+            const s = readSymmetry(kind, c.attributes);
+            if (s) constraints.push(s);
+            else ok = false;
+            continue;
+          }
           const pieces = (c.attributes.get('pieces') ?? '').split(',').map((part) => {
             const v = part.trim().split(/\s+/).map(Number);
             return v.length === 4 && v.every(Number.isFinite) ? { labels: [v[0]!, v[1]!] as [number, number], at: { x: v[2]!, y: v[3]! } } : null;
@@ -367,7 +374,7 @@ class Reader {
             const angle = Number(c.attributes.get('angle'));
             if (angle !== 0 && angle !== 45 && angle !== 90 && angle !== 135) ok = false;
             else constraints.push({ kind, angle, pieces: ps });
-          } else constraints.push({ kind: kind as Exclude<ConstraintKind, 'direction'>, pieces: ps });
+          } else constraints.push({ kind: kind as PieceConstraintKind, pieces: ps });
         }
         if (!ok || !constraints.length) {
           this.warn(`The accepted suggestion "${id ?? '?'}" is incomplete or of an unknown kind and was left out`);
@@ -889,6 +896,24 @@ class Reader {
     const avg = (k: 'r' | 'g' | 'b') => Math.round(g.stops.reduce((sum, s) => sum + s.color[k], 0) / g.stops.length);
     return { kind: 'solid', color: { r: avg('r'), g: avg('g'), b: avg('b') }, opacity: 1 };
   }
+}
+
+/**
+ * A symmetry from its attributes: `axis` (a mirror's) or `angle` (a turn's),
+ * and `shapes`, its orbits separated by commas, the groups of an orbit by
+ * bars, a group's labels by spaces. Null where any is missing or malformed.
+ */
+function readSymmetry(kind: 'mirror' | 'turn', attrs: Map<string, string>): SymmetryConstraint | null {
+  const shapes = (attrs.get('shapes') ?? '').split(',').map((orbit) =>
+    orbit.split('|').map((group) => group.trim().split(/\s+/).filter(Boolean).map(Number)),
+  );
+  if (shapes.some((orbit) => orbit.some((group) => !group.length || group.some((l) => !Number.isInteger(l))))) return null;
+  if (kind === 'mirror') {
+    const axis = attrs.get('axis');
+    return axis === 'vertical' || axis === 'horizontal' ? { kind, axis, shapes } : null;
+  }
+  const angle = Number(attrs.get('angle'));
+  return angle === 90 || angle === 180 ? { kind, angle, shapes } : null;
 }
 
 function gradientsEqual(a: Gradient, b: Gradient): boolean {

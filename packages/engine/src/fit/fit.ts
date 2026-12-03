@@ -27,7 +27,8 @@ import { findLettering } from './lettering.ts';
 import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type Reach, type StackNote, type StackOrder } from './stack.ts';
 import { fillOutlines, type FilledOutlines } from './fill.ts';
 import { SolveError, applyConstraints, type SolveInput } from './solve.ts';
-import type { ChainWork } from './work.ts';
+import { applySymmetry } from './symmetry.ts';
+import type { ChainWork, Feature } from './work.ts';
 
 export { FIT, FitError } from './params.ts';
 
@@ -191,7 +192,11 @@ function touching(map: FilledOutlines, w: number, h: number): Set<string> {
 }
 
 /** A label map's boundaries, each fitted once; `m` places the map's pixels in logo coordinates. Solved, `base` is the drawing as fitted. */
-export function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer, solve?: SolveInput): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[] } {
+export function fitBoundaries(
+  layer: LabelLayer,
+  edges?: EdgesLayer,
+  solve?: SolveInput,
+): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[] } {
   const { width: w, height: h } = layer;
   const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
   const g = boundaryGraph(data, w, h);
@@ -216,9 +221,14 @@ export function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer, solve?: Sol
   positionKnots(g, work);
   const drawn = work.map((cw, c) => drawChain(g, cw, c));
   const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
-  if (!solve?.constraints.length) return { data, g, work, drawn, m };
+  if (!solve?.constraints.length) return { data, g, work, features, drawn, m };
+  if (solve.constraints.some((c) => c.kind === 'mirror' || c.kind === 'turn')) {
+    // Symmetries: the units drawn from their copies; chains whose knots moved, again.
+    const sym = applySymmetry(g, work, features, smooth, m, solve);
+    return { data, g, work, features, drawn: drawn.map((d, c) => sym.drawn.get(c) ?? (sym.dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
+  }
   const dirty = applyConstraints(g, work, features, smooth, m, solve);
-  return { data, g, work, drawn: drawn.map((d, c) => (dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
+  return { data, g, work, features, drawn: drawn.map((d, c) => (dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
 }
 
 /**
