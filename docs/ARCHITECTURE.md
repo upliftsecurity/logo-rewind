@@ -180,6 +180,26 @@ connector) gets the same results.
   to where two cross, or onto a line or arc the fit drew itself next to them,
   and the curves between are fitted again (`draw.ts`); two lines less than
   20° apart don't move a knot to where they cross, but onto the solved one.
+  Widths (`fit/widths.ts`) hold two lines parallel and two circles
+  concentric in the solve itself; a side drawn as curves keeps the width
+  after it, its facing samples moved onto the other side carried out by the
+  width (or both sides onto their middle line carried out by half of it) and
+  drawn again through them closely. Each stretch so held is reported, with
+  its width and the constraint and pair holding it (`held` on
+  `solveAndStack`'s result). A centre moved onto a line or curve is solved
+  after the curves it moves onto. Rounded corners (`fit/corners.ts`) are
+  made arcs after the rest of the solve, between the lines either side as
+  drawn, a straight tail of the corner's own piece split off as a line
+  where it runs on to a sharp corner. Missing gaps (`fit/gaps.ts`) are cut
+  into the label map before anything is fitted, from its boundaries alone,
+  and both gaps held one width as a width constraint holds them, the shape
+  behind's edges following the front shape's. The map is fitted uncut too:
+  a piece of the cut fit that the cut and the solve both leave as they were
+  is drawn as the uncut fit draws it, and the stacking takes its depths
+  from the uncut fit. Centring (`fit/centred.ts`) comes after everything:
+  the shapes it moves are drawn as solved, shifted, with the stretches
+  solving reports on them, and their pixels move on the label map the
+  whole pixels nearest the shift.
   Symmetries (`fit/symmetry.ts`) come first: each one's line or centre is
   the one the boundaries it pairs best fit, shared where two lie close. The
   boundaries it pairs are walked as paths and cut where they cross from one
@@ -190,7 +210,10 @@ connector) gets the same results.
   curve, lie where the copies' do on average, where every copy has one; and
   the averaged stretches are solved with the other constraints, their pieces
   tied across the wedge's lines. Every copy is then drawn as the wedge's
-  drawing mapped (`fit/drawing.ts`), cut where another shape's line cuts it.
+  drawing mapped (`fit/drawing.ts`), cut where another shape's line cuts it;
+  where the other constraints moved the wedge's drawing, each boundary's
+  samples move with it first, so a stretch's copy is found as the symmetry
+  alone would find it.
   A junction outside the wedge where the same boundaries meet as at one
   inside it, within 24 label px, is that one's copy. A boundary with no
   partner keeps its own fit; where one has none anywhere along it, its
@@ -213,7 +236,10 @@ connector) gets the same results.
   (`packages/fixtures/test/solve.test.ts`), against the limits in
   `packages/fixtures/src/solve.ts` and, for symmetries, the places #7 says
   have no partner and how much the solve may keep as fitted
-  (`packages/fixtures/src/symmetry.ts`).
+  (`packages/fixtures/src/symmetry.ts`); widths, corners, centres moved
+  onto a line or curve, centring and missing gaps are measured on the cut
+  outlines (`packages/fixtures/src/placement.ts`), a width along curves on
+  the stretches the solve says it holds, but where a symmetry keeps the fit.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

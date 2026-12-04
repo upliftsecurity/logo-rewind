@@ -15,10 +15,11 @@ import { localBounds } from '../model/geometry.ts';
 import { IDENTITY, multiply } from '../model/matrix.ts';
 import type { StepKind } from '../model/step.ts';
 import { typedToPath } from '../model/transform-geometry.ts';
-import type { AcceptedSuggestion, Bounds, EdgesLayer, Geometry, Gradient, LabelLayer, LogoDocument, Matrix, Paint, Shape } from '../model/types.ts';
+import type { AcceptedSuggestion, Bounds, EdgesLayer, Geometry, Gradient, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
 import { fitOutlines } from '../fit/fit.ts';
 import { LETTERING_FLAG } from '../fit/lettering.ts';
 import { SolveError, type SolveInput } from '../fit/solve.ts';
+import type { HeldStretch } from '../fit/widths.ts';
 import type { StackOrder } from '../fit/stack.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
@@ -122,6 +123,15 @@ export interface SolveAndStack {
   labels: LabelLayer;
   /** Where the set's symmetries pair a boundary with nothing, so it keeps its own fit: those stretches of the cut outlines, each an open contour, in logo coordinates; null where the set has no symmetry. */
   own: Geometry | null;
+  /**
+   * The stretches drawn as curves that the set's widths hold one width from
+   * the other side of their band or gap, in logo coordinates: each one's
+   * points, the other side's, the width, and the constraint and pair (its
+   * index among the constraint's pairs) holding it (fit/widths.ts). A missing
+   * gap's constraint is a width of its own, not in the set: its two pairs are
+   * the gap there was and the one it cuts.
+   */
+  held: HeldStretch[];
 }
 
 /**
@@ -187,7 +197,7 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
       return c ? [s, { ...follow(original, c, maps.get(s.id)!), id: `${s.id}-continuations`, order: s.order + 0.5 }] : [s];
     }),
   };
-  return { stacked, cut, pieces, labels: { ...layer, data: after.map }, own: after.own };
+  return { stacked, cut, pieces, labels: { ...layer, data: after.map }, own: after.own, held: after.held };
 }
 
 /** The document with its shapes' outlines solved with `set` in place of the accepted suggestions it has (solveAndStack). */

@@ -9,6 +9,7 @@
 // (lettering.ts).
 import { ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
+import { applyToPoint } from '../model/matrix.ts';
 import { transformGeometry } from '../model/transform-geometry.ts';
 import type { Contour, EdgesLayer, Geometry, Gradient, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
 import { LabelContractError, frameFromLabels, labelsOnFrame } from '../measure/frame.ts';
@@ -28,7 +29,10 @@ import { findLettering } from './lettering.ts';
 import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type Reach, type StackNote, type StackOrder } from './stack.ts';
 import { fillOutlines, type FilledOutlines } from './fill.ts';
 import { SolveError, applyConstraints, type SolveInput } from './solve.ts';
+import { followDrawing, type HeldStretch } from './widths.ts';
 import { applySymmetry } from './symmetry.ts';
+import { centreShapes, shiftDrawing } from './centred.ts';
+import { cutMissingGaps, keptPieces } from './gaps.ts';
 import type { ChainWork, Feature } from './work.ts';
 
 export { FIT, FitError } from './params.ts';
@@ -51,6 +55,8 @@ export interface FittedOutlines {
   continuations: Map<number, Geometry>;
   /** Where the solve's symmetries pair a boundary with nothing, so it keeps its own fit: each such stretch of the cut outlines as an open contour, in logo coordinates; null without symmetries. */
   own: Geometry | null;
+  /** The stretches drawn as curves that widths hold one width from the other side (widths.ts), in logo coordinates: each one's points, the other side's, the width, and the constraint and pair holding it. */
+  held: HeldStretch[];
 }
 
 /** What fitting draws besides each shape's own outlines. */
@@ -69,23 +75,25 @@ export interface FitOptions {
  */
 export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number, options: FitOptions = {}): FittedOutlines {
   const { width: w, height: h } = layer;
-  const { data: fitted, g, work, drawn, m, base, own: ownParts } = fitBoundaries(layer, edges, options.solve);
+  const { data: fitted, g, work, drawn, m, base, own: ownParts, held: heldParts, moved, asFitted, uncut } = fitBoundaries(layer, edges, options.solve);
+  const toLogo = (p: Point) => applyToPoint(m, p);
+  const held = (heldParts ?? []).map((h) => ({ ...h, pts: h.pts.map(toLogo), other: h.other.map(toLogo), width: h.width * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) }));
   const own = ownParts ? transformGeometry({ kind: 'path', contours: ownParts.map((d) => ({ start: d.start, segments: d.segs.map((x) => x.seg), closed: false })), fillRule: 'nonzero' }, m) : null;
   const cut = cutOutlines(g, work, drawn, m, base ? (c) => drawn[c] !== base[c] : () => false);
   const groups = (options.groups ?? []).map((labels) => groupOutline(g, drawn, m, labels));
   // Solved, the outlines are stacked on the map as they draw it: the fitted
   // map where they haven't moved, and drawn afresh where they have.
-  const data = base ? solvedMap(g, base, drawn, fitted, w, h, options.solve!) : fitted;
+  const data = base ? solvedMap(g, base, drawn, fitted, w, h, options.solve!, asFitted ?? base) : fitted;
   const notes: StackNote[] = [];
   const depths = new Map<string, number>();
   const continuations = new Map<number, Geometry>();
-  if (!order) return { cut, stacked: cut, notes, depths, continuations, groups, map: data, own };
+  if (!order) return { cut, stacked: cut, notes, depths, continuations, groups, map: data, own, held };
 
   // Each shape below another carries on under it, its own boundaries with anything else drawn as fitted.
   const stacked = new Map(cut);
   const inWindow = (r: { x0: number; y0: number; w: number; h: number }, a: Point, b: Point) => Math.max(a.x, b.x) >= r.x0 && Math.min(a.x, b.x) <= r.x0 + r.w && Math.max(a.y, b.y) >= r.y0 && Math.min(a.y, b.y) <= r.y0 + r.h;
   /** Where each shape others cover may carry on, on a map with its drawing, the fit's lines and the runs measured near it; and the logo's box. */
-  const reaches = (map: Uint16Array, d: ChainDrawing[], runLayer: LabelLayer, share: (lower: number, upper: number) => number) => {
+  const reaches = (map: Uint16Array, d: ChainDrawing[], runLayer: LabelLayer, share: (lower: number, upper: number) => number, gr: BoundaryGraph = g) => {
     const boxes = labelBoxes(map, w, h);
     let x0 = w, y0 = h, x1 = 0, y1 = 0;
     for (const b of boxes.values()) [x0, y0, x1, y1] = [Math.min(x0, b.x0), Math.min(y0, b.y0), Math.max(x1, b.x1), Math.max(y1, b.y1)];
@@ -101,9 +109,9 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
     }
     const measured = measuredRuns(runLayer);
     const out: { label: number; r: Reach; covered: (other: number) => boolean }[] = [];
-    for (const [label, loops] of g.outlines) {
+    for (const [label, loops] of gr.outlines) {
       const covered = (other: number) => other !== 0 && order.above(other, label) && order.opaque(other);
-      if (!loops.some((loop) => loop.some((u) => covered(u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left)))) continue;
+      if (!loops.some((loop) => loop.some((u) => covered(u.reversed ? gr.chains[u.chain]!.right : gr.chains[u.chain]!.left)))) continue;
       const r = reachOf(label, map, w, h, boxes.get(label)!, longer, order, (upper) => share(label, upper));
       if (!r) continue;
       r.lines = runLines.filter(({ a, b }) => inWindow(r, a, b));
@@ -114,12 +122,14 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
   };
   // Solved, each shape carries on at the depths the fit balanced on the map as
   // fitted, so the depths depend on the map alone and a shape the solve leaves
-  // alone stacks as fitting stacks it.
+  // alone stacks as fitting stacks it: where missing gaps were cut, the map
+  // and fit uncut; where centred shapes moved, the map they moved on.
   let depthOf = depth;
   if (base && !depth) {
     const fittedDepths = new Map<string, number>();
-    const { out, logo } = reaches(fitted, base, layer, () => STACK.DEPTH);
-    for (const { label, r, covered } of out) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, base, covered), fitted, w, logo, order.rank)) fittedDepths.set(`${label}:${upper}`, share);
+    const [map0, base0, g0] = uncut ? [uncut.data, uncut.drawn, uncut.g] : [fitted, base, g];
+    const { out, logo } = reaches(map0, base0, moved && !uncut ? { ...layer, data: fitted } : layer, () => STACK.DEPTH, g0);
+    for (const { label, r, covered } of out) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g0, base0, covered), map0, w, logo, order.rank)) fittedDepths.set(`${label}:${upper}`, share);
     for (const [k, v] of fittedDepths) depths.set(k, v);
     depthOf = (lower, upper) => fittedDepths.get(`${lower}:${upper}`) ?? STACK.DEPTH;
   }
@@ -131,23 +141,26 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
     stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
     continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
   }
-  return { cut, stacked, notes, depths, continuations, groups, map: data, own };
+  return { cut, stacked, notes, depths, continuations, groups, map: data, own, held };
 }
 
 /** Each shape's outlines from its chains' drawings, in logo coordinates, by label; `moved` tells the chains solving drew again. */
 function cutOutlines(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[], m: Matrix, moved: (chain: number) => boolean): Map<number, Geometry> {
   const cut = new Map<number, Geometry>();
-  for (const [label, loops] of g.outlines) {
-    const contours = loops.map((loop) => assemble(loop, drawn));
-    const alone = loops.every((loop) => loop.every((u) => !g.chains[u.chain]!.right || !g.chains[u.chain]!.left));
-    const samples = loops.flatMap((loop) => loop.flatMap((u) => work[u.chain]!.samples));
-    const tol = loops.flatMap((loop) => loop.flatMap((u) => [...work[u.chain]!.tol]));
-    const fades = loops.some((loop) => loop.some((u) => work[u.chain]!.fade.some((f) => f === 1)));
-    const solved = loops.some((loop) => loop.some((u) => moved(u.chain)));
-    const local = typedShape(contours, alone, samples, tol, fades, solved) ?? { kind: 'path' as const, contours, fillRule: 'nonzero' as const };
-    cut.set(label, transformGeometry(local, m));
-  }
+  for (const label of g.outlines.keys()) cut.set(label, transformGeometry(cutOutline(g, work, drawn, label, moved), m));
   return cut;
+}
+
+/** A shape's outline from its chains' drawings, in label pixels: a circle, an ellipse or a box where it is one (typedShape), else a path. */
+function cutOutline(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[], label: number, moved: (chain: number) => boolean): Geometry {
+  const loops = g.outlines.get(label)!;
+  const contours = loops.map((loop) => assemble(loop, drawn));
+  const alone = loops.every((loop) => loop.every((u) => !g.chains[u.chain]!.right || !g.chains[u.chain]!.left));
+  const samples = loops.flatMap((loop) => loop.flatMap((u) => work[u.chain]!.samples));
+  const tol = loops.flatMap((loop) => loop.flatMap((u) => [...work[u.chain]!.tol]));
+  const fades = loops.some((loop) => loop.some((u) => work[u.chain]!.fade.some((f) => f === 1)));
+  const solved = loops.some((loop) => loop.some((u) => moved(u.chain)));
+  return typedShape(contours, alone, samples, tol, fades, solved) ?? { kind: 'path' as const, contours, fillRule: 'nonzero' as const };
 }
 
 /** A group of shapes' visible parts as one outline, in logo coordinates (groupOutlines); null for a group the map doesn't have. */
@@ -164,14 +177,14 @@ function groupOutline(g: BoundaryGraph, drawn: ChainDrawing[], m: Matrix, labels
  * neither drawing does (a pixel of the fit's tolerance), near those or alone
  * inside another shape: a boundary moving away would leave it as a notch or
  * a sliver there. Throws a SolveError where solving would make two shapes touch
- * that didn't: drawn as fitted, no pixel of one lies beside one of the other
- * or inside both.
+ * that didn't: drawn as fitted (`asFitted`, before centred shapes moved
+ * whole pixels), no pixel of one lies beside one of the other or inside both.
  */
-function solvedMap(g: BoundaryGraph, base: ChainDrawing[], drawn: ChainDrawing[], data: Uint16Array, w: number, h: number, solve: SolveInput): Uint16Array {
+function solvedMap(g: BoundaryGraph, base: ChainDrawing[], drawn: ChainDrawing[], data: Uint16Array, w: number, h: number, solve: SolveInput, asFitted: ChainDrawing[]): Uint16Array {
   const outlines = (d: ChainDrawing[]) => new Map([...g.outlines].map(([label, loops]) => [label, loops.map((loop) => assemble(loop, d))]));
   const before = fillOutlines(outlines(base), w, h);
   const after = fillOutlines(outlines(drawn), w, h);
-  const had = touching(before, w, h);
+  const had = touching(asFitted === base ? before : fillOutlines(outlines(asFitted), w, h), w, h);
   for (const pair of touching(after, w, h)) {
     if (had.has(pair)) continue;
     const [a, b] = pair.split(':').map(Number) as [number, number];
@@ -216,14 +229,94 @@ function touching(map: FilledOutlines, w: number, h: number): Set<string> {
   return pairs;
 }
 
-/** A label map's boundaries, each fitted once; `m` places the map's pixels in logo coordinates. Solved, `base` is the drawing as fitted. */
+/**
+ * A label map's boundaries, each fitted once; `m` places the map's pixels in
+ * logo coordinates. Solved, `base` is the drawing as fitted; where centred
+ * shapes moved whole pixels on the map (`moved`), with them, and `asFitted`
+ * the drawing as fitted where they were; where missing gaps were cut,
+ * `uncut` the map, boundaries and drawing as fitted before the cut, and the
+ * boundaries the cut leaves as they were drawn as that fit draws them.
+ */
 export function fitBoundaries(
   layer: LabelLayer,
   edges?: EdgesLayer,
   solve?: SolveInput,
-): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[]; own?: ChainDrawing[] } {
+): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[]; own?: ChainDrawing[]; held?: HeldStretch[]; moved?: boolean; asFitted?: ChainDrawing[]; uncut?: { data: Uint16Array; g: BoundaryGraph; drawn: ChainDrawing[] } } {
   const { width: w, height: h } = layer;
-  const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
+  const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
+  let data = withoutSpecks(layer.data, w, h, FIT.SPECK);
+  // Where missing gaps are cut, the boundaries they leave as they were stay as the map uncut fits them (keptPieces).
+  let kept: ReturnType<typeof keptPieces> | null = null;
+  let uncut: FittedMap | null = null;
+  const data0 = data;
+  if (solve?.constraints.some((c) => c.kind === 'missing-gap')) {
+    // Missing gaps are cut into the map first, each new gap held to its old one's width.
+    uncut = fitMap(layer, edges, data);
+    const cut = cutMissingGaps(data, w, h, m, solve);
+    data = withoutSpecks(cut.data, w, h, FIT.SPECK);
+    solve = { ...solve, constraints: [...solve.constraints, ...cut.widths], follows: new Map([...(solve.follows ?? []), ...cut.follows]) };
+  }
+  const { g, work, features, smooth } = fitWork(layer, edges, data);
+  if (uncut) {
+    kept = keptPieces(uncut.g, uncut.work, uncut.drawn, g, work);
+    // Solving reads them as they are drawn: a width's side along one is held to the drawing kept.
+    solve = { ...solve!, drawnPieces: kept.pieces };
+  }
+  const draw = (c: number) => drawChain(g, work[c]!, c, kept?.given(c));
+  const drawn = work.map((_, c) => draw(c));
+  if (!solve?.constraints.length) return { data, g, work, features, drawn, m };
+  // Last, shapes centred on others move as solving left them, with the stretches it reports on them.
+  const centre = (solved: ChainDrawing[], ownParts: ChainDrawing[] | undefined, held: HeldStretch[]) => {
+    // Each shape's outline as cutOutlines draws it: moved, as solved.
+    const cen = centreShapes(g, solved, m, solve, (label, moving) => cutOutline(g, work, solved, label, (c) => moving || solved[c] !== drawn[c]));
+    const move = (pts: Point[], d: Point | null) => (d ? pts.map((p) => ({ x: p.x + d.x, y: p.y + d.y })) : pts);
+    return {
+      drawn: cen.drawn,
+      ...movedWhole(g, data, w, h, drawn, cen.moved),
+      own: ownParts?.map((p) => {
+        const d = cen.shiftOf(followDrawing(p, 0.5));
+        return d ? shiftDrawing(p, d) : p;
+      }),
+      held: held.map((s) => {
+        const d = cen.shiftOf(s.pts);
+        return d ? { ...s, pts: move(s.pts, d), other: move(s.other, d) } : s;
+      }),
+    };
+  };
+  if (solve.constraints.some((c) => c.kind === 'mirror' || c.kind === 'turn')) {
+    // Symmetries: the units drawn from their copies; chains whose knots moved, again.
+    const sym = applySymmetry(g, work, features, smooth, m, solve);
+    const solved = drawn.map((d, c) => sym.drawn.get(c) ?? (sym.dirty.has(c) ? draw(c) : d));
+    const after = centre(solved, sym.own.parts, sym.held);
+    return { data: after.data, g, work, features, drawn: after.drawn, m, base: after.base, own: [...after.own!, ...[...sym.own.chains].map((c) => after.drawn[c]!)], held: after.held, ...(after.data !== data ? { moved: true, asFitted: drawn } : {}), ...(uncut ? { uncut: { data: data0, g: uncut.g, drawn: uncut.drawn } } : {}) };
+  }
+  const { dirty, held } = applyConstraints(g, work, features, smooth, m, solve);
+  const after = centre(
+    drawn.map((d, c) => (dirty.has(c) ? draw(c) : d)),
+    undefined,
+    held,
+  );
+  return { data: after.data, g, work, features, drawn: after.drawn, m, base: after.base, held: after.held, ...(after.data !== data ? { moved: true, asFitted: drawn } : {}), ...(uncut ? { uncut: { data: data0, g: uncut.g, drawn: uncut.drawn } } : {}) };
+}
+
+/** A label map's boundaries fitted: the graph, the work on each boundary, the features, the smooth junctions, and each boundary's drawing. */
+interface FittedMap {
+  g: BoundaryGraph;
+  work: ChainWork[];
+  features: Feature[];
+  smooth: ReturnType<typeof smoothJunctions>;
+  drawn: ChainDrawing[];
+}
+
+/** Fits a label map's boundaries (`data`, specks removed), fading where `layer`'s edges fade, and draws them. */
+function fitMap(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16Array): FittedMap {
+  const f = fitWork(layer, edges, data);
+  return { ...f, drawn: f.work.map((cw, c) => drawChain(f.g, cw, c)) };
+}
+
+/** Fits a label map's boundaries (`data`, specks removed), fading where `layer`'s edges fade, without drawing them. */
+function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16Array): Omit<FittedMap, 'drawn'> {
+  const { width: w, height: h } = layer;
   const g = boundaryGraph(data, w, h);
   const fadeAt = fadeLookup(layer, data, edges);
   const work: ChainWork[] = g.chains.map((c) => {
@@ -244,17 +337,35 @@ export function fitBoundaries(
   classifyPieces(work);
   concentricArcs(g, work, features);
   positionKnots(g, work);
-  const drawn = work.map((cw, c) => drawChain(g, cw, c));
-  const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
-  if (!solve?.constraints.length) return { data, g, work, features, drawn, m };
-  if (solve.constraints.some((c) => c.kind === 'mirror' || c.kind === 'turn')) {
-    // Symmetries: the units drawn from their copies; chains whose knots moved, again.
-    const sym = applySymmetry(g, work, features, smooth, m, solve);
-    const solved = drawn.map((d, c) => sym.drawn.get(c) ?? (sym.dirty.has(c) ? drawChain(g, work[c]!, c) : d));
-    return { data, g, work, features, drawn: solved, m, base: drawn, own: [...sym.own.parts, ...[...sym.own.chains].map((c) => solved[c]!)] };
+  return { g, work, features, smooth };
+}
+
+/**
+ * Shapes centred on others move as they are: their pixels on the map by the
+ * whole pixels nearest their move (`moved`, by label), and their boundaries'
+ * drawings as fitted (`base`) with them, so what solving moves within a
+ * pixel follows their solved outlines (solvedMap) as for any other
+ * suggestion, and the map keeps the pixels traced. A pixel they move onto
+ * that another shape has stays that shape's.
+ */
+function movedWhole(g: BoundaryGraph, data: Uint16Array, w: number, h: number, base: ChainDrawing[], moved: ReadonlyMap<number, Point>): { data: Uint16Array; base: ChainDrawing[] } {
+  const by = new Map<number, Point>();
+  for (const [l, d] of moved) {
+    const r = { x: Math.round(d.x), y: Math.round(d.y) };
+    if (r.x || r.y) by.set(l, r);
   }
-  const dirty = applyConstraints(g, work, features, smooth, m, solve);
-  return { data, g, work, features, drawn: drawn.map((d, c) => (dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
+  if (!by.size) return { data, base };
+  const out = Uint16Array.from(data);
+  for (let k = 0; k < out.length; k++) if (by.has(out[k]!)) out[k] = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const l = data[y * w + x]!;
+      const d = by.get(l);
+      const [X, Y] = d ? [x + d.x, y + d.y] : [-1, -1];
+      if (X >= 0 && Y >= 0 && X < w && Y < h && !out[Y * w + X]) out[Y * w + X] = l;
+    }
+  }
+  return { data: out, base: base.map((dr, c) => (by.get(g.chains[c]!.left) ?? by.get(g.chains[c]!.right) ? shiftDrawing(dr, (by.get(g.chains[c]!.left) ?? by.get(g.chains[c]!.right))!) : dr)) };
 }
 
 /**

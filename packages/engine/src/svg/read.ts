@@ -343,7 +343,19 @@ class Reader {
   /** The accepted suggestions (lr:accepted), in id order; one that is incomplete or of an unknown kind is left out with a warning. */
   private readAccepted(metadata: XmlElement): AcceptedSuggestion[] {
     const out: AcceptedSuggestion[] = [];
-    const kinds: readonly string[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre'];
+    const kinds: readonly string[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre', 'width', 'corner', 'on', 'centred', 'missing-gap'];
+    // Pieces, four numbers each, separated by commas; null where any is malformed.
+    const piecesOf = (text: string | undefined): PieceRef[] | null => {
+      const ps = (text ?? '').split(',').map((part) => {
+        const v = part.trim().split(/\s+/).map(Number);
+        return v.length === 4 && v.every(Number.isFinite) ? { labels: [v[0]!, v[1]!] as [number, number], at: { x: v[2]!, y: v[3]! } } : null;
+      });
+      return ps.length && ps.every((p) => p) ? (ps as PieceRef[]) : null;
+    };
+    const labelsOf = (text: string | undefined): number[] | null => {
+      const ls = (text ?? '').trim().split(/\s+/).filter(Boolean).map(Number);
+      return ls.length && ls.every((l) => Number.isInteger(l)) ? ls : null;
+    };
     for (const group of metadata.children) {
       if (group.type !== 'element' || !this.isLr(group, 'accepted')) continue;
       for (const el of group.children) {
@@ -361,19 +373,33 @@ class Reader {
             else ok = false;
             continue;
           }
-          const pieces = (c.attributes.get('pieces') ?? '').split(',').map((part) => {
-            const v = part.trim().split(/\s+/).map(Number);
-            return v.length === 4 && v.every(Number.isFinite) ? { labels: [v[0]!, v[1]!] as [number, number], at: { x: v[2]!, y: v[3]! } } : null;
-          });
-          if (!kinds.includes(kind) || !pieces.length || pieces.some((p) => !p)) {
+          if (kind === 'centred') {
+            const axis = c.attributes.get('axis');
+            const shapes = labelsOf(c.attributes.get('shapes'));
+            const onto = labelsOf(c.attributes.get('onto'));
+            const ps = c.attributes.has('pieces') ? piecesOf(c.attributes.get('pieces')) : undefined;
+            if ((axis !== 'vertical' && axis !== 'horizontal') || !shapes || !onto || ps === null) ok = false;
+            else constraints.push({ kind, axis, shapes, onto, ...(ps ? { pieces: ps } : {}) });
+            continue;
+          }
+          const ps = piecesOf(c.attributes.get('pieces'));
+          if (!kinds.includes(kind) || !ps) {
             ok = false;
             continue;
           }
-          const ps = pieces as PieceRef[];
           if (kind === 'direction') {
             const angle = Number(c.attributes.get('angle'));
             if (angle !== 0 && angle !== 45 && angle !== 90 && angle !== 135) ok = false;
             else constraints.push({ kind, angle, pieces: ps });
+          } else if (kind === 'on') {
+            const onto = piecesOf(c.attributes.get('onto'));
+            if (!onto) ok = false;
+            else constraints.push({ kind, pieces: ps, onto });
+          } else if (kind === 'missing-gap') {
+            const front = Number(c.attributes.get('front'));
+            const behind = Number(c.attributes.get('behind'));
+            if (!Number.isInteger(front) || !Number.isInteger(behind) || ps.length !== 2) ok = false;
+            else constraints.push({ kind, front, behind, pieces: [ps[0]!, ps[1]!] });
           } else constraints.push({ kind: kind as PieceConstraintKind, pieces: ps });
         }
         if (!ok || !constraints.length) {

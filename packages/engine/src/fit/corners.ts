@@ -1,0 +1,320 @@
+// Corners (upliftsecurity/logo-rewind#7): rounded corners made arcs. A
+// corner constraint names pieces, each a rounded corner between two straight
+// stretches; every one is made an arc of one radius that meets the straight
+// stretch either side without a bend. That stretch is the line the outline
+// carries on along past the corner's end, where it passes smoothly into one;
+// where the corner's own piece runs straight on to a sharp corner (Kansei's
+// stem, whose top-left curve runs on along the top edge), that straight tail
+// is split off as a line of its own. Each line stays as it is drawn, through
+// its far end; the arc's ends slide along the lines to where it touches them.
+// The radius is the one that best fits every corner's own samples at once.
+import { dist, dot, unit, type Circle, type Line } from './curves.ts';
+import type { BoundaryGraph } from './graph.ts';
+import { FIT } from './params.ts';
+import { SolveError, pieceSamples, unkey, type SolvePiece } from './solve.ts';
+import type { ChainWork, Knot, Piece } from './work.ts';
+
+export const CORNER = {
+  /** Label px: a corner's own straight tail keeps this close to its line. */
+  TAIL: FIT.TOLERANCE,
+  /** Samples: a straight tail at least this long. */
+  MIN_TAIL: FIT.MIN_SPAN,
+  /** The sine of the least angle a corner turns through (10°): less, and the stretches either side run on as one. */
+  TURN: Math.sin((10 * Math.PI) / 180),
+  /** Rounds of fitting the radius and the tails' lines, each from the samples the last one says are its. */
+  ROUNDS: 4,
+};
+
+/** Where a corner's arc touches a straight stretch: the line, its far end (which stays, unless another corner moves it), and the corner's own samples on it where that stretch is the corner's own tail. */
+interface Side {
+  line: Line;
+  far: Point;
+  /** Where the stretch is the next piece: its knots, far and near, and the way from one to the other before solving. */
+  knots?: { far: Knot; near: Knot; way: Point };
+  /** The tail's samples, by index into the chain's, from the far end in; null where the stretch is the next piece. */
+  tail: number[] | null;
+}
+
+type Point = { x: number; y: number };
+
+/** One rounded corner as solving works on it. */
+interface Corner {
+  c: number;
+  piece: Piece;
+  start: Knot;
+  end: Knot;
+  /** At its start and its end. */
+  sides: [Side, Side];
+  /** The piece's samples, by index into the chain's, in order. */
+  idx: number[];
+  /** Those the arc is fitted to. */
+  arc: Point[];
+  /** Solved: the corner of the two lines, the way the centre lies from it per unit radius, and the way along each line from it. */
+  V?: Point;
+  d?: Point;
+  u?: [Point, Point];
+  /** The distance from V to where the arc touches either line, per unit radius. */
+  t?: number;
+  /** Solved: the radius. */
+  r?: number;
+}
+
+/** Whether a piece is drawn as one straight segment between its knots (draw.ts). */
+const straight = (p: Piece) => (p.fixed !== undefined ? !!p.line && p.kind !== 'ellipse' : (p.kind === 'feature' || p.kind === 'line' || p.kind === 'arc') && (!!p.line || p.kind === 'line'));
+
+/** The line through `far` that best fits points: the way the points spread from it most. */
+function lineThrough(far: Point, pts: Point[]): Line {
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const p of pts) {
+    sxx += (p.x - far.x) ** 2;
+    syy += (p.y - far.y) ** 2;
+    sxy += (p.x - far.x) * (p.y - far.y);
+  }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return { cx: far.x, cy: far.y, dx: Math.cos(th), dy: Math.sin(th) };
+}
+
+const off = (L: Line, p: Point) => Math.abs(-(p.x - L.cx) * L.dy + (p.y - L.cy) * L.dx);
+
+/**
+ * Holds each corner constraint's pieces as arcs of one radius meeting the
+ * straight stretch either side without a bend, in place (see the top of this
+ * file). Runs after the rest of solving, on the knots it placed. Returns the
+ * chains to draw again.
+ */
+export function holdCorners(g: BoundaryGraph, work: ChainWork[], sets: SolvePiece[][]): Set<number> {
+  const dirty = new Set<number>();
+  const seen = new Set<string>();
+  // Every corner is found before any is changed: splitting a tail off shifts the pieces after it.
+  const all = sets.map((set) => {
+    const keys = [...new Set(set.map((p) => p.key))];
+    return keys.map((k) => {
+      if (seen.has(k)) throw new SolveError('One corner can’t be rounded with two radii.');
+      seen.add(k);
+      const { c, i } = unkey(k);
+      return cornerAt(g, work, c, i);
+    });
+  });
+  for (const corners of all) {
+    if (!corners.length) continue;
+    solveCorners(work, corners);
+    for (const cn of corners) {
+      apply(work, cn);
+      dirty.add(cn.c);
+    }
+  }
+  // A line between two corners, each moving one of its ends along it, still runs the way it did.
+  for (const cn of all.flat()) {
+    for (const sd of cn.sides) {
+      if (!sd.knots) continue;
+      const { far, near, way } = sd.knots;
+      if (dot({ x: near.pos.x - far.pos.x, y: near.pos.y - far.pos.y }, way) <= 0) throw new SolveError('These corners can’t be rounded with one radius: a straight stretch between two is too short.');
+    }
+  }
+  return dirty;
+}
+
+/** Corner piece `i` of chain `c`, the straight stretches either side found. */
+function cornerAt(g: BoundaryGraph, work: ChainWork[], c: number, i: number): Corner {
+  const cw = work[c]!;
+  const K = cw.knots.length;
+  const closed = g.chains[c]!.closed;
+  if (!K) throw new SolveError('A whole closed outline can’t be made a rounded corner.');
+  const piece = cw.pieces[i]!;
+  if (piece.fixed !== undefined) throw new SolveError('A rounded corner made an arc can’t be held to anything else as well.');
+  const start = cw.knots[i]!;
+  const end = cw.knots[(i + 1) % K]!;
+  const idx = pieceSamples(cw, i);
+  const before = closed || i > 0 ? cw.pieces[(i - 1 + K) % K] : undefined;
+  const after = closed || i < cw.pieces.length - 1 ? cw.pieces[(i + 1) % K] : undefined;
+  const side = (atStart: boolean): Side => {
+    const knot = atStart ? start : end;
+    const next = atStart ? before : after;
+    if (!knot.corner && next && straight(next)) {
+      // The line the outline passes smoothly into: as drawn, from its far knot to this one.
+      if (knot.junction >= 0) throw new SolveError('A rounded corner can’t be made an arc where another shape’s edge meets it.');
+      const farKnot = atStart ? cw.knots[(i - 1 + K) % K]! : cw.knots[(i + 2) % K]!;
+      const far = farKnot.pos;
+      const way = unit({ x: knot.pos.x - far.x, y: knot.pos.y - far.y });
+      const line: Line = next.fixed !== undefined ? { ...next.line! } : { cx: far.x, cy: far.y, dx: way.x, dy: way.y };
+      return { line, far, tail: null, knots: { far: farKnot, near: knot, way } };
+    }
+    // The piece's own straight tail, from the knot in, as long as it keeps to a line through the knot.
+    const order = atStart ? idx : [...idx].reverse();
+    let n = 0;
+    for (let m = CORNER.MIN_TAIL; m <= order.length - CORNER.MIN_TAIL; m++) {
+      const pts = order.slice(0, m).map((k) => cw.samples[k]!);
+      const L = lineThrough(knot.pos, pts);
+      if (pts.some((p) => off(L, p) > CORNER.TAIL)) break;
+      n = m;
+    }
+    if (!n) throw new SolveError('A rounded corner has to lie between two straight stretches to be made an arc that meets them without a bend.');
+    const tail = order.slice(0, n);
+    return { line: lineThrough(knot.pos, tail.map((k) => cw.samples[k]!)), far: knot.pos, tail };
+  };
+  const sides: [Side, Side] = [side(true), side(false)];
+  const used = new Set([...(sides[0].tail ?? []), ...(sides[1].tail ?? [])]);
+  const arc = idx.filter((k) => !used.has(k) && !cw.fade[k]).map((k) => cw.samples[k]!);
+  return { c, piece, start, end, sides, idx, arc };
+}
+
+/** Each corner's lines, where they meet, and one radius for all: fitted in rounds, each corner's samples shared out between its arc and its tails as the last round left them. */
+function solveCorners(work: ChainWork[], corners: Corner[]): void {
+  let r = 0;
+  for (let round = 0; round < CORNER.ROUNDS; round++) {
+    for (const cn of corners) frame(cn);
+    r = fitRadius(corners, r);
+    if (!(r > 0)) throw new SolveError('These corners can’t be rounded with one radius.');
+    // The samples past where the arc touches a tail are the tail's; those within it, the arc's.
+    for (const cn of corners) {
+      const cw = work[cn.c]!;
+      const at = cn.u!.map((u) => ({ x: cn.V!.x + u.x * cn.t! * r, y: cn.V!.y + u.y * cn.t! * r }));
+      const beyond = (k: number, s: 0 | 1) => {
+        const p = cw.samples[k]!;
+        return dot({ x: p.x - at[s]!.x, y: p.y - at[s]!.y }, cn.u![s]!) > 0;
+      };
+      cn.sides.forEach((sd, s) => {
+        if (!sd.tail) return;
+        const tail = cn.idx.filter((k) => beyond(k, s as 0 | 1));
+        if (tail.length >= 2) sd.tail = tail;
+        sd.line = lineThrough(sd.far, sd.tail.map((k) => cw.samples[k]!));
+      });
+      const arc = cn.idx.filter((k) => !beyond(k, 0) && !beyond(k, 1) && !cw.fade[k]).map((k) => cw.samples[k]!);
+      if (arc.length >= 3) cn.arc = arc;
+    }
+  }
+  for (const cn of corners) frame(cn);
+  r = fitRadius(corners, r);
+  for (const cn of corners) {
+    // The arc touches each line short of its far end.
+    for (const sd of cn.sides) if (cn.t! * r >= dist(cn.V!, sd.far)) throw new SolveError('These corners can’t be rounded with one radius: a straight stretch beside one is too short.');
+    cn.r = r;
+  }
+}
+
+/** A corner's two lines: where they meet, the way along each from there to its far end, and the way the centre lies, per unit radius. */
+function frame(cn: Corner): void {
+  const [a, b] = cn.sides;
+  const den = a.line.dx * b.line.dy - a.line.dy * b.line.dx;
+  if (Math.abs(den) < CORNER.TURN) throw new SolveError('A rounded corner has to turn between two straight stretches to be made an arc.');
+  const t = ((b.line.cx - a.line.cx) * b.line.dy - (b.line.cy - a.line.cy) * b.line.dx) / den;
+  const V = { x: a.line.cx + a.line.dx * t, y: a.line.cy + a.line.dy * t };
+  const way = (sd: Side) => {
+    const u = { x: sd.line.dx, y: sd.line.dy };
+    return dot({ x: sd.far.x - V.x, y: sd.far.y - V.y }, u) >= 0 ? u : { x: -u.x, y: -u.y };
+  };
+  const u: [Point, Point] = [way(a), way(b)];
+  // Half the angle between the lines, φ: the centre lies 1/sin φ along the bisector per unit radius, and touches each line 1/tan φ from V.
+  const cos2 = Math.max(-1, Math.min(1, dot(u[0], u[1])));
+  const phi = Math.acos(cos2) / 2;
+  if (Math.sin(phi) < 1e-6) throw new SolveError('A rounded corner has to turn between two straight stretches to be made an arc.');
+  const bis = unit({ x: u[0].x + u[1].x, y: u[0].y + u[1].y });
+  cn.V = V;
+  cn.u = u;
+  cn.d = { x: bis.x / Math.sin(phi), y: bis.y / Math.sin(phi) };
+  cn.t = 1 / Math.tan(phi);
+}
+
+/** The radius that best fits every corner's arc samples, the centre of each moving along its bisector with it (Gauss–Newton). */
+function fitRadius(corners: Corner[], r0: number): number {
+  let r = r0;
+  if (!(r > 0)) {
+    // Start from the mean of the radii whose circles, touching both lines, pass through each sample.
+    let sum = 0;
+    let n = 0;
+    for (const cn of corners) {
+      for (const p of cn.arc) {
+        // The radius whose circle passes through p, nearest: |p − V − r d| = r.
+        const q = { x: p.x - cn.V!.x, y: p.y - cn.V!.y };
+        const dd = dot(cn.d!, cn.d!) - 1;
+        const qd = dot(q, cn.d!);
+        const qq = dot(q, q);
+        // (dd) r² − 2 qd r + qq = 0: of the two circles touching both lines through p, the one p lies on between its centre and V.
+        const disc = qd * qd - dd * qq;
+        if (disc < 0 || dd <= 0) continue;
+        const root = (qd + Math.sqrt(disc)) / dd;
+        if (root > 0) {
+          sum += root;
+          n++;
+        }
+      }
+    }
+    r = n ? sum / n : 1;
+  }
+  for (let it = 0; it < 50; it++) {
+    let num = 0;
+    let den = 0;
+    for (const cn of corners) {
+      for (const p of cn.arc) {
+        const q = { x: p.x - cn.V!.x - cn.d!.x * r, y: p.y - cn.V!.y - cn.d!.y * r };
+        const l = Math.hypot(q.x, q.y) || 1e-12;
+        const e = l - r;
+        const J = -dot(q, cn.d!) / l - 1;
+        num += e * J;
+        den += J * J;
+      }
+    }
+    if (!den) break;
+    const step = num / den;
+    r -= step;
+    if (Math.abs(step) < 1e-13 * Math.max(1, r)) break;
+  }
+  return r;
+}
+
+/** The nearest of a chain's samples to p, of those given. */
+function nearest(cw: ChainWork, idx: number[], p: Point): number {
+  let best = idx[0]!;
+  let bd = Infinity;
+  for (const k of idx) {
+    const d = dist(cw.samples[k]!, p);
+    if (d < bd) {
+      bd = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+/** A corner made its arc, in place: its knots where the arc touches its lines, each tail a line piece of its own. */
+function apply(work: ChainWork[], cn: Corner): void {
+  const cw = work[cn.c]!;
+  const r = cn.r!;
+  const C: Circle = { cx: cn.V!.x + cn.d!.x * r, cy: cn.V!.y + cn.d!.y * r, r };
+  const touch = cn.u!.map((u) => ({ x: cn.V!.x + u.x * cn.t! * r, y: cn.V!.y + u.y * cn.t! * r }));
+  // The outline's way at each end, in the chain's order: into the corner at its start, out at its end.
+  const way = [{ x: -cn.u![0].x, y: -cn.u![0].y }, cn.u![1]];
+  cn.piece.kind = 'arc';
+  cn.piece.line = null;
+  cn.piece.circle = C;
+  delete cn.piece.ellipse;
+  delete cn.piece.run;
+  cn.piece.fixed = -1;
+  const ends = [cn.start, cn.end];
+  cn.sides.forEach((sd, s) => {
+    const knot = ends[s]!;
+    if (!sd.tail) {
+      knot.pos = touch[s]!;
+      knot.tangent = way[s]!;
+      knot.corner = false;
+      knot.exact = true;
+      return;
+    }
+    // A new knot where the arc touches the tail, and the tail a line from it to the far knot.
+    const at = nearest(cw, cn.idx, touch[s]!);
+    const kn: Knot = { k: at, junction: -1, corner: false, tangent: way[s]!, exact: true, pos: touch[s]! };
+    const tail: Piece = { kind: 'line', feature: -1, line: sd.line, circle: null, fixed: -1 };
+    const i = cw.pieces.indexOf(cn.piece);
+    if (s === 0) {
+      // far knot (the piece's start), tail, new knot, arc.
+      cw.knots.splice(i + 1, 0, kn);
+      cw.pieces.splice(i, 0, tail);
+    } else {
+      // arc, new knot, tail, far knot (the piece's end).
+      cw.knots.splice(i + 1, 0, kn);
+      cw.pieces.splice(i + 1, 0, tail);
+    }
+  });
+}

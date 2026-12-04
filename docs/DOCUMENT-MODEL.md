@@ -590,8 +590,71 @@ pixels, on the fit as made from the map alone.
 | `ellipse` | The pieces are arcs of one ellipse. |
 | `radius` | The arcs and circles have one radius. |
 | `centre` | The arcs, circles and ellipses have one centre. |
+| `width` | The pieces, in pairs, are the two sides of bands or gaps (the background between two sides, of one shape or two), every pair one width apart. |
+| `corner` | Each piece is a rounded corner, made an arc that meets the outline either side without a bend, all of one radius. |
+| `on` | The arcs, circles and ellipses have one centre, and it lies on the line, arc or ellipse its one `onto` piece names, or halfway between the two `onto` pieces, the sides of a band or a gap another constraint holds one width apart. |
+| `centred` | The `shapes` (labels) move together, as they are, across its `axis` until their centre lies on the centre line of the `onto` shapes' outlines' box: `vertical`, sideways onto a vertical line; `horizontal`, up or down onto a horizontal one. Their centre is the middle of their outlines' box, or, given `pieces`, the one centre of those arcs and circles. |
+| `missing-gap` | Shape `front` passes in front of shape `behind` with a gap on one side, the gap its two `pieces` name (its edge on `behind`, then on `front`), and none on the other: a gap is cut on the other side as wide. |
 | `mirror` | A symmetry across one `axis`, `vertical` or `horizontal`: its `shapes` (below) mirror each other. |
 | `turn` | A symmetry under a half or a quarter turn about one point, `angle` 180 or 90 (clockwise on screen): its `shapes` turn onto each other. |
+
+A width holds every pair at the width the pairs measure on the fit, where
+their sides face each other, averaged over all of them, each as long as its
+stretch. Two lines are held parallel and two circles concentric that far
+apart, exactly. Where a side is drawn as curves, the samples of its stretch
+that faces the other side move onto the other side's line, circle or
+ellipse carried out by the width, or, where both are curves, onto the line
+halfway between them carried out by half the width either way, and the curves
+are drawn again through them within 0.02 label pixels: the two sides keep
+the width within a tenth of a pixel. A side faces the other where it lies
+within a fifth of the width of it (or a pixel) and runs within 30° of its way, and,
+right beside a knot at its end, where its way can't be read, wherever it
+lies that near. Samples beyond a stretch's ends move as far as its last one
+did, less the further they are, over at least five times that distance; the
+knots at its ends slide along the boundary that meets it there, or along
+the symmetry's line they lie on. A line and a circle, or an ellipse and
+anything, can't be one width apart all along, unless one side is drawn as
+curves.
+
+A rounded corner lies between two straight stretches: the line the outline
+passes smoothly into at each end, or, where the corner's own piece runs on
+straight to a sharp corner (Kansei's stem, whose top-left curve runs on
+along its top), that straight tail, split off as a line of its own. The
+lines stay as they are drawn, each through its far end, and the arc's ends
+slide along them to where it touches them. The radius is the one that best
+fits every corner's samples at once.
+
+An `on` constraint's centre is solved after the line or curve it moves onto:
+the arcs and circles sharing it are fitted again with it held on that line
+or curve, or on the curve halfway between a band's two sides, half the width
+from the side that is a line, an arc or an ellipse.
+
+Centring comes last, once everything else is solved: the shapes move, each
+boundary of theirs drawn where solving drew it, shifted, so the rest still
+holds. On the shape-label map their pixels move the whole pixels nearest the
+move, and what is left of it, within a pixel, follows their outlines as any
+solved outline does. Shapes that touch move together, and a centring may
+centre shapes on lettering, which stays where it is. Two centrings along one
+line can't move the same shape, or one move what the other centres on.
+
+A missing gap is cut into the shape-label map before the boundaries are
+fitted, so the two shapes it parts are fitted and stacked as any others.
+Where the gap's two sides face each other is the crossing. Across it, the
+shape in front is carried on at its own width, measured beside the crossing
+from its edge along the gap: the pixels of the shape behind within that
+width become the front shape's. Past them, a gap as wide as the one there is
+becomes background, and whatever of the front shape is cut off beyond it
+goes to the shape behind. The two gaps are then held one width, the shape
+behind's edges following the front shape's, so the front shape stays as the
+rest of the set leaves it: the orbit's edges stay an ellipse when the set
+makes them one. The two shapes then touch only where they did elsewhere.
+Away from the gap the logo stays as fitted: a stretch of outline drawn as
+curves between the same corners and points over the same pixels as before
+the cut is drawn as it was (cutting can join boundaries into one that runs
+the other way round, and a curve is fitted from one end), unless the rest of
+the set moves it, and the shapes carry on under one another as deep as
+they did. Widths, the gap's own included, are measured and held on such a
+stretch as it is drawn.
 
 A symmetry names shapes, not pieces: `shapes` lists orbits, each a list of
 groups of shape labels, and the symmetry maps each group onto the next in its
@@ -661,10 +724,21 @@ constraint names isn't on the fit; when it names a shape flagged
 letter's corner; when the constraints can't hold together (a line held to two
 directions, lines both parallel and at a right angle, a stretch both a
 line and an arc, a radius for a line, or a stretch drawn as curves held to
-anything but being a line, an arc or an ellipse); when symmetries take a
+anything but being a line, an arc or an ellipse); when a width's sides
+don't face each other, or can't be one width apart all along; when a
+rounded corner is a whole closed outline, is held to anything else, has
+no straight stretch at an end, or lies between stretches that don't turn or
+are too short for one radius;
+when a centre moves onto a band's middle that no width holds with a side
+that is a line, an arc or an ellipse; when a centring moves lettering, or a
+shape without one it touches, or names arcs with no one centre; when a
+missing gap's shapes don't cross as it says, or the front shape has no
+width of its own beside the crossing; when symmetries take a
 shape to two places, or with different shapes, or leave behind a shape
 touching one they take, or would take a shape's end off the line it ends
-on; and when solving would
+on; when solving would move one end of an arc past its other end round the
+circle or ellipse it keeps to, as holding the orbit's outer edge to one
+ellipse right round into its upper-right ring would; and when solving would
 make two shapes touch that didn't: drawn into a label map at pixel centres,
 a pixel of one beside one of the other, or inside both. Fitting or tracing
 again drops the accepted set. The code is
@@ -805,9 +879,16 @@ document that has any:
   integer; every place has a finite position and positive size.
 - Accepted suggestions: in id order, each id once and matching the id
   pattern; a non-empty `label`; at least one constraint, each of a known
-  kind with at least one piece (a `perpendicular` exactly two), and only a
-  `direction` with an `angle`, one of 0, 45, 90 or 135; each piece's labels
-  two integers 0–65535, the lower first, and its point finite. A symmetry
+  kind with at least one piece (a `perpendicular` exactly two, a `width` an
+  even number), and only a `direction` with an `angle`, one of 0, 45, 90 or
+  135; each piece's labels two integers 0–65535, the lower first, and its
+  point finite. An `on` constraint has one or two `onto` pieces, and no other
+  kind has `onto` but a centring. A `centred` constraint has an `axis`,
+  `vertical` or `horizontal`, at least one label 1–65535 in `shapes` and in
+  `onto`, no label twice, and its `pieces`, if any, as above. A `missing-gap`
+  names two different shapes, `front` and `behind`, and two pieces: an edge
+  between the background and `behind`, then one between the background and
+  `front`. A symmetry
   has no pieces: a `mirror` an `axis`, `vertical` or `horizontal`, a `turn`
   an `angle`, 90 or 180, and at least one orbit, each of as many groups as
   it allows, each group at least one label 1–65535, no label twice.
@@ -855,7 +936,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |
 | `<lr:layer>` → `<lr:warnings>` | A label map's warnings, one `<lr:warning>` each: `kind`; `labels` (shading order), `share` (texture) or `count` (sparkles); and `places`, four numbers per box (`x y width height`). |
 | `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels`, and `layers` when the region has `layerIds` |
-| `<metadata>` → `<lr:accepted>` | One `<lr:suggestion>` per accepted suggestion: `lr:id`, `label`, and one `<lr:constraint>` per constraint: `kind`, a direction's `angle`, and `pieces`, four numbers a piece (`a b x y`: the labels either side and the point), pieces separated by commas; a symmetry's `axis` or `angle`, and `shapes`, orbits separated by commas, an orbit's groups by bars and a group's labels by spaces (`shapes="5 | 4, 1 | 2, 3"`). Read back in id order; a suggestion that is incomplete or of an unknown kind is left out with a warning. |
+| `<metadata>` → `<lr:accepted>` | One `<lr:suggestion>` per accepted suggestion: `lr:id`, `label`, and one `<lr:constraint>` per constraint: `kind`, a direction's `angle`, and `pieces`, four numbers a piece (`a b x y`: the labels either side and the point), pieces separated by commas; an `on` constraint's `onto` the same way; a centring's `axis`, `shapes` and `onto`, labels separated by spaces, and its `pieces`, if any; a missing gap's `front` and `behind`; a symmetry's `axis` or `angle`, and `shapes`, orbits separated by commas, an orbit's groups by bars and a group's labels by spaces (`shapes="5 | 4, 1 | 2, 3"`). Read back in id order; a suggestion that is incomplete or of an unknown kind is left out with a warning. |
 
 SVG places a `userSpaceOnUse` gradient in the coordinates of the element
 that uses it, and a turned shape's `rotate()` turns those. Written directly

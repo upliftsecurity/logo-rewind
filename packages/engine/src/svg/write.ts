@@ -1,4 +1,4 @@
-import type { AcceptedSuggestion, Geometry, Glow, Gradient, LabelPaint, LogoDocument, Paint, RasterLayer, SeparationWarning, Shape, SolidPaint } from '../model/types.ts';
+import type { AcceptedSuggestion, Geometry, Glow, Gradient, LabelPaint, LogoDocument, Paint, PieceRef, RasterLayer, SeparationWarning, Shape, SolidPaint } from '../model/types.ts';
 import { colorToHex } from '../model/color.ts';
 import { geometryTransform, rotationCenter } from '../model/geometry.ts';
 import { glowsByTopShape } from '../model/glow.ts';
@@ -203,27 +203,37 @@ function glowElement(g: Glow): XmlElement {
 /**
  * An accepted suggestion: its constraints, each naming its pieces as the two
  * labels either side and a point, four numbers a piece, pieces separated by
- * commas; a symmetry its axis or angle and its shapes, orbits separated by
- * commas, the groups of an orbit by bars and a group's labels by spaces.
+ * commas (an 'on' constraint's line or curve the same way, as `onto`); a
+ * symmetry its axis or angle and its shapes, orbits separated by commas, the
+ * groups of an orbit by bars and a group's labels by spaces; a centring its
+ * axis, and the shapes it moves and the shapes it centres them on, labels
+ * separated by spaces; a missing gap the shapes in front and behind.
  */
 function acceptedElement(a: AcceptedSuggestion): XmlElement {
+  const pieces = (ps: readonly PieceRef[]) => ps.map((p) => `${p.labels[0]} ${p.labels[1]} ${n(p.at.x)} ${n(p.at.y)}`).join(', ');
   return element(
     'lr:suggestion',
     { 'lr:id': a.id, label: a.label },
-    a.constraints.map((c) =>
-      c.kind === 'mirror' || c.kind === 'turn'
-        ? element('lr:constraint', {
-            kind: c.kind,
-            axis: c.kind === 'mirror' ? c.axis : undefined,
-            angle: c.kind === 'turn' ? n(c.angle) : undefined,
-            shapes: c.shapes.map((orbit) => orbit.map((group) => group.join(' ')).join(' | ')).join(', '),
-          })
-        : element('lr:constraint', {
-            kind: c.kind,
-            angle: c.kind === 'direction' ? n(c.angle) : undefined,
-            pieces: c.pieces.map((p) => `${p.labels[0]} ${p.labels[1]} ${n(p.at.x)} ${n(p.at.y)}`).join(', '),
-          }),
-    ),
+    a.constraints.map((c) => {
+      if (c.kind === 'mirror' || c.kind === 'turn') {
+        return element('lr:constraint', {
+          kind: c.kind,
+          axis: c.kind === 'mirror' ? c.axis : undefined,
+          angle: c.kind === 'turn' ? n(c.angle) : undefined,
+          shapes: c.shapes.map((orbit) => orbit.map((group) => group.join(' ')).join(' | ')).join(', '),
+        });
+      }
+      if (c.kind === 'centred') {
+        return element('lr:constraint', { kind: c.kind, axis: c.axis, shapes: c.shapes.join(' '), onto: c.onto.join(' '), pieces: c.pieces?.length ? pieces(c.pieces) : undefined });
+      }
+      if (c.kind === 'missing-gap') return element('lr:constraint', { kind: c.kind, front: n(c.front), behind: n(c.behind), pieces: pieces(c.pieces) });
+      return element('lr:constraint', {
+        kind: c.kind,
+        angle: c.kind === 'direction' ? n(c.angle) : undefined,
+        pieces: pieces(c.pieces),
+        onto: c.kind === 'on' ? pieces(c.onto) : undefined,
+      });
+    }),
   );
 }
 

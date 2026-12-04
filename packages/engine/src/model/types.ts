@@ -282,16 +282,52 @@ export type LineAngle = 0 | 45 | 90 | 135;
  * the two lines meet at a right angle. 'line': the pieces are one straight
  * line. 'circle': the pieces are arcs of one circle. 'ellipse': arcs of one
  * ellipse. 'radius': the arcs and circles have one radius. 'centre': the
- * circles, ellipses and arcs have one centre. 'mirror' and 'turn': a
- * symmetry (SymmetryConstraint).
+ * circles, ellipses and arcs have one centre. 'width': the pieces, in
+ * pairs, are the two sides of bands or gaps, every pair one width apart.
+ * 'corner': each piece is a rounded corner, made an arc that meets the
+ * outline either side without a bend, all of one radius. 'on' (OnConstraint):
+ * a centre moved onto a line or curve. 'centred' (CentredConstraint): shapes
+ * moved to be centred on others. 'missing-gap' (MissingGapConstraint): a gap
+ * cut where one is missing. 'mirror' and 'turn': a symmetry
+ * (SymmetryConstraint).
  */
 export type Constraint =
   | { kind: 'direction'; pieces: PieceRef[]; angle: LineAngle }
   | { kind: PieceConstraintKind; pieces: PieceRef[] }
+  | OnConstraint
+  | CentredConstraint
+  | MissingGapConstraint
   | SymmetryConstraint;
 
-/** The kinds of Constraint that name pieces of the outline, other than 'direction'. */
-export type PieceConstraintKind = 'parallel' | 'perpendicular' | 'line' | 'circle' | 'ellipse' | 'radius' | 'centre';
+/** The kinds of Constraint that name pieces of the outline and nothing else, other than 'direction'. */
+export type PieceConstraintKind = 'parallel' | 'perpendicular' | 'line' | 'circle' | 'ellipse' | 'radius' | 'centre' | 'width' | 'corner';
+
+/**
+ * A point moved onto a line or curve: the arcs, circles and ellipses
+ * `pieces` names keep one centre, and it lies on `onto`'s line, circle or
+ * ellipse (one piece), or midway between the two sides of a band or gap (two
+ * pieces, held one width apart with one of them a line, an arc or an
+ * ellipse).
+ */
+export type OnConstraint = { kind: 'on'; pieces: PieceRef[]; onto: PieceRef[] };
+
+/**
+ * Shapes moved, as they are, to be centred on others: `shapes` (labels) move
+ * together across `axis` ('vertical': sideways, onto a vertical line;
+ * 'horizontal': up or down, onto a horizontal one) until their centre lies on
+ * the centre line of `onto`'s shapes. Their centre is the middle of their
+ * outlines' box, or the one centre of the arcs and circles `pieces` names.
+ * `onto` may be lettering, which doesn't move.
+ */
+export type CentredConstraint = { kind: 'centred'; axis: 'vertical' | 'horizontal'; shapes: number[]; onto: number[]; pieces?: PieceRef[] };
+
+/**
+ * A gap cut where one is missing: where shape `front` passes in front of
+ * shape `behind` with a gap on one side and none on the other, `front` is
+ * carried on across `behind` at its own width, and a gap cut on its other side
+ * as wide as the one `pieces` names: its two sides, `behind`'s edge first.
+ */
+export type MissingGapConstraint = { kind: 'missing-gap'; front: number; behind: number; pieces: [PieceRef, PieceRef] };
 
 /** A turn about a point, in degrees clockwise on screen. */
 export type TurnAngle = 90 | 180;

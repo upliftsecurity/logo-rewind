@@ -1,8 +1,10 @@
 import type {
   AcceptedSuggestion,
   Bounds,
+  CentredConstraint,
   ConstraintKind,
   LineAngle,
+  PieceRef,
   SymmetryConstraint,
   Geometry,
   Gradient,
@@ -274,7 +276,7 @@ export function validateDocument(doc: LogoDocument): string[] {
   return errors;
 }
 
-const CONSTRAINT_KINDS: readonly ConstraintKind[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre', 'mirror', 'turn'];
+const CONSTRAINT_KINDS: readonly ConstraintKind[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre', 'width', 'corner', 'on', 'centred', 'missing-gap', 'mirror', 'turn'];
 const LINE_ANGLES: readonly LineAngle[] = [0, 45, 90, 135];
 
 /** The accepted suggestions: ids that are ids, once each, in order; each with a label and constraints that name pieces. */
@@ -301,20 +303,61 @@ function checkAccepted(accepted: AcceptedSuggestion[], errors: string[]): void {
       }
       if (c.kind === 'direction' && !LINE_ANGLES.includes(c.angle)) errors.push(`${at}: angle must be one of ${LINE_ANGLES.join(', ')}`);
       if (c.kind !== 'direction' && 'angle' in c) errors.push(`${at}: only a direction has an angle`);
+      if (c.kind === 'centred') {
+        checkCentred(c, at, errors);
+        return;
+      }
       if (!Array.isArray(c.pieces) || !c.pieces.length) {
         errors.push(`${at}: it needs at least one piece`);
         return;
       }
       if (c.kind === 'perpendicular' && c.pieces.length !== 2) errors.push(`${at}: a right angle is between two pieces`);
-      for (const r of c.pieces) {
-        const [a0, a1] = Array.isArray(r.labels) ? r.labels : [];
-        if (r.labels?.length !== 2 || !Number.isInteger(a0) || !Number.isInteger(a1) || a0! < 0 || a1! > 65535 || !(a0! < a1!)) {
-          errors.push(`${at}: a piece names two regions by label, the lower first`);
-        }
-        if (!r.at || !finite(r.at.x, r.at.y)) errors.push(`${at}: a piece's point must be finite`);
+      if (c.kind === 'width' && c.pieces.length % 2) errors.push(`${at}: a width names pieces in pairs, each a band's or a gap's two sides`);
+      checkPieces(c.pieces, at, errors);
+      if (c.kind === 'on') {
+        if (!Array.isArray(c.onto) || (c.onto.length !== 1 && c.onto.length !== 2)) errors.push(`${at}: a centre moves onto one piece, or the middle of two`);
+        else checkPieces(c.onto, at, errors);
+      } else if ('onto' in c) errors.push(`${at}: only a centre moved onto a line or curve, or a centring, has \`onto\``);
+      if (c.kind === 'missing-gap') {
+        const ok = (l: unknown) => Number.isInteger(l) && (l as number) >= 1 && (l as number) <= 65535;
+        if (!ok(c.front) || !ok(c.behind) || c.front === c.behind) errors.push(`${at}: a missing gap lies between two shapes, each named by its label, 1 to 65535`);
+        const side = (i: number, l: number) => c.pieces[i]?.labels?.[0] === 0 && c.pieces[i]?.labels?.[1] === l;
+        if (c.pieces.length !== 2 || !side(0, c.behind) || !side(1, c.front)) errors.push(`${at}: a missing gap names the gap there is: its edge on the shape behind, then on the shape in front`);
       }
     });
   });
+}
+
+/** Pieces named by the two regions either side, the lower label first, and a finite point. */
+function checkPieces(pieces: PieceRef[], at: string, errors: string[]): void {
+  for (const r of pieces) {
+    const [a0, a1] = Array.isArray(r.labels) ? r.labels : [];
+    if (r.labels?.length !== 2 || !Number.isInteger(a0) || !Number.isInteger(a1) || a0! < 0 || a1! > 65535 || !(a0! < a1!)) {
+      errors.push(`${at}: a piece names two regions by label, the lower first`);
+    }
+    if (!r.at || !finite(r.at.x, r.at.y)) errors.push(`${at}: a piece's point must be finite`);
+  }
+}
+
+/** A centring: its axis, the shapes it moves and those it centres them on, each named once by label, and the arcs it may name. */
+function checkCentred(c: CentredConstraint, at: string, errors: string[]): void {
+  if (c.axis !== 'vertical' && c.axis !== 'horizontal') errors.push(`${at}: a centring's line is vertical or horizontal`);
+  const seen = new Set<number>();
+  for (const [what, list] of [['shapes', c.shapes], ['onto', c.onto]] as const) {
+    if (!Array.isArray(list) || !list.length) {
+      errors.push(`${at}: it needs at least one shape in \`${what}\``);
+      continue;
+    }
+    for (const l of list) {
+      if (!Number.isInteger(l) || l < 1 || l > 65535) errors.push(`${at}: a shape is named by its label, 1 to 65535`);
+      else if (seen.has(l)) errors.push(`${at}: shape ${l} is named more than once`);
+      seen.add(l);
+    }
+  }
+  if (c.pieces !== undefined) {
+    if (!Array.isArray(c.pieces) || !c.pieces.length) errors.push(`${at}: a centring names arcs, if any, as pieces`);
+    else checkPieces(c.pieces, at, errors);
+  }
 }
 
 /** A symmetry: its axis or angle, and orbits of label groups as long as it allows, each shape in one group once. */
