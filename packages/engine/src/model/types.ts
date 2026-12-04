@@ -282,11 +282,40 @@ export type LineAngle = 0 | 45 | 90 | 135;
  * the two lines meet at a right angle. 'line': the pieces are one straight
  * line. 'circle': the pieces are arcs of one circle. 'ellipse': arcs of one
  * ellipse. 'radius': the arcs and circles have one radius. 'centre': the
- * circles, ellipses and arcs have one centre.
+ * circles, ellipses and arcs have one centre. 'mirror' and 'turn': a
+ * symmetry (SymmetryConstraint).
  */
 export type Constraint =
   | { kind: 'direction'; pieces: PieceRef[]; angle: LineAngle }
-  | { kind: 'parallel' | 'perpendicular' | 'line' | 'circle' | 'ellipse' | 'radius' | 'centre'; pieces: PieceRef[] };
+  | { kind: PieceConstraintKind; pieces: PieceRef[] }
+  | SymmetryConstraint;
+
+/** The kinds of Constraint that name pieces of the outline, other than 'direction'. */
+export type PieceConstraintKind = 'parallel' | 'perpendicular' | 'line' | 'circle' | 'ellipse' | 'radius' | 'centre';
+
+/** A turn about a point, in degrees clockwise on screen. */
+export type TurnAngle = 90 | 180;
+
+/**
+ * Shapes a symmetry maps onto each other, by label: each orbit lists groups of
+ * shapes, and the symmetry maps each group onto the next, the last onto the
+ * first. A mirror's orbits have one group (shapes symmetric with themselves)
+ * or two (mirror images); a half turn's, one or two; a quarter turn's, one,
+ * two or four. A group of several shapes is what together is one shape's
+ * image: the knot's loop-bottom-left and arm-left, hook-right's image, are one
+ * group, and the boundary between them maps inside hook-right.
+ */
+export type SymmetryShapes = number[][][];
+
+/**
+ * A symmetry the fitted outlines hold exactly: 'mirror', across one vertical
+ * or horizontal line; 'turn', a half or a quarter turn about one point. The
+ * line or point is the one the shapes best fit, shared with any other
+ * symmetry about nearly the same line or point.
+ */
+export type SymmetryConstraint =
+  | { kind: 'mirror'; axis: 'vertical' | 'horizontal'; shapes: SymmetryShapes }
+  | { kind: 'turn'; angle: TurnAngle; shapes: SymmetryShapes };
 
 /** The kinds of Constraint. */
 export type ConstraintKind = Constraint['kind'];

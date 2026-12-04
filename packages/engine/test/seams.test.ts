@@ -1,6 +1,7 @@
 // The seam measures (#6) on a hand-made pair of shapes sharing a boundary:
 // cut at it they leave a line of background, inside the logo and at tab
-// sizes; the lower one carried on under the upper leaves none.
+// sizes; the lower one carried on under the upper leaves none. At tab sizes
+// the measure also splits into the gaps and the darkening it nets.
 import { describe, expect, it } from 'vitest';
 import { seamsAlongBoundaries, seamsInside, type LabelLayer, type LogoDocument } from '../src/index.ts';
 import { logo, rasterizer, shape, solid } from './measure-helpers.ts';
@@ -49,6 +50,17 @@ describe('seams', { timeout: 60_000 }, () => {
     expect(a.mean).toBeLessThan(-0.05);
     const b = (await seamsAlongBoundaries(stacked, labels, 16, rasterizer, { placements: 32 }))!;
     expect(Math.abs(b.mean)).toBeLessThan(Math.abs(a.mean) / 5);
+  });
+
+  it('splits that share into the gaps and the darkening it nets: cut, all gap; carried on under, next to no gap, and darker where the two meet the outline', async () => {
+    const a = (await seamsAlongBoundaries(cut, labels, 16, rasterizer, { placements: 32 }))!;
+    expect(a.gaps).toBeGreaterThan(0.05);
+    expect(a.darkening).toBe(0);
+    expect(a.darkening - a.gaps).toBeCloseTo(a.mean, 12);
+    const b = (await seamsAlongBoundaries(stacked, labels, 16, rasterizer, { placements: 32 }))!;
+    expect(b.gaps).toBeLessThan(a.gaps / 20);
+    expect(b.darkening).toBeGreaterThan(b.gaps);
+    expect(b.darkening - b.gaps).toBeCloseTo(b.mean, 12);
   });
 
   it('has nothing to measure along shared boundaries where no two shapes touch', async () => {

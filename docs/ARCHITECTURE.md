@@ -178,15 +178,42 @@ connector) gets the same results.
   circles and ellipses by least squares (Levenberg–Marquardt), tied radii
   and centres one value among them. The knots at their ends move onto them,
   to where two cross, or onto a line or arc the fit drew itself next to them,
-  and the curves between are fitted again (`draw.ts`). Solved outlines are
-  drawn back into a label map at pixel centres (`fit/fill.ts`): a solve that
-  would make two shapes touch that didn't stops, and the shapes are stacked
-  on the fitted map with the pixels the solved outlines moved drawn afresh.
+  and the curves between are fitted again (`draw.ts`); two lines less than
+  20° apart don't move a knot to where they cross, but onto the solved one.
+  Symmetries (`fit/symmetry.ts`) come first: each one's line or centre is
+  the one the boundaries it pairs best fit, shared where two lie close. The
+  boundaries it pairs are walked as paths and cut where they cross from one
+  part of the plane about it to another; each stretch in one part (the
+  wedge) is averaged with its copies mapped into the wedge, each copy
+  matched to it in order after turning it onto the stretch as well as it
+  fits. Its corners, and the places where a line or arc gives way to a
+  curve, lie where the copies' do on average, where every copy has one; and
+  the averaged stretches are solved with the other constraints, their pieces
+  tied across the wedge's lines. Every copy is then drawn as the wedge's
+  drawing mapped (`fit/drawing.ts`), cut where another shape's line cuts it.
+  A junction outside the wedge where the same boundaries meet as at one
+  inside it, within 24 label px, is that one's copy. A boundary with no
+  partner keeps its own fit; where one has none anywhere along it, its
+  junctions stay where the fit has them, and the boundaries meeting there
+  keep their own fit from them until their copies agree with it. The solve
+  says where it kept a boundary's own fit so (`own` on `solveAndStack`'s
+  result): between a boundary's copies, on the wedge's drawing where no copy
+  is drawn from it, and along a boundary with no copy anywhere. Solved
+  outlines are drawn back into a label map at pixel centres (`fit/fill.ts`):
+  a solve that would make two shapes touch that didn't stops, and the shapes
+  are stacked on the fitted map with the pixels the solved outlines moved
+  drawn afresh, as are, within 2 px of those or alone inside another shape,
+  the pixels the fit's tolerance gave a shape neither drawing gives them.
   Each shape's own gradient moves with the box of its visible outline, a
   glow's gradients with the box of the glow's outline, which is drawn again
-  from the solved boundaries. The test logos are solved with hand-written
-  suggestions in Node (`packages/fixtures/test/solve.test.ts`), against the
-  limits in `packages/fixtures/src/solve.ts`.
+  from the solved boundaries. How closely outlines hold a symmetry is
+  measured on the outlines alone (`measure/symmetry.ts`), the line or centre
+  found from them, the stretches the solve kept as fitted left out when
+  given. The test logos are solved with hand-written suggestions in Node
+  (`packages/fixtures/test/solve.test.ts`), against the limits in
+  `packages/fixtures/src/solve.ts` and, for symmetries, the places #7 says
+  have no partner and how much the solve may keep as fitted
+  (`packages/fixtures/src/symmetry.ts`).
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

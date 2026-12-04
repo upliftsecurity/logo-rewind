@@ -279,7 +279,11 @@ longer side (`seamView`), and their constants are `SEAMS`.
   logo across a pixel (`placement`, a low-discrepancy sequence): negative
   is a line of background, positive a continuation showing. A single
   placement can move the figure by ten points, and a regular grid lines up
-  with the renderer's own sub-pixel sampling.
+  with the renderer's own sub-pixel sampling. The average is signed, so
+  closing a gap raises it just as adding darkening does. Each site's own
+  average over the placements is also summed by its sign: the gap share
+  (`gaps`) and the darkening share (`darkening`), whose difference is the
+  average.
 
 The test logos' stacking checks (`packages/fixtures/src/stack.ts`) add one
 more: **hidden continuations**. The stacked shapes must match the same

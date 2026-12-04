@@ -3,6 +3,7 @@ import type {
   Bounds,
   ConstraintKind,
   LineAngle,
+  SymmetryConstraint,
   Geometry,
   Gradient,
   LabelPaint,
@@ -273,7 +274,7 @@ export function validateDocument(doc: LogoDocument): string[] {
   return errors;
 }
 
-const CONSTRAINT_KINDS: readonly ConstraintKind[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre'];
+const CONSTRAINT_KINDS: readonly ConstraintKind[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre', 'mirror', 'turn'];
 const LINE_ANGLES: readonly LineAngle[] = [0, 45, 90, 135];
 
 /** The accepted suggestions: ids that are ids, once each, in order; each with a label and constraints that name pieces. */
@@ -294,6 +295,10 @@ function checkAccepted(accepted: AcceptedSuggestion[], errors: string[]): void {
     a.constraints.forEach((c, j) => {
       const at = `${where} constraint ${j + 1}`;
       if (!CONSTRAINT_KINDS.includes(c.kind)) errors.push(`${at}: unknown kind "${String(c.kind)}"`);
+      if (c.kind === 'mirror' || c.kind === 'turn') {
+        checkSymmetry(c, at, errors);
+        return;
+      }
       if (c.kind === 'direction' && !LINE_ANGLES.includes(c.angle)) errors.push(`${at}: angle must be one of ${LINE_ANGLES.join(', ')}`);
       if (c.kind !== 'direction' && 'angle' in c) errors.push(`${at}: only a direction has an angle`);
       if (!Array.isArray(c.pieces) || !c.pieces.length) {
@@ -310,6 +315,36 @@ function checkAccepted(accepted: AcceptedSuggestion[], errors: string[]): void {
       }
     });
   });
+}
+
+/** A symmetry: its axis or angle, and orbits of label groups as long as it allows, each shape in one group once. */
+function checkSymmetry(c: SymmetryConstraint, at: string, errors: string[]): void {
+  if (c.kind === 'mirror' && c.axis !== 'vertical' && c.axis !== 'horizontal') errors.push(`${at}: a mirror's axis is vertical or horizontal`);
+  if (c.kind === 'turn' && c.angle !== 90 && c.angle !== 180) errors.push(`${at}: a turn is 90 or 180 degrees`);
+  if ('pieces' in c) errors.push(`${at}: a symmetry names shapes, not pieces`);
+  if (!Array.isArray(c.shapes) || !c.shapes.length) {
+    errors.push(`${at}: it needs at least one shape`);
+    return;
+  }
+  const lengths = c.kind === 'turn' && c.angle === 90 ? [1, 2, 4] : [1, 2];
+  const seen = new Set<number>();
+  for (const orbit of c.shapes) {
+    if (!Array.isArray(orbit) || !lengths.includes(orbit.length)) {
+      errors.push(`${at}: each set of shapes it maps onto each other has ${lengths.join(' or ')} groups`);
+      continue;
+    }
+    for (const group of orbit) {
+      if (!Array.isArray(group) || !group.length) {
+        errors.push(`${at}: each group names at least one shape`);
+        continue;
+      }
+      for (const l of group) {
+        if (!Number.isInteger(l) || l < 1 || l > 65535) errors.push(`${at}: a shape is named by its label, 1 to 65535`);
+        else if (seen.has(l)) errors.push(`${at}: shape ${l} is named more than once`);
+        seen.add(l);
+      }
+    }
+  }
 }
 
 function checkPaint(

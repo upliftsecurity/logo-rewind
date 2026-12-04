@@ -203,18 +203,26 @@ function glowElement(g: Glow): XmlElement {
 /**
  * An accepted suggestion: its constraints, each naming its pieces as the two
  * labels either side and a point, four numbers a piece, pieces separated by
- * commas.
+ * commas; a symmetry its axis or angle and its shapes, orbits separated by
+ * commas, the groups of an orbit by bars and a group's labels by spaces.
  */
 function acceptedElement(a: AcceptedSuggestion): XmlElement {
   return element(
     'lr:suggestion',
     { 'lr:id': a.id, label: a.label },
     a.constraints.map((c) =>
-      element('lr:constraint', {
-        kind: c.kind,
-        angle: c.kind === 'direction' ? n(c.angle) : undefined,
-        pieces: c.pieces.map((p) => `${p.labels[0]} ${p.labels[1]} ${n(p.at.x)} ${n(p.at.y)}`).join(', '),
-      }),
+      c.kind === 'mirror' || c.kind === 'turn'
+        ? element('lr:constraint', {
+            kind: c.kind,
+            axis: c.kind === 'mirror' ? c.axis : undefined,
+            angle: c.kind === 'turn' ? n(c.angle) : undefined,
+            shapes: c.shapes.map((orbit) => orbit.map((group) => group.join(' ')).join(' | ')).join(', '),
+          })
+        : element('lr:constraint', {
+            kind: c.kind,
+            angle: c.kind === 'direction' ? n(c.angle) : undefined,
+            pieces: c.pieces.map((p) => `${p.labels[0]} ${p.labels[1]} ${n(p.at.x)} ${n(p.at.y)}`).join(', '),
+          }),
     ),
   );
 }

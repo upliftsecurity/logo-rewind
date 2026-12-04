@@ -15,6 +15,7 @@ import { LabelContractError, frameFromLabels, labelsOnFrame } from '../measure/f
 import { REAL_GEOMETRY, outlineFeatures } from '../measure/real-geometry.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
+import { squaredDistance } from '../small/distance.ts';
 import { withoutSpecks } from './clean.ts';
 import { assemble, drawChain, type ChainDrawing } from './draw.ts';
 import { findFeatures } from './features.ts';
@@ -27,7 +28,8 @@ import { findLettering } from './lettering.ts';
 import { STACK, labelBoxes, reachOf, sharedRuns, stackShape, type MeasuredRuns, type Reach, type StackNote, type StackOrder } from './stack.ts';
 import { fillOutlines, type FilledOutlines } from './fill.ts';
 import { SolveError, applyConstraints, type SolveInput } from './solve.ts';
-import type { ChainWork } from './work.ts';
+import { applySymmetry } from './symmetry.ts';
+import type { ChainWork, Feature } from './work.ts';
 
 export { FIT, FitError } from './params.ts';
 
@@ -47,6 +49,8 @@ export interface FittedOutlines {
   depths: Map<string, number>;
   /** Each shape's continuations on their own, by label: the stacked outline less the cut one. */
   continuations: Map<number, Geometry>;
+  /** Where the solve's symmetries pair a boundary with nothing, so it keeps its own fit: each such stretch of the cut outlines as an open contour, in logo coordinates; null without symmetries. */
+  own: Geometry | null;
 }
 
 /** What fitting draws besides each shape's own outlines. */
@@ -65,7 +69,8 @@ export interface FitOptions {
  */
 export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number, options: FitOptions = {}): FittedOutlines {
   const { width: w, height: h } = layer;
-  const { data: fitted, g, work, drawn, m, base } = fitBoundaries(layer, edges, options.solve);
+  const { data: fitted, g, work, drawn, m, base, own: ownParts } = fitBoundaries(layer, edges, options.solve);
+  const own = ownParts ? transformGeometry({ kind: 'path', contours: ownParts.map((d) => ({ start: d.start, segments: d.segs.map((x) => x.seg), closed: false })), fillRule: 'nonzero' }, m) : null;
   const cut = cutOutlines(g, work, drawn, m, base ? (c) => drawn[c] !== base[c] : () => false);
   const groups = (options.groups ?? []).map((labels) => groupOutline(g, drawn, m, labels));
   // Solved, the outlines are stacked on the map as they draw it: the fitted
@@ -74,7 +79,7 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
   const notes: StackNote[] = [];
   const depths = new Map<string, number>();
   const continuations = new Map<number, Geometry>();
-  if (!order) return { cut, stacked: cut, notes, depths, continuations, groups, map: data };
+  if (!order) return { cut, stacked: cut, notes, depths, continuations, groups, map: data, own };
 
   // Each shape below another carries on under it, its own boundaries with anything else drawn as fitted.
   const stacked = new Map(cut);
@@ -126,7 +131,7 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
     stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
     continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
   }
-  return { cut, stacked, notes, depths, continuations, groups, map: data };
+  return { cut, stacked, notes, depths, continuations, groups, map: data, own };
 }
 
 /** Each shape's outlines from its chains' drawings, in logo coordinates, by label; `moved` tells the chains solving drew again. */
@@ -155,9 +160,12 @@ function groupOutline(g: BoundaryGraph, drawn: ChainDrawing[], m: Matrix, labels
 /**
  * The fitted map as solved outlines draw it: where drawing the shapes' cut
  * outlines solved and as fitted gives a pixel's centre to different shapes,
- * the solved outlines'. Throws a SolveError where solving would make two
- * shapes touch that didn't: drawn as fitted, no pixel of one lies beside one
- * of the other or inside both.
+ * the solved outlines'; so too where the map gives a pixel to a shape that
+ * neither drawing does (a pixel of the fit's tolerance), near those or alone
+ * inside another shape: a boundary moving away would leave it as a notch or
+ * a sliver there. Throws a SolveError where solving would make two shapes touch
+ * that didn't: drawn as fitted, no pixel of one lies beside one of the other
+ * or inside both.
  */
 function solvedMap(g: BoundaryGraph, base: ChainDrawing[], drawn: ChainDrawing[], data: Uint16Array, w: number, h: number, solve: SolveInput): Uint16Array {
   const outlines = (d: ChainDrawing[]) => new Map([...g.outlines].map(([label, loops]) => [label, loops.map((loop) => assemble(loop, d))]));
@@ -171,9 +179,27 @@ function solvedMap(g: BoundaryGraph, base: ChainDrawing[], drawn: ChainDrawing[]
     throw new SolveError(`That would make ${name(a)} and ${name(b)} touch.`);
   }
   const out = Uint16Array.from(data);
-  for (let k = 0; k < out.length; k++) if (before.data[k] !== after.data[k]) out[k] = after.data[k]!;
+  const a = after.data;
+  const moved = new Uint8Array(w * h);
+  for (let k = 0; k < moved.length; k++) if (before.data[k] !== a[k]) moved[k] = 1;
+  // The pixels the fit's tolerance gave another shape than both drawings do
+  // lay along the boundary as fitted, not as solved: within MOVED_NEAR of a
+  // pixel the solved outlines moved, or where no pixel beside one has its
+  // shape in the solved drawing (alone inside another), they follow the
+  // solved drawing too.
+  const near = squaredDistance(moved, w, h);
+  const beside = (k: number, l: number) => {
+    const x = k % w;
+    return (x > 0 && a[k - 1] === l) || (x + 1 < w && a[k + 1] === l) || (k >= w && a[k - w] === l) || (k + w < a.length && a[k + w] === l);
+  };
+  for (let k = 0; k < out.length; k++) {
+    if (moved[k] || (data[k] !== a[k] && (near[k]! <= MOVED_NEAR * MOVED_NEAR || !beside(k, data[k]!)))) out[k] = a[k]!;
+  }
   return out;
 }
+
+/** Label px: how near a pixel the solved outlines moved the fit's tolerance pixels follow them too (solvedMap). */
+const MOVED_NEAR = 2;
 
 /** Pairs of shapes (`a:b`, labels, the lower first) with pixels beside each other or a pixel inside both. */
 function touching(map: FilledOutlines, w: number, h: number): Set<string> {
@@ -191,7 +217,11 @@ function touching(map: FilledOutlines, w: number, h: number): Set<string> {
 }
 
 /** A label map's boundaries, each fitted once; `m` places the map's pixels in logo coordinates. Solved, `base` is the drawing as fitted. */
-export function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer, solve?: SolveInput): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[] } {
+export function fitBoundaries(
+  layer: LabelLayer,
+  edges?: EdgesLayer,
+  solve?: SolveInput,
+): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[]; own?: ChainDrawing[] } {
   const { width: w, height: h } = layer;
   const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
   const g = boundaryGraph(data, w, h);
@@ -216,9 +246,15 @@ export function fitBoundaries(layer: LabelLayer, edges?: EdgesLayer, solve?: Sol
   positionKnots(g, work);
   const drawn = work.map((cw, c) => drawChain(g, cw, c));
   const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
-  if (!solve?.constraints.length) return { data, g, work, drawn, m };
+  if (!solve?.constraints.length) return { data, g, work, features, drawn, m };
+  if (solve.constraints.some((c) => c.kind === 'mirror' || c.kind === 'turn')) {
+    // Symmetries: the units drawn from their copies; chains whose knots moved, again.
+    const sym = applySymmetry(g, work, features, smooth, m, solve);
+    const solved = drawn.map((d, c) => sym.drawn.get(c) ?? (sym.dirty.has(c) ? drawChain(g, work[c]!, c) : d));
+    return { data, g, work, features, drawn: solved, m, base: drawn, own: [...sym.own.parts, ...[...sym.own.chains].map((c) => solved[c]!)] };
+  }
   const dirty = applyConstraints(g, work, features, smooth, m, solve);
-  return { data, g, work, drawn: drawn.map((d, c) => (dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
+  return { data, g, work, features, drawn: drawn.map((d, c) => (dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
 }
 
 /**

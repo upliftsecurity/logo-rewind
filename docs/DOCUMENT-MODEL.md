@@ -590,6 +590,19 @@ pixels, on the fit as made from the map alone.
 | `ellipse` | The pieces are arcs of one ellipse. |
 | `radius` | The arcs and circles have one radius. |
 | `centre` | The arcs, circles and ellipses have one centre. |
+| `mirror` | A symmetry across one `axis`, `vertical` or `horizontal`: its `shapes` (below) mirror each other. |
+| `turn` | A symmetry under a half or a quarter turn about one point, `angle` 180 or 90 (clockwise on screen): its `shapes` turn onto each other. |
+
+A symmetry names shapes, not pieces: `shapes` lists orbits, each a list of
+groups of shape labels, and the symmetry maps each group onto the next in its
+orbit, the last onto the first. A mirror's orbit has one group (shapes
+symmetric with themselves) or two (mirror images), a half turn's one or two,
+a quarter turn's one, two or four. A group of several shapes is what
+together is one shape's image: the knot's loop-bottom-left and arm-left,
+hook-right's image under its half turn, are one group, `[[[1], [4, 7]]]`.
+The line or point is the one the shapes' boundaries best fit, and symmetries
+about lines or points within 2 label pixels of each other share one, so the
+lotus's four mirrors turn about one vertical line.
 
 The outlines are the fit solved with every constraint at once (the code is
 `packages/engine/src/fit/solve.ts`): each constrained line, arc or ellipse
@@ -599,7 +612,19 @@ together, and the curves are fitted again between the knots that moved.
 Where two solved pieces meet but don't cross (two arcs either side of a
 cusp's point, or the two sides of a band at its tip), the knot lies halfway
 between them and a straight step joins each to it, so each keeps to its own
-line, circle or ellipse exactly. So the outlines depend only on the set:
+line, circle or ellipse exactly. The boundaries a symmetry pairs are drawn
+once, in one part of the plane about its line or point, from all their
+copies' pixels averaged, and every copy is that drawing mapped: mirror
+images point for point. A boundary with no partner keeps its own fit, its
+ends joined to the outlines that moved: one between two shapes of a group
+(the crease), one along another shape's straight run, the edge of a shape
+outside the symmetry painted over one in it, and a stretch whose copy lies
+further than 24 label pixels away or meets other shapes, as where the knot's
+bands' ends darken into the background and were separated differently on
+each half. Where a copy is cut off by another shape's line, as the eye's end
+on the K's, the drawing is cut there too, and its point on the mirror's line
+slides along it as far as the cut needs. The other constraints hold on the
+drawing, so on every copy. So the outlines depend only on the set:
 accepting A, B and C and then reverting B gives what accepting A and C
 gives. With none accepted they are the fit's own. A whole shape solving
 moved stays a `rect` or `roundedRect` only where its solved outline lies on
@@ -607,9 +632,14 @@ one; otherwise it becomes a path, so every constraint still holds. The
 lettering doesn't change: its outlines, stacked and cut, stay exactly as
 they are. The shapes are stacked
 again, on the label map as the solved outlines draw it: the fitted map, with
-the pixels whose centres the solved outlines give to another shape drawn
-afresh. A shape still hides what lies under it where the paint tracing gave
-it did, as when it was fitted.
+the pixels whose centres the solved outlines give to another shape than the
+fitted outlines do drawn afresh, each the solved outlines' shape. So is a
+pixel the fit's tolerance gave a shape that neither the fitted nor the
+solved outlines give its centre, where it lies within 2 label pixels of one
+drawn afresh, or where no pixel beside it (left, right, above or below) has
+its shape in the solved drawing: left as it was, it would stay behind as a
+notch or a sliver inside the other shape. A shape still hides what lies
+under it where the paint tracing gave it did, as when it was fitted.
 
 Paint follows the outlines and changes no other way. A shape's own gradient,
 and the gradient it keeps while painted solid, move and stretch with the box
@@ -631,7 +661,10 @@ constraint names isn't on the fit; when it names a shape flagged
 letter's corner; when the constraints can't hold together (a line held to two
 directions, lines both parallel and at a right angle, a stretch both a
 line and an arc, a radius for a line, or a stretch drawn as curves held to
-anything but being a line, an arc or an ellipse); and when solving would
+anything but being a line, an arc or an ellipse); when symmetries take a
+shape to two places, or with different shapes, or leave behind a shape
+touching one they take, or would take a shape's end off the line it ends
+on; and when solving would
 make two shapes touch that didn't: drawn into a label map at pixel centres,
 a pixel of one beside one of the other, or inside both. Fitting or tracing
 again drops the accepted set. The code is
@@ -774,7 +807,10 @@ document that has any:
   pattern; a non-empty `label`; at least one constraint, each of a known
   kind with at least one piece (a `perpendicular` exactly two), and only a
   `direction` with an `angle`, one of 0, 45, 90 or 135; each piece's labels
-  two integers 0–65535, the lower first, and its point finite.
+  two integers 0–65535, the lower first, and its point finite. A symmetry
+  has no pieces: a `mirror` an `axis`, `vertical` or `horizontal`, a `turn`
+  an `angle`, 90 or 180, and at least one orbit, each of as many groups as
+  it allows, each group at least one label 1–65535, no label twice.
 - Label paints: one per label at most, a `flat` and a solid or gradient `fit`
   that are valid paints, a known `kind`, a solid shape's `fit` the same as its
   `flat`, and fit differences that are finite and not negative.
@@ -819,7 +855,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |
 | `<lr:layer>` → `<lr:warnings>` | A label map's warnings, one `<lr:warning>` each: `kind`; `labels` (shading order), `share` (texture) or `count` (sparkles); and `places`, four numbers per box (`x y width height`). |
 | `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels`, and `layers` when the region has `layerIds` |
-| `<metadata>` → `<lr:accepted>` | One `<lr:suggestion>` per accepted suggestion: `lr:id`, `label`, and one `<lr:constraint>` per constraint: `kind`, a direction's `angle`, and `pieces`, four numbers a piece (`a b x y`: the labels either side and the point), pieces separated by commas. Read back in id order; a suggestion that is incomplete or of an unknown kind is left out with a warning. |
+| `<metadata>` → `<lr:accepted>` | One `<lr:suggestion>` per accepted suggestion: `lr:id`, `label`, and one `<lr:constraint>` per constraint: `kind`, a direction's `angle`, and `pieces`, four numbers a piece (`a b x y`: the labels either side and the point), pieces separated by commas; a symmetry's `axis` or `angle`, and `shapes`, orbits separated by commas, an orbit's groups by bars and a group's labels by spaces (`shapes="5 | 4, 1 | 2, 3"`). Read back in id order; a suggestion that is incomplete or of an unknown kind is left out with a warning. |
 
 SVG places a `userSpaceOnUse` gradient in the coordinates of the element
 that uses it, and a turned shape's `rotate()` turns those. Written directly

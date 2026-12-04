@@ -21,7 +21,10 @@
 //   boundary and over placements of the logo spread evenly across a pixel by
 //   a low-discrepancy sequence. A single placement can move the figure by
 //   ten points, and a regular grid lines up with the renderer's own
-//   sub-pixel sampling.
+//   sub-pixel sampling. The average is signed, so a gap closed in one place
+//   raises it as much as darkening added in another; each site's own
+//   average over the placements is also summed by its sign, the gap share
+//   and the darkening share, which judge the two apart.
 import { arcToCenter, pointOnCenterArc } from '../model/geometry.ts';
 import { typedToPath } from '../model/transform-geometry.ts';
 import type { Bounds, Contour, LabelLayer, LogoDocument, Point, Segment } from '../model/types.ts';
@@ -248,6 +251,10 @@ export interface BoundarySeam {
   placements: number;
   /** How much more covered the drawing is than its supersampled reference, averaged (−1 to 1); negative is a line of background. */
   mean: number;
+  /** The sites less covered than the reference, by how much, over all sites (0 to 1): each site averaged over the placements first. */
+  gaps: number;
+  /** The sites more covered than the reference, by how much, over all sites (0 to 1), likewise. `mean` is `darkening − gaps`, to rounding. */
+  darkening: number;
 }
 
 /** The R2 low-discrepancy sequence's nth point (Roberts), from `start`: placements that fill a pixel evenly at every count. */
@@ -261,7 +268,8 @@ export function placement(n: number, start: [number, number] = [0, 0]): [number,
  * drawn at `size` with no background, than the same drawing made
  * SEAMS.SUPERSAMPLE times as large and averaged down: averaged along all of
  * them and over `placements` placements of the logo across a pixel, from
- * `start` in the sequence. Null when the logo has no shared boundaries.
+ * `start` in the sequence; and that average's two sides, the gap share and
+ * the darkening share. Null when the logo has no shared boundaries.
  */
 export async function seamsAlongBoundaries(
   doc: LogoDocument,
@@ -276,6 +284,7 @@ export async function seamsAlongBoundaries(
   const k = SEAMS.SUPERSAMPLE;
   const drawn = { ...doc, background: null };
   let sum = 0;
+  const each = new Float64Array(sites.length);
   for (let n = 1; n <= N; n++) {
     const [ox, oy] = placement(n, options.start);
     const view = seamView(labels, size, ox, oy);
@@ -292,12 +301,21 @@ export async function seamsAlongBoundaries(
     const sx = (view.scale * labels.bounds.width) / labels.width;
     const sy = (view.scale * labels.bounds.height) / labels.height;
     let s = 0;
-    for (const p of sites) {
+    sites.forEach((p, q) => {
       const i = Math.min(W - 1, Math.floor((p.x - view.box.x0) * sx + ox));
       const j = Math.min(view.height - 1, Math.floor((p.y - view.box.y0) * sy + oy));
-      s += d.data[(j * W + i) * 4 + 3]! / 255 - ref[j * W + i]! / (255 * k * k);
-    }
+      const v = d.data[(j * W + i) * 4 + 3]! / 255 - ref[j * W + i]! / (255 * k * k);
+      s += v;
+      each[q]! += v;
+    });
     sum += s / sites.length;
   }
-  return { size, sites: sites.length, placements: N, mean: sum / N };
+  let gaps = 0;
+  let darkening = 0;
+  for (const v of each) {
+    if (v < 0) gaps -= v;
+    else darkening += v;
+  }
+  const n = sites.length * N;
+  return { size, sites: sites.length, placements: N, mean: sum / N, gaps: gaps / n, darkening: darkening / n };
 }
