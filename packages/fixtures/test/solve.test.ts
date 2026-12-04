@@ -4,15 +4,15 @@
 // hand-written suggestions (HAND_SUGGESTIONS), symmetries included, each on
 // its own and all together. Each holds exactly, a symmetry but where it pairs
 // nothing (noPartner), about one line or centre; the result depends only on
-// the set; the same
-// shapes touch and the painting order stays; the lettering doesn't change;
-// #6's stacking and seam checks and #13's glow checks pass on the solved
-// logo, along shared boundaries at tab sizes judged against the logo unsolved
-// too (solvedSeamCeiling); paint only moves with its outlines; the steps
-// replay and the SVG form reads back; and accepting takes no longer than
-// separating. Every check runs on each suggestion on its own and on all
-// together, but #6's check that the stacked shapes are the cut shapes with
-// their continuations, which runs on all together: it takes minutes a logo.
+// the set; the same shapes touch and the painting order stays; the lettering
+// doesn't change; #6's stacking and seam checks and #13's glow checks pass on
+// the solved logo, along shared boundaries at tab sizes judged against the
+// logo unsolved too, signed or gaps and darkening apart (solvedSeamPasses);
+// paint only moves with its outlines; the steps replay and the SVG form reads
+// back; and accepting takes no longer than separating. Every check runs on
+// each suggestion on its own and on all together, but #6's check that the
+// stacked shapes are the cut shapes with their continuations, which runs on
+// all together: it takes minutes a logo.
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import {
@@ -38,14 +38,16 @@ import {
   type AcceptedSuggestion,
   type Constraint,
   type Gradient,
+  type LabelLayer,
   type LogoDocument,
   type Matrix,
+  type Point,
   type SolveAndStack,
   type SymmetryConstraint,
 } from '@logo-rewind/engine';
 import { fixtureIds, loadManifest } from '../src/node.ts';
 import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src/repaint.ts';
-import { HAND_SUGGESTIONS, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVE_TIME_SHARE, constraintMiss, framedTogether, solvedSeamCeiling, touchingShapes } from '../src/solve.ts';
+import { HAND_SUGGESTIONS, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, solvedPixelsChange, solvedSeamCeiling, solvedSeamPasses, touchingShapes, type SeamSides } from '../src/solve.ts';
 import { EYE, K, handSymmetryMiss } from '../src/symmetry.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
 import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
@@ -276,11 +278,11 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
   });
 
   test.each(ids.filter((id) => id !== 'concept-c-kansei'))(
-    `%s: each suggestion on its own and all together, along shared boundaries at ${TAB_SIZES.join(' and ')} px, with and without any glow, within #6's and #13's limits or at most ${SOLVED_BOUNDARY_SEAM * 100} points more seam than unsolved, in one frame`,
+    `%s: each suggestion on its own and all together, along shared boundaries at ${TAB_SIZES.join(' and ')} px, with and without any glow, within #6's and #13's limits or at most ${SOLVED_BOUNDARY_SEAM * 100} points more seam than unsolved, in one frame; or its gap and darkening shares each at most ${SOLVED_SIDE_SEAM * 100} points more, no boundary pixel more than ${SOLVED_PIXEL_CHANGE} of 255 darker or more see-through`,
     async (id) => {
       const unsolved = solved(id, []).s;
       const glows = (repaint(id).glows ?? []).length > 0;
-      const before = new Map<string, number>();
+      const before = new Map<string, SeamSides>();
       for (const set of sets(id)) {
         const { s } = solved(id, set);
         const frame = framedTogether(unsolved.labels, s.labels);
@@ -289,12 +291,20 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
             const drawn = (d: LogoDocument) => (withGlow ? d : withoutGlows(d));
             // The unsolved fit measured once in each frame.
             const key = `${frame === unsolved.labels ? 'own' : named(set)}:${size}:${withGlow}`;
-            if (!before.has(key)) before.set(key, (await seamsAlongBoundaries(drawn(unsolved.stacked), frame, size, rasterizer))!.mean);
+            if (!before.has(key)) before.set(key, (await seamsAlongBoundaries(drawn(unsolved.stacked), frame, size, rasterizer))!);
             const was = before.get(key)!;
-            const now = (await seamsAlongBoundaries(drawn(s.stacked), frame, size, rasterizer))!.mean;
+            const now = (await seamsAlongBoundaries(drawn(s.stacked), frame, size, rasterizer))!;
             await collect();
-            const ceiling = solvedSeamCeiling(withGlow ? GLOW_BOUNDARY_SEAM : BOUNDARY_SEAM, was);
-            expect(Math.abs(now), `${named(set)}, ${size} px${withGlow ? ', glow drawn' : ''}: ${(now * 100).toFixed(3)}% against ${(was * 100).toFixed(3)}% unsolved`).toBeLessThanOrEqual(ceiling);
+            const pc = (v: number) => `${(v * 100).toFixed(3)}%`;
+            const against = `${pc(now.mean)} against ${pc(was.mean)} unsolved; gaps ${pc(now.gaps)} against ${pc(was.gaps)}, darkening ${pc(now.darkening)} against ${pc(was.darkening)}`;
+            const route = solvedSeamPasses(withGlow ? GLOW_BOUNDARY_SEAM : BOUNDARY_SEAM, was, now);
+            expect(route, `${named(set)}, ${size} px${withGlow ? ', glow drawn' : ''}: ${against}`).not.toBeNull();
+            if (route === 'split') {
+              // Passing by its sides apart, no one place changed much.
+              const px = await solvedPixelsChange(drawn(unsolved.stacked), drawn(s.stacked), frame, size, rasterizer);
+              const at = (p: Point | null) => (p ? ` at (${p.x.toFixed(0)}, ${p.y.toFixed(0)})` : '');
+              expect(Math.max(px.darker, px.seeThrough), `${named(set)}, ${size} px${withGlow ? ', glow drawn' : ''}, by gaps and darkening apart: a pixel ${px.darker.toFixed(1)} of 255 darker${at(px.darkerAt)}, ${px.seeThrough.toFixed(1)} more see-through${at(px.seeThroughAt)}`).toBeLessThanOrEqual(SOLVED_PIXEL_CHANGE);
+            }
           }
         }
       }
@@ -307,6 +317,50 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(solvedSeamCeiling(BOUNDARY_SEAM, -0.01)).toBe(BOUNDARY_SEAM);
     expect(solvedSeamCeiling(GLOW_BOUNDARY_SEAM, 0.01985)).toBeCloseTo(0.02035, 12);
     expect(solvedSeamCeiling(BOUNDARY_SEAM, -0.0179)).toBeCloseTo(0.0184, 12);
+  });
+
+  test(`each side of a solved logo's shared-boundary seam share, judged apart, may reach #6's limit, or ${SOLVED_SIDE_SEAM * 100} points past the unsolved fit's same side`, () => {
+    expect(SOLVED_SIDE_SEAM).toBe(0.0017);
+    const unsolved = { mean: -0.015, gaps: 0.017, darkening: 0.002 };
+    expect(solvedSeamPasses(BOUNDARY_SEAM, unsolved, { mean: -0.0181, gaps: 0.0186, darkening: 0.0005 })).toBe('split');
+    expect(solvedSeamPasses(BOUNDARY_SEAM, unsolved, { mean: -0.0183, gaps: 0.0188, darkening: 0.0005 })).toBeNull();
+  });
+
+  test(`a solved logo's shared-boundary seams pass on the signed share, or on its gap and darkening shares each within their own ceilings`, () => {
+    const unsolved = { mean: 0.0187, gaps: 0.0019, darkening: 0.0206 };
+    // Within the signed ceiling, however the sides moved.
+    expect(solvedSeamPasses(GLOW_BOUNDARY_SEAM, unsolved, { mean: 0.0199, gaps: 0.03, darkening: 0.0499 })).toBe('signed');
+    expect(solvedSeamPasses(BOUNDARY_SEAM, unsolved, { mean: -0.0175, gaps: 0.0175, darkening: 0 })).toBe('signed');
+    // Past it only because a gap closed, with no more darkening than the unsolved fit's and 0.17 points.
+    expect(solvedSeamPasses(GLOW_BOUNDARY_SEAM, unsolved, { mean: 0.0213, gaps: 0.0009, darkening: 0.0222 })).toBe('split');
+    // Past it, with the darkening side past its own ceiling too.
+    expect(solvedSeamPasses(GLOW_BOUNDARY_SEAM, unsolved, { mean: 0.0215, gaps: 0.0009, darkening: 0.0224 })).toBeNull();
+    // Past it, with the gap side past its own ceiling (#6's limit).
+    expect(solvedSeamPasses(BOUNDARY_SEAM, { mean: 0.001, gaps: 0.002, darkening: 0.003 }, { mean: -0.0185, gaps: 0.0186, darkening: 0.0001 })).toBeNull();
+  });
+
+  test(`no pixel a shared boundary passes through, averaged over the placements, may be more than ${SOLVED_PIXEL_CHANGE} of 255 darker or more see-through solved: a strip of background opened between two squares is found`, async () => {
+    expect(SOLVED_PIXEL_CHANGE).toBe(40);
+    const SIZE = 1024;
+    const data = new Uint16Array(SIZE * SIZE);
+    for (let y = 300; y < 700; y++) for (let x = 100; x < 900; x++) data[y * SIZE + x] = x < 512 ? 1 : 2;
+    const labels: LabelLayer = { kind: 'labels', id: 'shapes', bounds: { x: 0, y: 0, width: SIZE, height: SIZE }, width: SIZE, height: SIZE, data };
+    const paint = (r: number, b: number) => ({ kind: 'solid' as const, color: { r, g: 40, b }, opacity: 1 });
+    // The left square carried 40 px under the right one; or cut `gap` px short of it.
+    const pair = (left: number, gap: number): LogoDocument => ({
+      version: 'v-1', width: SIZE, height: SIZE, background: null, layers: [], gradients: [], regions: [],
+      shapes: [
+        { id: 'left', order: 1, labelId: 1, geometry: { kind: 'rect', x: 100, y: 300, width: left - gap, height: 400, rotation: 0 }, paint: paint(200, 40), flat: paint(200, 40) },
+        { id: 'right', order: 2, labelId: 2, geometry: { kind: 'rect', x: 512, y: 300, width: 388, height: 400, rotation: 0 }, paint: paint(40, 200), flat: paint(40, 200) },
+      ],
+    });
+    const unsolved = pair(452, 0);
+    const same = await solvedPixelsChange(unsolved, unsolved, labels, 16, rasterizer, 32);
+    expect([same.darker, same.seeThrough]).toEqual([0, 0]);
+    // Half a pixel of background at 16 px (64 px a pixel) between them.
+    const opened = await solvedPixelsChange(unsolved, pair(412, 32), labels, 16, rasterizer, 32);
+    expect(opened.seeThrough).toBeGreaterThan(SOLVED_PIXEL_CHANGE);
+    expect(Math.abs(opened.seeThroughAt!.x - 512)).toBeLessThan(1);
   });
 
   test('the shared frame holds the solved lotus, whose petal’s tip the first suggestion lengthens, and keeps the unsolved fit’s shared boundaries', () => {

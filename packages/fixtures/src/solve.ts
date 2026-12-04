@@ -3,7 +3,8 @@
 // solving holds among them, symmetries included, and how closely a solved
 // document holds each, measured on its own outlines (symmetries' in
 // symmetry.ts). The Node tests and the browser tests share them.
-import { arcToCenter, typedToPath, type AcceptedSuggestion, type Constraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
+import { SEAMS, arcToCenter, placement, seamView, sharedBoundarySites, typedToPath, viewSvg, type AcceptedSuggestion, type BoundarySeam, type Constraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Rasterizer, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
+import { TINT } from './stack.ts';
 
 /** Logo px: an accepted relationship holds within this on every boundary it constrains. */
 export const SOLVED_EXACT = 0.001;
@@ -26,6 +27,102 @@ export function solvedSeamCeiling(limit: number, unsolved: number): number {
 
 /** The allowance solvedSeamCeiling gives over the unsolved fit. */
 export const SOLVED_BOUNDARY_SEAM = 0.0005;
+
+/**
+ * The allowance each side of the seam share gets over the unsolved fit's
+ * when the two are judged apart (solvedSeamPasses): 0.17 percentage points,
+ * as much as the same drawing measures differently in a frame a few pixels
+ * larger, or stacked again after outlines move by less than a pixel (#7,
+ * decided 2026-12-04).
+ */
+export const SOLVED_SIDE_SEAM = 0.0017;
+
+/** What solvedSeamPasses reads of a seam measure along shared boundaries. */
+export type SeamSides = Pick<BoundarySeam, 'mean' | 'gaps' | 'darkening'>;
+
+/**
+ * How a solved logo's seams along shared boundaries, at one size with or
+ * without a glow, pass against the same logo unsolved in the same frame:
+ * `signed` where the signed share is within solvedSeamCeiling; else `split`
+ * where each side is within #6's limit (#13's with a glow drawn) or at most
+ * SOLVED_SIDE_SEAM more than the unsolved fit's same side, the gap share
+ * and the darkening share; else null. The signed share nets the two, so a
+ * solve that closes a gap raises it as much as one that adds darkening;
+ * judged apart, a closed gap counts for the solve, not against it. A logo
+ * that passes by `split` must also pass solvedPixelsChange (#7, decided
+ * 2026-12-04).
+ */
+export function solvedSeamPasses(limit: number, unsolved: SeamSides, solved: SeamSides): 'signed' | 'split' | null {
+  if (Math.abs(solved.mean) <= solvedSeamCeiling(limit, unsolved.mean)) return 'signed';
+  const side = (was: number, now: number) => now <= Math.max(limit, was + SOLVED_SIDE_SEAM);
+  if (side(unsolved.gaps, solved.gaps) && side(unsolved.darkening, solved.darkening)) return 'split';
+  return null;
+}
+
+/**
+ * Of 255: no pixel a shared boundary passes through, averaged over the
+ * placements, is darker or more see-through solved than unsolved by more
+ * than this (solvedPixelsChange): #6's tint guard.
+ */
+export const SOLVED_PIXEL_CHANGE = TINT;
+
+/** The most any shared boundary's pixel changes for the worse from one drawing to another, of 255, and where. */
+export interface PixelChange {
+  /** How much darker, drawn over white: its luminance (Rec. 709) less. */
+  darker: number;
+  darkerAt: Point | null;
+  /** How much more see-through: its alpha less. */
+  seeThrough: number;
+  seeThroughAt: Point | null;
+}
+
+/**
+ * How much darker, or more see-through, the pixel each site on the shared
+ * boundaries of `frame` lies in (sharedBoundarySites) is in `solved` than in
+ * `unsolved`, at worst: both drawn at `size` with no background and the
+ * pixel averaged over `placements` placements across a pixel, as
+ * seamsAlongBoundaries draws them. The shares a seam measure averages along
+ * every boundary can hide one place that changed much; this finds it.
+ * Averaged over the placements as the shares are, since at one placement
+ * the renderer's own coverage of a pixel several edges cross is off by a
+ * tenth either way (#7, decided 2026-12-04).
+ */
+export async function solvedPixelsChange(unsolved: LogoDocument, solved: LogoDocument, frame: LabelLayer, size: number, rasterizer: Rasterizer, placements = SEAMS.PLACEMENTS): Promise<PixelChange> {
+  const sites = sharedBoundarySites(frame);
+  const drawings = [unsolved, solved].map((d) => ({ d: { ...d, background: null }, alpha: new Float64Array(sites.length), light: new Float64Array(sites.length) }));
+  for (let n = 1; n <= placements; n++) {
+    const [ox, oy] = placement(n);
+    const view = seamView(frame, size, ox, oy);
+    const W = view.width;
+    const sx = (view.scale * frame.bounds.width) / frame.width;
+    const sy = (view.scale * frame.bounds.height) / frame.height;
+    for (const x of drawings) {
+      const { data } = await rasterizer.rasterize(viewSvg(x.d, view.area), W, view.height);
+      sites.forEach((p, q) => {
+        const i = Math.min(W - 1, Math.floor((p.x - view.box.x0) * sx + ox));
+        const j = Math.min(view.height - 1, Math.floor((p.y - view.box.y0) * sy + oy));
+        const k = j * W + i;
+        x.alpha[q]! += data[k * 4 + 3]! / placements;
+        x.light[q]! += overWhite(data, k) / placements;
+      });
+    }
+  }
+  const out: PixelChange = { darker: 0, darkerAt: null, seeThrough: 0, seeThroughAt: null };
+  const where = (q: number) => ({ x: frame.bounds.x + (sites[q]!.x * frame.bounds.width) / frame.width, y: frame.bounds.y + (sites[q]!.y * frame.bounds.height) / frame.height });
+  const [u, s] = drawings as [(typeof drawings)[0], (typeof drawings)[0]];
+  sites.forEach((_, q) => {
+    if (u.alpha[q]! - s.alpha[q]! > out.seeThrough) [out.seeThrough, out.seeThroughAt] = [u.alpha[q]! - s.alpha[q]!, where(q)];
+    if (u.light[q]! - s.light[q]! > out.darker) [out.darker, out.darkerAt] = [u.light[q]! - s.light[q]!, where(q)];
+  });
+  return out;
+}
+
+/** A straight-alpha pixel's luminance drawn over white, of 255. */
+function overWhite(d: Uint8ClampedArray | Uint8Array, k: number): number {
+  const a = d[k * 4 + 3]! / 255;
+  const ch = (c: number) => d[k * 4 + c]! * a + 255 * (1 - a);
+  return 0.2126 * ch(0) + 0.7152 * ch(1) + 0.0722 * ch(2);
+}
 
 const at = (a: number, b: number, x: number, y: number): PieceRef => ({ labels: [a, b], at: { x, y } });
 
