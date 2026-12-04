@@ -3,7 +3,7 @@
 // solving holds among them, symmetries included, and how closely a solved
 // document holds each, measured on its own outlines (symmetries' in
 // symmetry.ts). The Node tests and the browser tests share them.
-import { SEAMS, arcToCenter, placement, seamView, sharedBoundarySites, typedToPath, viewSvg, type AcceptedSuggestion, type BoundarySeam, type Constraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Rasterizer, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
+import { SEAMS, arcToCenter, placement, seamView, sharedBoundarySites, typedToPath, viewSvg, type AcceptedSuggestion, type BoundarySeam, type CentredConstraint, type Constraint, type MissingGapConstraint, type OnConstraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Rasterizer, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
 import { TINT } from './stack.ts';
 
 /** Logo px: an accepted relationship holds within this on every boundary it constrains. */
@@ -36,6 +36,29 @@ export const SOLVED_BOUNDARY_SEAM = 0.0005;
  * decided 2026-12-04).
  */
 export const SOLVED_SIDE_SEAM = 0.0017;
+
+/**
+ * Device px: at a tab size where the shared boundary left to judge is
+ * shorter than this in all (sharedBoundaryLength), its seam shares are one
+ * pixel's anti-aliasing against the supersampled ideal, not a seam. That size
+ * is judged by the per-pixel guard alone (solvedPixelsChange), not by
+ * solvedSeamPasses (#7, decided 2026-12-04).
+ */
+export const SEAM_JUDGED_LENGTH = 2;
+
+/** How long a frame's shared boundaries are in all, in device px at `size`: each pixel edge between two shapes as seamView scales the frame. */
+export function sharedBoundaryLength(frame: LabelLayer, size: number): number {
+  const view = seamView(frame, size);
+  const sx = (view.scale * frame.bounds.width) / frame.width;
+  const sy = (view.scale * frame.bounds.height) / frame.height;
+  // An edge between two pixels side by side runs down; one between two pixels one above the other runs across.
+  return sharedBoundarySites(frame).reduce((n, p) => n + (Number.isInteger(p.x) ? sy : sx), 0);
+}
+
+/** How a tab size with `length` device px of shared boundary left to judge is judged: by solvedSeamPasses, or by the per-pixel guard alone (SEAM_JUDGED_LENGTH). */
+export function seamJudgedBy(length: number): 'routes' | 'guard' {
+  return length < SEAM_JUDGED_LENGTH ? 'guard' : 'routes';
+}
 
 /** What solvedSeamPasses reads of a seam measure along shared boundaries. */
 export type SeamSides = Pick<BoundarySeam, 'mean' | 'gaps' | 'darkening'>;
@@ -127,6 +150,21 @@ function overWhite(d: Uint8ClampedArray | Uint8Array, k: number): number {
 const at = (a: number, b: number, x: number, y: number): PieceRef => ({ labels: [a, b], at: { x, y } });
 
 /**
+ * The orbit's outer edge round its left end: as far as moving the lower-left
+ * ring's centre onto the orbit needs. Right round, it runs into the
+ * upper-right ring, whose centre lies off the orbit (the manifest's 16 px),
+ * and held to the ellipse there it would meet the ring past where the band's
+ * inner edge does, unless that ring's centre moves onto the orbit too.
+ */
+const ORBIT_OUTER_LEFT = [at(0, 3, 194.5, 456), at(0, 3, 339, 582.5), at(0, 3, 630.5, 492), at(0, 3, 479.5, 546)];
+
+/** The orbit's whole outer edge. */
+const ORBIT_OUTER = [...ORBIT_OUTER_LEFT, at(0, 3, 897.5, 342)];
+
+/** The orbit's band: its outer edge and its inner edge, round its left end. */
+const ORBIT_BAND = [at(0, 3, 194.5, 456), at(0, 3, 218.5, 458)];
+
+/**
  * Hand-written suggestions for each test logo, by its id: the pieces each
  * names, by the labels either side and a point on the logo's fit as phase 4
  * makes it from the corrected separation, and the shapes each symmetry maps
@@ -138,6 +176,21 @@ const EYE: AcceptedSuggestion[] = [
   { id: 'eye-1', label: 'Gave the iris’s circles one centre', constraints: [{ kind: 'centre', pieces: [at(0, 8, 541.5, 405), at(0, 8, 544.5, 386)] }] },
   { id: 'eye-2', label: 'Made the K’s upper arm’s edges parallel', constraints: [{ kind: 'parallel', pieces: [at(0, 1, 600.5, 139), at(0, 1, 581.5, 132)] }] },
   { id: 'eye-3', label: 'Made the K’s stem’s sides vertical', constraints: [{ kind: 'direction', angle: 90, pieces: [at(0, 1, 280, 325.5), at(0, 1, 299, 195.5)] }] },
+  {
+    id: 'eye-4',
+    label: 'Gave the lines of the mark one width',
+    // The K's outline along its stem's side and top and its arm's top, the eye's lids, and the iris.
+    constraints: [
+      {
+        kind: 'width',
+        pieces: [
+          ...[at(0, 1, 280, 325.5), at(0, 1, 299, 195.5), at(0, 1, 344.5, 33), at(0, 1, 344.5, 52), at(0, 1, 777.5, 33), at(0, 1, 757.5, 52)],
+          ...[at(0, 2, 576.5, 230), at(0, 2, 521.5, 247), at(0, 2, 562.5, 445), at(0, 2, 540.5, 428), at(0, 8, 541.5, 405), at(0, 8, 544.5, 386)],
+        ],
+      },
+    ],
+  },
+  { id: 'eye-5', label: 'Centred the iris on the wordmark', constraints: [{ kind: 'centred', axis: 'vertical', shapes: [1, 2, 8], onto: [3, 4, 5, 6, 7, 9], pieces: [at(0, 8, 541.5, 405)] }] },
   {
     id: 'eye-sym',
     label: 'Made the eye symmetric',
@@ -151,15 +204,7 @@ const EYE: AcceptedSuggestion[] = [
 export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
   'concept-a-lotus': [
     { id: 'lotus-1', label: 'Made petal-right’s outer edge one straight line', constraints: [{ kind: 'line', pieces: [at(0, 4, 644.5, 129), at(0, 4, 730.5, 283)] }] },
-    {
-      id: 'lotus-2',
-      label: 'Made the wings’ top corners arcs of one radius',
-      constraints: [
-        { kind: 'circle', pieces: [at(0, 1, 214.5, 521)] },
-        { kind: 'circle', pieces: [at(0, 2, 867.5, 522)] },
-        { kind: 'radius', pieces: [at(0, 1, 214.5, 521), at(0, 2, 867.5, 522)] },
-      ],
-    },
+    { id: 'lotus-2', label: 'Made the wings’ rounded corners arcs of one radius', constraints: [{ kind: 'corner', pieces: [at(0, 1, 214.5, 521), at(0, 1, 33, 823.5), at(0, 2, 867.5, 522), at(0, 2, 1038.5, 830)] }] },
     { id: 'lotus-3', label: 'Made the petals’ inner edges vertical', constraints: [{ kind: 'direction', angle: 90, pieces: [at(0, 4, 589, 136.5), at(0, 5, 485, 156.5)] }] },
     { id: 'lotus-sym-1', label: 'Made the petals mirror images', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[5], [4]]] }] },
     { id: 'lotus-sym-2', label: 'Made the wings mirror images', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[1], [2]]] }] },
@@ -172,6 +217,26 @@ export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
     { id: 'knot-3', label: 'Made an edge of arm-bottom run at 45°', constraints: [{ kind: 'direction', angle: 45, pieces: [at(0, 6, 357.5, 693)] }] },
     { id: 'knot-4', label: 'Made 2 loops’ edges parallel', constraints: [{ kind: 'parallel', pieces: [at(0, 2, 106.5, 442), at(0, 3, 976.5, 583)] }] },
     { id: 'knot-5', label: 'Made 2 loops’ edges meet at a right angle', constraints: [{ kind: 'perpendicular', pieces: [at(0, 1, 838, 588.5), at(0, 3, 976.5, 583)] }] },
+    {
+      id: 'knot-6',
+      label: 'Gave every band one width',
+      // The arms' sides, and each loop's inner edge against its outer edges: the side it runs on from, its arc, and the side
+      // it runs on into. It conflicts with the half turn and with knot-7 (HAND_CONFLICTS).
+      constraints: [
+        {
+          kind: 'width',
+          pieces: [
+            ...[at(0, 5, 702.5, 310), at(0, 5, 632, 379.5), at(0, 6, 455, 649.5), at(0, 6, 357.5, 693), at(0, 7, 341.5, 353), at(0, 7, 416, 419.5)],
+            ...[at(0, 2, 467.5, 100), at(0, 2, 242.5, 176), at(0, 2, 153, 142.5), at(0, 2, 242.5, 176), at(0, 2, 106.5, 442), at(0, 2, 242.5, 176)],
+            ...[at(0, 1, 621.5, 100), at(0, 1, 848, 176), at(0, 1, 935, 142.5), at(0, 1, 848, 176), at(0, 1, 982.5, 443.5), at(0, 1, 848, 176)],
+            ...[at(0, 3, 620.5, 932), at(0, 3, 906, 799.5), at(0, 3, 934, 889.5), at(0, 3, 906, 799.5), at(0, 3, 976.5, 583), at(0, 3, 906, 799.5)],
+            ...[at(0, 4, 410.5, 963.5), at(0, 4, 206, 828), at(0, 4, 128, 862.5), at(0, 4, 206, 828), at(0, 4, 132, 563), at(0, 4, 206, 828)],
+          ],
+        },
+      ],
+    },
+    // The arms alone hold one width with the half turn.
+    { id: 'knot-7', label: 'Gave the arms one width', constraints: [{ kind: 'width', pieces: [at(0, 5, 702.5, 310), at(0, 5, 632, 379.5), at(0, 6, 455, 649.5), at(0, 6, 357.5, 693), at(0, 7, 341.5, 353), at(0, 7, 416, 419.5)] }] },
     {
       id: 'knot-sym-1',
       label: 'Made the knot the same under a half turn',
@@ -189,8 +254,11 @@ export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
   ],
   'concept-c-kansei': [
     { id: 'kansei-1', label: 'Made mark-stem’s sides vertical', constraints: [{ kind: 'direction', angle: 90, pieces: [at(0, 1, 471, 115.5), at(0, 1, 271, 343.5)] }] },
-    { id: 'kansei-2', label: 'Made mark-stem’s top-left corner an arc', constraints: [{ kind: 'circle', pieces: [at(0, 1, 337.5, 60)] }] },
+    { id: 'kansei-2', label: 'Made mark-stem’s top-left corner an arc', constraints: [{ kind: 'corner', pieces: [at(0, 1, 337.5, 60)] }] },
     { id: 'kansei-3', label: 'Made the mark’s feet horizontal', constraints: [{ kind: 'direction', angle: 0, pieces: [at(0, 1, 316.5, 537), at(0, 3, 741.5, 537)] }] },
+    // The gaps between the stem and the arms face each other only at their tips: the arms' gap alone.
+    { id: 'kansei-4', label: 'Gave the gap between the mark’s arms one width', constraints: [{ kind: 'width', pieces: [at(0, 2, 691, 248.5), at(0, 3, 615.5, 302)] }] },
+    { id: 'kansei-5', label: 'Centred the mark over the wordmark', constraints: [{ kind: 'centred', axis: 'vertical', shapes: [1, 2, 3], onto: [4, 5, 6, 7, 8, 10, 11] }] },
   ],
   'concept-d-kansei-eye': EYE,
   // The same logo on a transparent background: its pieces lie within a pixel of the eye's.
@@ -201,11 +269,61 @@ export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
     { id: 'orbit-3', label: 'Gave a ring’s edges one centre', constraints: [{ kind: 'centre', pieces: [at(0, 3, 779, 191.5), at(0, 3, 822.5, 216)] }] },
     {
       id: 'orbit-4',
-      label: 'Made the orbit’s outer edge arcs of one ellipse',
-      constraints: [{ kind: 'ellipse', pieces: [at(0, 3, 194.5, 456), at(0, 3, 339, 582.5), at(0, 3, 897.5, 342), at(0, 3, 630.5, 492), at(0, 3, 479.5, 546)] }],
+      label: 'Made the orbit’s outer edge one ellipse, the upper-right ring centred on the orbit',
+      // Right round, the ellipse holds only with the upper-right ring's centre on the orbit (see ORBIT_OUTER_LEFT): on the
+      // middle of its band, its inner edge held one width from the outer.
+      constraints: [
+        { kind: 'ellipse', pieces: ORBIT_OUTER },
+        { kind: 'width', pieces: ORBIT_BAND },
+        { kind: 'on', pieces: [at(0, 3, 779, 191.5), at(0, 3, 822.5, 216)], onto: ORBIT_BAND },
+      ],
+    },
+    {
+      id: 'orbit-5',
+      label: 'Gave the orbit’s right end and the rings one width',
+      constraints: [{ kind: 'width', pieces: [at(0, 3, 897.5, 342), at(0, 3, 895, 318.5), at(0, 3, 263.5, 615), at(0, 3, 265.5, 596), at(0, 3, 779, 191.5), at(0, 3, 822.5, 216)] }],
+    },
+    {
+      id: 'orbit-6',
+      label: 'Moved the lower-left ring’s centre onto the orbit',
+      // Onto the middle of the orbit's band: its outer edge one ellipse, its inner edge held one width from it.
+      constraints: [
+        { kind: 'ellipse', pieces: ORBIT_OUTER_LEFT },
+        { kind: 'width', pieces: ORBIT_BAND },
+        { kind: 'on', pieces: [at(0, 3, 263.5, 615), at(0, 3, 260.5, 538), at(0, 3, 265.5, 596)], onto: ORBIT_BAND },
+      ],
+    },
+    { id: 'orbit-7', label: 'Cut a gap under the orbit where it crosses the K’s stem', constraints: [{ kind: 'missing-gap', front: 3, behind: 1, pieces: [at(0, 1, 397.5, 538), at(0, 3, 397.5, 553)] }] },
+    {
+      id: 'orbit-8',
+      label: 'Centred the circle over the wordmark',
+      constraints: [
+        { kind: 'circle', pieces: [at(0, 2, 373.5, 80), at(0, 2, 694.5, 718)] },
+        { kind: 'centred', axis: 'vertical', shapes: [1, 2, 3], onto: [4, 5, 6, 7, 8, 9], pieces: [at(0, 2, 373.5, 80)] },
+      ],
     },
   ],
 };
+
+/**
+ * Pairs of hand-written suggestions that can't both hold, by logo: with the
+ * first accepted, accepting the second stops, saying why (#7's Conflicts).
+ * The knot's width on every band holds on its own, but not with the half
+ * turn, which keeps hook-right's and loop-bottom-left's ends as fitted where
+ * their inner edges end, nor with the arms' own width.
+ */
+export const HAND_CONFLICTS: Record<string, [string, string][]> = {
+  'concept-b-knot': [
+    ['knot-6', 'knot-sym-1'],
+    ['knot-6', 'knot-7'],
+  ],
+};
+
+/** A logo's hand-written suggestions that hold together: all of them but the first of each conflicting pair (HAND_CONFLICTS). */
+export function handTogether(id: string): AcceptedSuggestion[] {
+  const out = new Set((HAND_CONFLICTS[id] ?? []).map(([a]) => a));
+  return HAND_SUGGESTIONS[id]!.filter((a) => !out.has(a.id));
+}
 
 interface Placed {
   from: Point;
@@ -279,7 +397,7 @@ const centreOf = (s: Placed) => arcToCenter(s.from, s.seg as Extract<Segment, { 
  * exactly, in logo px: the most any of the segments drawing its pieces lies
  * off the line, direction, circle or ellipse it holds them to.
  */
-export function constraintMiss(cut: LogoDocument, c: Exclude<Constraint, SymmetryConstraint>): number {
+export function constraintMiss(cut: LogoDocument, c: Exclude<Constraint, SymmetryConstraint | CentredConstraint | MissingGapConstraint | OnConstraint>): number {
   if (c.kind === 'direction' || c.kind === 'parallel' || c.kind === 'perpendicular' || c.kind === 'line') {
     const lines = c.pieces.map((p) => nearest(cut, p, 'line'));
     if (c.kind === 'direction') {
@@ -335,6 +453,59 @@ export function framedTogether(unsolved: LabelLayer, solved: LabelLayer): LabelL
     data[y * w + x] = beside ?? any;
   }
   return { ...unsolved, data };
+}
+
+/**
+ * Label px: where the solved map has two shapes side by side within this of
+ * a boundary between them on the frame, they still share it, moved: centring
+ * moves shapes by whole pixels (the orbit's K and orbit 2 px, with all its
+ * suggestions), and other suggestions move outlines by less.
+ */
+export const PARTED_NEAR = 4;
+
+/**
+ * A frame without the shared boundaries a missing gap parts: between the two
+ * shapes it names (`parted`, by label), where the solved map has them side by
+ * side nowhere within PARTED_NEAR (the gap cut on purpose, or what of the
+ * front shape was cut off beyond it, now the shape behind's), the shape
+ * behind's pixel is background in the frame too, so that isn't judged a seam.
+ */
+export function withoutParted(frame: LabelLayer, solved: LabelLayer, parted: readonly { front: number; behind: number }[]): LabelLayer {
+  if (!parted.length) return frame;
+  const { width: w, height: h } = frame;
+  const data = Uint16Array.from(frame.data);
+  let changed = false;
+  const R = PARTED_NEAR;
+  // Each pixel's right and lower neighbours.
+  const beside = (k: number, x: number, y: number) => [x + 1 < w ? k + 1 : -1, y + 1 < h ? k + w : -1].filter((n) => n >= 0);
+  const pairs = (map: Uint16Array, k: number, n: number, a: number, b: number) => (map[k] === a && map[n] === b) || (map[k] === b && map[n] === a);
+  for (const { front, behind } of parted) {
+    // Where the solved map has the two side by side, as a summed-area table of the pixels either side.
+    const sum = new Int32Array((w + 1) * (h + 1));
+    const mark = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = y * w + x;
+        for (const n of beside(k, x, y)) if (pairs(solved.data, k, n, front, behind)) mark[k] = mark[n] = 1;
+      }
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) sum[(y + 1) * (w + 1) + x + 1] = mark[y * w + x]! + sum[y * (w + 1) + x + 1]! + sum[(y + 1) * (w + 1) + x]! - sum[y * (w + 1) + x]!;
+    const near = (x: number, y: number) => {
+      const [x0, y0, x1, y1] = [Math.max(0, x - R), Math.max(0, y - R), Math.min(w, x + R + 1), Math.min(h, y + R + 1)];
+      return sum[y1 * (w + 1) + x1]! - sum[y0 * (w + 1) + x1]! - sum[y1 * (w + 1) + x0]! + sum[y0 * (w + 1) + x0]! > 0;
+    };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = y * w + x;
+        for (const n of beside(k, x, y)) {
+          if (!pairs(frame.data, k, n, front, behind) || near(x, y)) continue;
+          data[frame.data[k] === behind ? k : n] = 0;
+          changed = true;
+        }
+      }
+    }
+  }
+  return changed ? { ...frame, data } : frame;
 }
 
 /** Pairs of shapes (`a:b`, labels, the lower first) with pixels beside each other on a label map. */

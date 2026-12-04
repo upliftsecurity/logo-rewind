@@ -18,8 +18,11 @@ export interface ChainDrawing {
 /** Label px: a knot this close to a solved line, arc or ellipse lies on it; further, a straight step joins them. */
 const ON_SOLVED = 1e-9;
 
-/** A chain drawn as segments from its first knot, each tagged with the run it draws, if any. */
-export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number): ChainDrawing {
+/** The segments drawing a chain's piece `i` drawn as curves, given in place of fitting it; null to fit it. */
+export type GivenPieces = (i: number) => Drawn[] | null;
+
+/** A chain drawn as segments from its first knot, each tagged with the run it draws, if any; pieces drawn as curves as `given` has them, where it does. */
+export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number, given?: GivenPieces): ChainDrawing {
   const chain = g.chains[c]!;
   if (!cw.knots.length && cw.pieces[0]!.ellipse) {
     // A whole ellipse: two half arcs from the end of its long axis.
@@ -45,71 +48,87 @@ export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number): ChainDraw
   const K = cw.knots.length;
   const segs: Drawn[] = [];
   const count = chain.closed ? K : K - 1;
-  for (let i = 0; i < count; i++) {
-    const p = cw.knots[i]!;
-    const q = cw.knots[(i + 1) % K]!;
-    const piece = cw.pieces[i]!;
-    const idx = between(cw, p, q);
-    if (piece.fixed !== undefined) {
-      // A solved line, arc or ellipse (solve.ts) keeps to itself exactly: where a knot lies off it, a straight step joins them.
-      const P: Prim = piece.kind === 'ellipse' && piece.ellipse ? { kind: 'ellipse', ellipse: piece.ellipse } : piece.line ? { kind: 'line', line: piece.line } : { kind: 'circle', circle: piece.circle! };
-      const a = project(P, p.pos);
-      const b = project(P, q.pos);
-      const stepIn = dist(a, p.pos) > ON_SOLVED;
-      const stepOut = dist(b, q.pos) > ON_SOLVED;
-      const from = stepIn ? a : p.pos;
-      const to = stepOut ? b : q.pos;
-      const mid = idx.length ? cw.samples[idx[idx.length >> 1]!]! : q.pos;
-      if (stepIn) segs.push({ seg: { kind: 'line', to: a }, line: -1 });
-      if (P.kind === 'line') segs.push({ seg: { kind: 'line', to }, line: piece.run ?? (piece.kind === 'feature' ? piece.feature : -1) });
-      else segs.push({ seg: P.kind === 'circle' ? arcThrough(P.circle, from, mid, to) : ellipseThrough(P.ellipse, from, mid, to), line: -1 });
-      if (stepOut) segs.push({ seg: { kind: 'line', to: q.pos }, line: -1 });
-      continue;
-    }
-    if (piece.kind === 'feature' || piece.kind === 'line' || piece.kind === 'arc') {
-      if (piece.line || piece.kind === 'line') {
-        segs.push({ seg: { kind: 'line', to: q.pos }, line: piece.run ?? (piece.kind === 'feature' ? piece.feature : -1) });
-        continue;
-      }
-      // An arc keeps to its own circle: where a knot lies off it (two arcs
-      // that pass either side of a cusp's point, say), a short straight step
-      // joins the arc's end to the knot.
-      const C = piece.circle!;
-      const mid = idx.length ? cw.samples[idx[idx.length >> 1]!]! : q.pos;
-      const a = circleProject(C, p.pos);
-      const b = circleProject(C, q.pos);
-      if (dist(a, p.pos) > FIT.ARC_STEP) segs.push({ seg: { kind: 'line', to: a }, line: -1 });
-      segs.push({ seg: arcThrough(C, dist(a, p.pos) > FIT.ARC_STEP ? a : p.pos, mid, dist(b, q.pos) > FIT.ARC_STEP ? b : q.pos), line: -1 });
-      if (dist(b, q.pos) > FIT.ARC_STEP) segs.push({ seg: { kind: 'line', to: q.pos }, line: -1 });
-      continue;
-    }
-    // Where a knot moved off its pixel to where lines meet, the few pixel
-    // edges around its old place belong to that corner, not to the curve.
-    const origin = (k: Knot) => (k.junction >= 0 ? g.junctions[k.junction]! : cw.samples[Math.round(k.k)]!);
-    const debris = (k: Knot, at: number) => {
-      const o = origin(k);
-      const moved = dist(o, k.pos);
-      return moved >= 0.5 && dist(cw.samples[at]!, o) <= moved + 1;
-    };
-    let lo = 0;
-    let hi = idx.length;
-    while (lo < 3 && hi - lo > 4 && debris(p, idx[lo]!)) lo++;
-    while (idx.length - hi < 3 && hi - lo > 4 && debris(q, idx[hi - 1]!)) hi--;
-    const kept = idx.slice(lo, hi);
-    const pts = kept.map((k) => cw.samples[k]!);
-    const tol = kept.map((k) => cw.tol[k]!);
-    // A straight run holds the outline within its own tolerance up to its
-    // end, so a curve carrying on smoothly from one may too for its first few
-    // samples, easing onto the outline from however far the run's end lies off it.
-    const before = cw.pieces[(i - 1 + K) % K];
-    const after = cw.pieces[(i + 1) % K];
-    const R = FIT.RUN_EASE;
-    const ease = (k: Knot, j: number) => Math.max(STRAIGHT_RUN.TOLERANCE, (dist(origin(k), k.pos) + 0.5) * (1 - j / R));
-    if (!p.corner && before?.line && (chain.closed || i > 0)) for (let j = 0; j < Math.min(R, tol.length); j++) tol[j] = Math.max(tol[j]!, ease(p, j));
-    if (!q.corner && after?.line && (chain.closed || i < count - 1)) for (let j = 0; j < Math.min(R, tol.length); j++) tol[tol.length - 1 - j] = Math.max(tol[tol.length - 1 - j]!, ease(q, j));
-    for (const seg of fitGap(pts, tol, p.pos, q.pos, p.tangent, q.tangent)) segs.push({ seg, line: -1 });
-  }
+  for (let i = 0; i < count; i++) segs.push(...drawPiece(g, cw, c, i, given));
   return { start: cw.knots[0]!.pos, segs };
+}
+
+/** Piece `i` of a chain with knots drawn as segments from its first knot to its second, each tagged with the run it draws, if any; drawn as curves as `given` has it, where it does. */
+export function drawPiece(g: BoundaryGraph, cw: ChainWork, c: number, i: number, given?: GivenPieces): Drawn[] {
+  const chain = g.chains[c]!;
+  const K = cw.knots.length;
+  const segs: Drawn[] = [];
+  const count = chain.closed ? K : K - 1;
+  const p = cw.knots[i]!;
+  const q = cw.knots[(i + 1) % K]!;
+  const piece = cw.pieces[i]!;
+  const idx = between(cw, p, q);
+  if (piece.fixed !== undefined) {
+    // A solved line, arc or ellipse (solve.ts) keeps to itself exactly: where a knot lies off it, a straight step joins them.
+    const P: Prim = piece.kind === 'ellipse' && piece.ellipse ? { kind: 'ellipse', ellipse: piece.ellipse } : piece.line ? { kind: 'line', line: piece.line } : { kind: 'circle', circle: piece.circle! };
+    const a = project(P, p.pos);
+    const b = project(P, q.pos);
+    const stepIn = dist(a, p.pos) > ON_SOLVED;
+    const stepOut = dist(b, q.pos) > ON_SOLVED;
+    const from = stepIn ? a : p.pos;
+    const to = stepOut ? b : q.pos;
+    const mid = idx.length ? cw.samples[idx[idx.length >> 1]!]! : q.pos;
+    if (stepIn) segs.push({ seg: { kind: 'line', to: a }, line: -1 });
+    if (P.kind === 'line') segs.push({ seg: { kind: 'line', to }, line: piece.run ?? (piece.kind === 'feature' ? piece.feature : -1) });
+    else segs.push({ seg: P.kind === 'circle' ? arcThrough(P.circle, from, mid, to) : ellipseThrough(P.ellipse, from, mid, to), line: -1 });
+    if (stepOut) segs.push({ seg: { kind: 'line', to: q.pos }, line: -1 });
+    return segs;
+  }
+  if (piece.kind === 'feature' || piece.kind === 'line' || piece.kind === 'arc') {
+    if (piece.line || piece.kind === 'line') {
+      segs.push({ seg: { kind: 'line', to: q.pos }, line: piece.run ?? (piece.kind === 'feature' ? piece.feature : -1) });
+      return segs;
+    }
+    // An arc keeps to its own circle: where a knot lies off it (two arcs
+    // that pass either side of a cusp's point, say), a short straight step
+    // joins the arc's end to the knot.
+    const C = piece.circle!;
+    const mid = idx.length ? cw.samples[idx[idx.length >> 1]!]! : q.pos;
+    const a = circleProject(C, p.pos);
+    const b = circleProject(C, q.pos);
+    if (dist(a, p.pos) > FIT.ARC_STEP) segs.push({ seg: { kind: 'line', to: a }, line: -1 });
+    segs.push({ seg: arcThrough(C, dist(a, p.pos) > FIT.ARC_STEP ? a : p.pos, mid, dist(b, q.pos) > FIT.ARC_STEP ? b : q.pos), line: -1 });
+    if (dist(b, q.pos) > FIT.ARC_STEP) segs.push({ seg: { kind: 'line', to: q.pos }, line: -1 });
+    return segs;
+  }
+  const pre = given?.(i);
+  if (pre) {
+    segs.push(...pre);
+    return segs;
+  }
+  // Where a knot moved off its pixel to where lines meet, the few pixel
+  // edges around its old place belong to that corner, not to the curve.
+  const origin = (k: Knot) => (k.junction >= 0 ? g.junctions[k.junction]! : cw.samples[Math.round(k.k)]!);
+  const debris = (k: Knot, at: number) => {
+    if (cw.held?.[at]) return false;
+    const o = origin(k);
+    const moved = dist(o, k.pos);
+    return moved >= 0.5 && dist(cw.samples[at]!, o) <= moved + 1;
+  };
+  let lo = 0;
+  let hi = idx.length;
+  while (lo < 3 && hi - lo > 4 && debris(p, idx[lo]!)) lo++;
+  while (idx.length - hi < 3 && hi - lo > 4 && debris(q, idx[hi - 1]!)) hi--;
+  const kept = idx.slice(lo, hi);
+  const pts = kept.map((k) => cw.samples[k]!);
+  const tol = kept.map((k) => cw.tol[k]!);
+  // A straight run holds the outline within its own tolerance up to its
+  // end, so a curve carrying on smoothly from one may too for its first few
+  // samples, easing onto the outline from however far the run's end lies off it.
+  const before = cw.pieces[(i - 1 + K) % K];
+  const after = cw.pieces[(i + 1) % K];
+  const R = FIT.RUN_EASE;
+  // A sample solving holds closely keeps its own tolerance.
+  const ease = (k: Knot, j: number) => Math.max(STRAIGHT_RUN.TOLERANCE, (dist(origin(k), k.pos) + 0.5) * (1 - j / R));
+  const held = kept.map((k) => !!cw.held?.[k]);
+  if (!p.corner && before?.line && (chain.closed || i > 0)) for (let j = 0; j < Math.min(R, tol.length); j++) if (!held[j]) tol[j] = Math.max(tol[j]!, ease(p, j));
+  if (!q.corner && after?.line && (chain.closed || i < count - 1)) for (let j = 0; j < Math.min(R, tol.length); j++) if (!held[tol.length - 1 - j]) tol[tol.length - 1 - j] = Math.max(tol[tol.length - 1 - j]!, ease(q, j));
+  for (const seg of fitGap(pts, tol, p.pos, q.pos, p.tangent, q.tangent)) segs.push({ seg, line: -1 });
+  return segs;
 }
 
 /** The arc of a circle from p0 to p1 that passes by `mid`. */

@@ -14,14 +14,15 @@
 // shape, and a stretch whose copy lies further than REACH away or meets other
 // shapes (where the knot's bands darken into the background, separated
 // differently on each half).
-import { IDENTITY } from '../model/matrix.ts';
-import type { Matrix, Point, SymmetryConstraint } from '../model/types.ts';
+import { IDENTITY, applyToPoint } from '../model/matrix.ts';
+import type { Matrix, PieceRef, Point, SymmetryConstraint } from '../model/types.ts';
 import { dist, type Line } from './curves.ts';
 import { drawChain, fitGap, orient, type ChainDrawing } from './draw.ts';
 import { before, endsOf, joinDrawings, mapDrawing, nearestPlace, pointAt, segPoint, stretch, withoutEmpty, type Place } from './drawing.ts';
 import type { BoundaryGraph } from './graph.ts';
 import type { SmoothEnds } from './knots.ts';
-import { SolveError, checkLettering, pieceSamples, resolvePiece, solveProblem, type PieceConstraint, type SolveInput, type SolvePiece, type SolveProblem } from './solve.ts';
+import { SolveError, checkLettering, isPieceConstraint, pieceSamples, resolvePiece, solveProblem, unkey, type SolveInput, type SolvePiece, type SolveProblem } from './solve.ts';
+import { Polyline, followDrawing, measurePair, pieceDrawing, type HeldStretch } from './widths.ts';
 import type { ChainWork, Feature, Knot, Piece } from './work.ts';
 
 export const SYMMETRY = {
@@ -1196,6 +1197,8 @@ export interface SymmetricFit {
   dirty: Set<number>;
   /** Where a symmetry pairs a boundary with nothing, so it keeps its own fit: the parts of chains drawn between their copies, the parts of the wedge's drawing no copy is drawn from, and the chains with no copy anywhere along them. */
   own: { parts: ChainDrawing[]; chains: Set<number> };
+  /** The stretches widths hold (widths.ts), in the plane their pairs lie in. */
+  held: HeldStretch[];
 }
 
 /** The tangent of a polyline near an index, from a few points either side. */
@@ -1726,19 +1729,47 @@ function finishSymmetry(
     if (!most) throw new SolveError('The outline has changed: a piece a suggestion names isn’t on its shape’s symmetric outline.');
     return [most.piece];
   };
-  const pieceCons = input.constraints.filter((c): c is PieceConstraint => c.kind !== 'mirror' && c.kind !== 'turn');
+  const pieceCons = input.constraints.filter(isPieceConstraint);
+  const onPieces = (refs: PieceRef[]): SolvePiece[] =>
+    refs.flatMap((r) => {
+      const at = resolvePiece(g, work, m, r);
+      return unitOfChain.has(at.c) ? onAtoms(at.c, at.i) : [{ key: `${at.c}:${at.i}`, T: IDENTITY }];
+    });
   const problem: SolveProblem = {
     constraints: pieceCons.map((constraint) => ({
       constraint,
-      pieces: constraint.pieces.flatMap((r) => {
-        const at = resolvePiece(g, work, m, r);
-        return unitOfChain.has(at.c) ? onAtoms(at.c, at.i) : [{ key: `${at.c}:${at.i}`, T: IDENTITY }];
-      }),
+      pieces: onPieces(constraint.pieces),
+      ...(constraint.kind === 'on' ? { onto: onPieces(constraint.onto) } : {}),
+      ...(input.follows?.has(constraint) ? { follow: input.follows.get(constraint)! } : {}),
     })),
     more: atoms.flatMap((a) => ext[a.chain]!.pieces.map((p, i) => (drawnShapeOf(p) ? `${a.chain}:${i}` : '')).filter(Boolean)),
     ties: [],
     rails,
+    ...(input.drawnPieces ? { drawnPieces: input.drawnPieces } : {}),
   };
+  // A width's pair whose sides, each drawn from the copy most of it lies in, face each other less there than drawn from one copy: both drawn from that copy.
+  const unitOfAtom = new Map(atoms.map((a) => [a.chain, a.unit]));
+  const facingLength = (a: SolvePiece, b: SolvePiece) => {
+    const pts = (p: SolvePiece) => {
+      const { c, i } = unkey(p.key);
+      return followDrawing(pieceDrawing(G, ext[c]!, c, i, input.drawnPieces), 0.5).map((q) => applyToPoint(p.T, q));
+    };
+    return measurePair(pts(a), pts(b))?.length ?? 0;
+  };
+  for (const pc of problem.constraints) {
+    if (pc.constraint.kind !== 'width') continue;
+    for (let j = 0; j + 1 < pc.pieces.length; j += 2) {
+      const [a, b] = [pc.pieces[j]!, pc.pieces[j + 1]!];
+      const u = unitOfAtom.get(unkey(a.key).c);
+      if (u === undefined || u !== unitOfAtom.get(unkey(b.key).c) || a.T.every((v, k) => v === b.T[k])) continue;
+      const options = [
+        [a, { key: b.key, T: a.T }],
+        [{ key: a.key, T: b.T }, b],
+      ] as const;
+      const best = options.map((o) => ({ o, l: facingLength(o[0], o[1]) })).sort((x, y) => y.l - x.l)[0]!;
+      if (best.l > facingLength(a, b)) [pc.pieces[j], pc.pieces[j + 1]] = [best.o[0], best.o[1]];
+    }
+  }
   checkLettering(G, problem, input, name);
   // Across each crossing, the piece beyond is the element's map of the atom piece that ends where the crossing maps back to.
   for (const a of atoms) {
@@ -1758,7 +1789,9 @@ function finishSymmetry(
       problem.ties!.push({ a: `${b.chain}:${k === 0 ? 0 : ext[b.chain]!.pieces.length - 1}`, b: `${a.chain}:${i === 0 ? 0 : ext[a.chain]!.pieces.length - 1}`, T: el.iso });
     });
   }
-  const dirty = solveProblem(G, ext, features, smooth, problem);
+  // The atoms as drawn before the constraints besides the symmetries moved them, where there are any.
+  const unsolved = problem.constraints.length ? new Map(atoms.map((a) => [a, drawChain(G, ext[a.chain]!, a.chain)])) : null;
+  const { dirty, held } = solveProblem(G, ext, features, smooth, problem);
   // A crossing's two ends are one point: where solving moved one onto a solved line or arc and the other's piece is a curve, the curve's end goes with it, leaving in its direction.
   for (const a of atoms) {
     a.ends.forEach((e, i) => {
@@ -1791,7 +1824,7 @@ function finishSymmetry(
   }
   reachLines(g, ext, layouts, atoms, elementAt, unitOfChain, name);
   const drawnAtoms = new Map(atoms.map((a) => [a, drawChain(G, ext[a.chain]!, a.chain)]));
-  return drawUnits(g, work, ext, sym, layouts, atoms, drawnAtoms, repOf, unitOfChain, dirty);
+  return { ...drawUnits(g, work, ext, unsolved, sym, layouts, atoms, drawnAtoms, repOf, unitOfChain, dirty), held };
 }
 
 /**
@@ -1938,11 +1971,14 @@ function directionAt(d: ChainDrawing, at: Place): Point {
  * a stretch of a chain the atoms' copies run along is a copy's stretch
  * exactly; a stretch with no copy nearby is fitted to its own pixels between
  * them. Chains outside the units that end at a moved junction are drawn again.
+ * `unsolved` holds the atoms as drawn before solving moved them to hold the
+ * constraints besides the symmetries, where there are any.
  */
 function drawUnits(
   g: BoundaryGraph,
   work: ChainWork[],
   ext: ChainWork[],
+  unsolved: Map<Atom, ChainDrawing> | null,
   sym: Symmetries,
   layouts: Layout[],
   atoms: Atom[],
@@ -1950,7 +1986,7 @@ function drawUnits(
   repOf: Map<number, { j0: number; element: number }>,
   unitOfChain: Map<number, number>,
   dirty: Set<number>,
-): SymmetricFit {
+): Omit<SymmetricFit, 'held'> {
   const out = new Map<number, ChainDrawing>();
   const ownFit: SymmetricFit['own'] = { parts: [], chains: new Set() };
   // The places along each atom a copy outside the wedge is drawn from.
@@ -1977,6 +2013,49 @@ function drawUnits(
       }
     }),
   );
+  // Where solving moved the atoms to hold other constraints (a width carries
+  // a side across by the width, a line turns), each unit chain's samples move
+  // with them: the point of the atoms as drawn before nearest each, within
+  // REACH, by how far that point lies from the atom as solved. So whether a
+  // sample has a copy is judged as the symmetry alone judges it, and a
+  // stretch with none is fitted where solving put the copies round it.
+  const shifts = new Map<Atom, { before: Polyline; by: Point[] | null }>();
+  for (const a of unsolved ? atoms : []) {
+    const was = followDrawing(unsolved!.get(a)!, 0.5);
+    const now = new Polyline(followDrawing(drawnAtoms.get(a)!, 0.25));
+    const by = was.map((p) => {
+      const n = now.nearest(p)!;
+      return { x: n.p.x - p.x, y: n.p.y - p.y };
+    });
+    shifts.set(a, { before: new Polyline(was), by: by.some((v) => Math.hypot(v.x, v.y) > 1e-9) ? by : null });
+  }
+  if ([...shifts.values()].some((x) => x.by)) {
+    for (const [c, ui] of unitOfChain) {
+      const lay = layouts[ui]!;
+      const u = lay.unit;
+      const cw = work[c]!;
+      cw.samples = cw.samples.map((s, k) => {
+        const e = elementOf.get(`${c}:${k}`) ?? domainOf(u, lay.wedge, s);
+        const el = u.elements[e]!;
+        const key = keyBack(u, e, c);
+        const q = isoApply(el.inv, s);
+        let best: { d: number; by: Point } | null = null;
+        for (const a of atoms) {
+          if (a.unit === ui && a.key === key) {
+            const { before: was, by } = shifts.get(a)!;
+            const n = was.nearest(q);
+            if (n && n.d <= SYMMETRY.REACH && (!best || n.d < best.d)) {
+              const [u0, u1] = by ? [by[n.s]!, by[Math.min(n.s + 1, by.length - 1)]!] : [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+              best = { d: n.d, by: { x: u0.x + (u1.x - u0.x) * n.t, y: u0.y + (u1.y - u0.y) * n.t } };
+            }
+          }
+        }
+        if (!best || (!best.by.x && !best.by.y)) return s;
+        const v = linApply(el.lin, best.by);
+        return { x: s.x + v.x, y: s.y + v.y };
+      });
+    }
+  }
   /** The nearest place on an atom of the unit, of class pair `key` (and of rep path `path`, where given), to q in the wedge. */
   const nearestAtom = (ui: number, key: string, q: Point, reach: number, paths?: Set<number>) => {
     let best: { atom: Atom; at: Place; p: Point; d: number } | null = null;

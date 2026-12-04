@@ -24,16 +24,23 @@ export function withoutSpecks(data: ArrayLike<number>, w: number, h: number, spe
       n++;
       const x = p % w;
       const y = (p - x) / w;
-      const visit = (q: number) => {
-        if (comp[q] === -1 && out[q] === l) {
-          comp[q] = id;
-          stack.push(q);
-        }
-      };
-      if (x > 0) visit(p - 1);
-      if (x < w - 1) visit(p + 1);
-      if (y > 0) visit(p - w);
-      if (y < h - 1) visit(p + w);
+      // Its four neighbours of the same label not yet in a piece (written out: this runs for every pixel).
+      if (x > 0 && comp[p - 1] === -1 && out[p - 1] === l) {
+        comp[p - 1] = id;
+        stack.push(p - 1);
+      }
+      if (x < w - 1 && comp[p + 1] === -1 && out[p + 1] === l) {
+        comp[p + 1] = id;
+        stack.push(p + 1);
+      }
+      if (y > 0 && comp[p - w] === -1 && out[p - w] === l) {
+        comp[p - w] = id;
+        stack.push(p - w);
+      }
+      if (y < h - 1 && comp[p + w] === -1 && out[p + w] === l) {
+        comp[p + w] = id;
+        stack.push(p + w);
+      }
     }
     sizes.push(n);
     labelOf.push(l);

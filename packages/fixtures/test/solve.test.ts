@@ -2,7 +2,8 @@
 // separated and corrected as phase 2's tests do, traced, fitted and stacked
 // as phase 4's do, and repainted as phase 4b's do, then solved with
 // hand-written suggestions (HAND_SUGGESTIONS), symmetries included, each on
-// its own and all together. Each holds exactly, a symmetry but where it pairs
+// its own and all together (one of each conflicting pair, HAND_CONFLICTS,
+// whose second stops, saying why, once the first is accepted). Each holds exactly, a symmetry but where it pairs
 // nothing (noPartner, and where solving keeps a boundary's own fit, only at the
 // knot's dark ends), about one line or centre; the result depends only on
 // the set; the same shapes touch and the painting order stays; the lettering
@@ -17,6 +18,7 @@
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import {
+  SolveError,
   StepRegistry,
   acceptSuggestion,
   acceptSuggestionStep,
@@ -48,8 +50,9 @@ import {
 } from '@logo-rewind/engine';
 import { fixtureIds, loadManifest } from '../src/node.ts';
 import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src/repaint.ts';
-import { HAND_SUGGESTIONS, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, solvedPixelsChange, solvedSeamCeiling, solvedSeamPasses, touchingShapes, type SeamSides } from '../src/solve.ts';
+import { HAND_CONFLICTS, HAND_SUGGESTIONS, SEAM_JUDGED_LENGTH, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, seamJudgedBy, sharedBoundaryLength, solvedPixelsChange, withoutParted, solvedSeamCeiling, solvedSeamPasses, handTogether, touchingShapes, type SeamSides } from '../src/solve.ts';
 import { EYE, K, handSymmetryMiss, keptAtMost } from '../src/symmetry.ts';
+import { placementMiss } from '../src/placement.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
 import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
 
@@ -103,7 +106,8 @@ function symmetryMissWithEnd(s: SolveAndStack, across: SymmetryConstraint, end: 
 }
 
 /** Each suggestion on its own, then all of them together. */
-const sets = (id: string) => [...HAND_SUGGESTIONS[id]!.map((a) => [a]), HAND_SUGGESTIONS[id]!];
+// Each on its own, and all that hold together (one of each conflicting pair).
+const sets = (id: string) => [...HAND_SUGGESTIONS[id]!.map((a) => [a]), handTogether(id)];
 const named = (set: readonly AcceptedSuggestion[]) => set.map((a) => a.id).join(' + ');
 
 /** The largest difference between any two numbers in the same place in two values; Infinity where they differ otherwise. */
@@ -138,7 +142,9 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
       for (const a of set) {
         a.constraints.forEach((c, i) => {
           if (!isSymmetry(c)) {
-            expect(constraintMiss(s.cut, c), `${named(set)}: ${a.label}, ${c.kind}`).toBeLessThanOrEqual(SOLVED_EXACT);
+            const misses = placementMiss(s, c, SOLVED_EXACT);
+            if (misses) for (const m of misses) expect(m.miss, `${named(set)}: ${a.label}, ${c.kind}: ${m.what}`).toBeLessThanOrEqual(m.within);
+            else expect(constraintMiss(s.cut, c as Parameters<typeof constraintMiss>[1]), `${named(set)}: ${a.label}, ${c.kind}`).toBeLessThanOrEqual(SOLVED_EXACT);
             return;
           }
           const m = handSymmetryMiss(id, a.id, i, s.cut, s.own, c, SOLVED_EXACT);
@@ -153,8 +159,8 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
   });
 
   test.each(ids.filter((id) => HAND_SUGGESTIONS[id]!.some((a) => a.constraints.some(isSymmetry))))(`%s: with all its suggestions accepted, its symmetries turn about one line or centre (within ${SOLVED_EXACT} px)`, (id) => {
-    const { s } = solved(id, HAND_SUGGESTIONS[id]!);
-    const found = HAND_SUGGESTIONS[id]!.flatMap((a) => a.constraints.flatMap((c, i) => (isSymmetry(c) ? [{ c, centre: handSymmetryMiss(id, a.id, i, s.cut, s.own, c, SOLVED_EXACT).centre }] : [])));
+    const { s } = solved(id, handTogether(id));
+    const found = handTogether(id).flatMap((a) => a.constraints.flatMap((c, i) => (isSymmetry(c) ? [{ c, centre: handSymmetryMiss(id, a.id, i, s.cut, s.own, c, SOLVED_EXACT).centre }] : [])));
     const xs = found.filter(({ c }) => c.kind === 'turn' || c.axis === 'vertical').map(({ centre }) => centre.x);
     const ys = found.filter(({ c }) => c.kind === 'turn' || c.axis === 'horizontal').map(({ centre }) => centre.y);
     expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(SOLVED_EXACT);
@@ -163,7 +169,7 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
 
   test.each(ids.filter((id) => id.startsWith('concept-d-kansei-eye')))(`%s: with the eye made symmetric, on its own and with all, its two points lie at one height and its end on the K’s line is centred on it (within ${SOLVED_EXACT} px)`, (id) => {
     const sym = HAND_SUGGESTIONS[id]!.find((a) => a.id === 'eye-sym')!;
-    for (const set of [[sym], HAND_SUGGESTIONS[id]!]) {
+    for (const set of [[sym], handTogether(id)]) {
       const { s } = solved(id, set);
       const across = sym.constraints[1] as SymmetryConstraint;
       // The end: the eye's outline where the K is on its other side.
@@ -192,7 +198,7 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
 
   test.each(ids.filter((id) => HAND_SUGGESTIONS[id]!.length >= 3))('%s: accepting A, B and C, then reverting B, gives the same document as accepting A and C (every number within 1e-9); B a symmetry where the logo has one', (id) => {
     const doc = repaint(id);
-    const all = HAND_SUGGESTIONS[id]!;
+    const all = handTogether(id);
     const symmetry = all.find((a) => a.constraints.some(isSymmetry));
     const [a, b, c] = symmetry ? [all[0], symmetry, all[1]] : all;
     const reverted = revertSuggestion(acceptSuggestion(acceptSuggestion(acceptSuggestion(doc, a!), b!), c!), b!.id);
@@ -260,7 +266,7 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
   }
 
   test.each(ids)('%s: all its suggestions accepted, every continuation is drawn, and the stacked shapes are the cut shapes with their continuations', (id) => {
-    const { s } = solved(id, HAND_SUGGESTIONS[id]!);
+    const { s } = solved(id, handTogether(id));
     for (const shape of s.pieces.shapes.filter((p) => p.id.endsWith('-continuations'))) {
       const own = shape.id.slice(0, -'-continuations'.length);
       expect(sameRegion(s.stacked, s.cut, s.pieces, own), own).toEqual([]);
@@ -285,29 +291,40 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     async (id) => {
       const unsolved = solved(id, []).s;
       const glows = (repaint(id).glows ?? []).length > 0;
-      const before = new Map<string, SeamSides>();
+      const before = new Map<string, SeamSides | null>();
       for (const set of sets(id)) {
         const { s } = solved(id, set);
-        const frame = framedTogether(unsolved.labels, s.labels);
+        // The shared boundaries a missing gap parts on purpose left out.
+        const parted = set.flatMap((a) => a.constraints.flatMap((c) => (c.kind === 'missing-gap' ? [{ front: c.front, behind: c.behind }] : [])));
+        const frame = withoutParted(framedTogether(unsolved.labels, s.labels), s.labels, parted);
         for (const size of TAB_SIZES) {
           for (const withGlow of glows ? [false, true] : [false]) {
             const drawn = (d: LogoDocument) => (withGlow ? d : withoutGlows(d));
             // The unsolved fit measured once in each frame.
             const key = `${frame === unsolved.labels ? 'own' : named(set)}:${size}:${withGlow}`;
-            if (!before.has(key)) before.set(key, (await seamsAlongBoundaries(drawn(unsolved.stacked), frame, size, rasterizer))!);
-            const was = before.get(key)!;
-            const now = (await seamsAlongBoundaries(drawn(s.stacked), frame, size, rasterizer))!;
+            if (!before.has(key)) before.set(key, await seamsAlongBoundaries(drawn(unsolved.stacked), frame, size, rasterizer));
+            const was = before.get(key);
+            const now = await seamsAlongBoundaries(drawn(s.stacked), frame, size, rasterizer);
             await collect();
             const pc = (v: number) => `${(v * 100).toFixed(3)}%`;
-            const against = `${pc(now.mean)} against ${pc(was.mean)} unsolved; gaps ${pc(now.gaps)} against ${pc(was.gaps)}, darkening ${pc(now.darkening)} against ${pc(was.darkening)}`;
-            const route = solvedSeamPasses(withGlow ? GLOW_BOUNDARY_SEAM : BOUNDARY_SEAM, was, now);
-            expect(route, `${named(set)}, ${size} px${withGlow ? ', glow drawn' : ''}: ${against}`).not.toBeNull();
-            if (route === 'split') {
-              // Passing by its sides apart, no one place changed much.
+            const against = was && now ? `${pc(now.mean)} against ${pc(was.mean)} unsolved; gaps ${pc(now.gaps)} against ${pc(was.gaps)}, darkening ${pc(now.darkening)} against ${pc(was.darkening)}` : 'no shared boundary';
+            const where = `${named(set)}, ${size} px${withGlow ? ', glow drawn' : ''}`;
+            // No one place changed much.
+            const guard = async (how: string) => {
               const px = await solvedPixelsChange(drawn(unsolved.stacked), drawn(s.stacked), frame, size, rasterizer);
               const at = (p: Point | null) => (p ? ` at (${p.x.toFixed(0)}, ${p.y.toFixed(0)})` : '');
-              expect(Math.max(px.darker, px.seeThrough), `${named(set)}, ${size} px${withGlow ? ', glow drawn' : ''}, by gaps and darkening apart: a pixel ${px.darker.toFixed(1)} of 255 darker${at(px.darkerAt)}, ${px.seeThrough.toFixed(1)} more see-through${at(px.seeThroughAt)}`).toBeLessThanOrEqual(SOLVED_PIXEL_CHANGE);
+              expect(Math.max(px.darker, px.seeThrough), `${where}, ${how}: a pixel ${px.darker.toFixed(1)} of 255 darker${at(px.darkerAt)}, ${px.seeThrough.toFixed(1)} more see-through${at(px.seeThroughAt)}`).toBeLessThanOrEqual(SOLVED_PIXEL_CHANGE);
+            };
+            const length = sharedBoundaryLength(frame, size);
+            if (seamJudgedBy(length) === 'guard') {
+              // Too little shared boundary left to judge for its shares to measure a seam.
+              await guard(`${length.toFixed(2)} device px of shared boundary, by the per-pixel guard alone (${against})`);
+              continue;
             }
+            const route = solvedSeamPasses(withGlow ? GLOW_BOUNDARY_SEAM : BOUNDARY_SEAM, was!, now!);
+            expect(route, `${where}: ${against}`).not.toBeNull();
+            // Passing by its sides apart.
+            if (route === 'split') await guard(`by gaps and darkening apart (${against})`);
           }
         }
       }
@@ -340,6 +357,26 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(solvedSeamPasses(GLOW_BOUNDARY_SEAM, unsolved, { mean: 0.0215, gaps: 0.0009, darkening: 0.0224 })).toBeNull();
     // Past it, with the gap side past its own ceiling (#6's limit).
     expect(solvedSeamPasses(BOUNDARY_SEAM, { mean: 0.001, gaps: 0.002, darkening: 0.003 }, { mean: -0.0185, gaps: 0.0186, darkening: 0.0001 })).toBeNull();
+  });
+
+  test(`a tab size with less than ${SEAM_JUDGED_LENGTH} device px of shared boundary left to judge is judged by the per-pixel guard alone, and one with more by the routes`, () => {
+    expect(SEAM_JUDGED_LENGTH).toBe(2);
+    const SIZE = 1024;
+    // Two squares 400 px apart side to side, side by side along `edge` px: drawn 800 px across at 16 px, a fiftieth of a pixel each.
+    const map = (edge: number): LabelLayer => {
+      const data = new Uint16Array(SIZE * SIZE);
+      for (let y = 300; y < 700; y++) for (let x = 100; x < 900; x++) if (x < 500 || x >= 524 || y < 300 + edge) data[y * SIZE + x] = x < 512 ? 1 : 2;
+      return { kind: 'labels', id: 'shapes', bounds: { x: 0, y: 0, width: SIZE, height: SIZE }, width: SIZE, height: SIZE, data };
+    };
+    const under = sharedBoundaryLength(map(99), 16);
+    const over = sharedBoundaryLength(map(101), 16);
+    expect(under).toBeCloseTo(99 / 50, 9);
+    expect(over).toBeCloseTo(101 / 50, 9);
+    expect(seamJudgedBy(under)).toBe('guard');
+    expect(seamJudgedBy(over)).toBe('routes');
+    expect(seamJudgedBy(SEAM_JUDGED_LENGTH)).toBe('routes');
+    // At 32 px, the shorter is long enough to judge.
+    expect(seamJudgedBy(sharedBoundaryLength(map(99), 32))).toBe('routes');
   });
 
   test(`no pixel a shared boundary passes through, averaged over the placements, may be more than ${SOLVED_PIXEL_CHANGE} of 255 darker or more see-through solved: a strip of background opened between two squares is found`, async () => {
@@ -379,6 +416,46 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(framedTogether(unsolved, unsolved)).toBe(unsolved);
   });
 
+  test(`moving a ring’s centre keeps it round: with the orbit’s lower-left ring moved onto the orbit, its outer edge either side of the band is one circle (within ${SOLVED_EXACT} px)`, () => {
+    const id = 'concept-e-kansei-orbit';
+    const { s } = solved(id, [HAND_SUGGESTIONS[id]!.find((a) => a.id === 'orbit-6')!]);
+    const at = (x: number, y: number) => ({ labels: [0, 3] as [number, number], at: { x, y } });
+    expect(constraintMiss(s.cut, { kind: 'circle', pieces: [at(263.5, 615), at(260.5, 538)] })).toBeLessThanOrEqual(SOLVED_EXACT);
+  });
+
+  test('holding the orbit’s outer edge to one ellipse round its right end too is refused: there it runs into the upper-right ring, and its end would meet the ring past where the band’s inner edge does', () => {
+    const at = (x: number, y: number) => ({ labels: [0, 3] as [number, number], at: { x, y } });
+    const whole: AcceptedSuggestion = {
+      id: 'orbit-whole',
+      label: 'Made the orbit’s whole outer edge arcs of one ellipse',
+      constraints: [{ kind: 'ellipse', pieces: [at(194.5, 456), at(339, 582.5), at(897.5, 342), at(630.5, 492), at(479.5, 546)] }],
+    };
+    expect(() => solveAndStack(repaint('concept-e-kansei-orbit'), [whole])).toThrow(/arc past its other end/);
+  });
+
+  test('the seam frame leaves out only what a missing gap parts: nothing where the two shapes it names still lie side by side, and with the orbit’s gap cut, only boundaries between the orbit and the K, the same with all its suggestions, centring moving both', () => {
+    const id = 'concept-e-kansei-orbit';
+    const unsolved = solved(id, []).s.labels;
+    const parted = [{ front: 3, behind: 1 }];
+    expect(withoutParted(unsolved, unsolved, parted)).toBe(unsolved);
+    const cut = solved(id, [HAND_SUGGESTIONS[id]!.find((a) => a.id === 'orbit-7')!]).s.labels;
+    const frame = withoutParted(framedTogether(unsolved, cut), cut, parted);
+    // The two labels either side of a site.
+    const pairAt = (l: LabelLayer, p: Point) => {
+      const [a, b] = Number.isInteger(p.x) ? [[p.x - 1, Math.floor(p.y)], [p.x, Math.floor(p.y)]] : [[Math.floor(p.x), p.y - 1], [Math.floor(p.x), p.y]];
+      return [l.data[a![1]! * l.width + a![0]!]!, l.data[b![1]! * l.width + b![0]!]!].sort().join(':');
+    };
+    const key = (p: Point) => `${p.x},${p.y}`;
+    const kept = new Set(sharedBoundarySites(frame).map(key));
+    const dropped = sharedBoundarySites(unsolved).filter((p) => !kept.has(key(p)));
+    expect(dropped.length).toBeGreaterThan(0);
+    expect(new Set(dropped.map((p) => pairAt(unsolved, p)))).toEqual(new Set(['1:3']));
+    expect(sharedBoundarySites(frame).every((p) => pairAt(frame, p) === pairAt(unsolved, p))).toBe(true);
+    // Centred, the K and the orbit lie side by side a pixel or two from where they did, so where they still touch is still judged.
+    const every = solved(id, handTogether(id)).s.labels;
+    expect(sharedBoundarySites(withoutParted(framedTogether(unsolved, every), every, parted)).map(key)).toEqual([...kept]);
+  });
+
   test.each(ids)(`%s: each suggestion on its own and all together, the continuations stay hidden at ${SEAM_SIZES.join(', ')} px`, async (id) => {
     for (const set of sets(id)) {
       const { s } = solved(id, set);
@@ -409,6 +486,14 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     }
   });
 
+  test.each(Object.keys(HAND_CONFLICTS))('%s: with one of two conflicting suggestions accepted, accepting the other stops, saying why', (id) => {
+    const named1 = (x: string) => HAND_SUGGESTIONS[id]!.find((a) => a.id === x)!;
+    for (const [a, b] of HAND_CONFLICTS[id]!) {
+      const one = acceptSuggestion(repaint(id), named1(a));
+      expect(() => acceptSuggestion(one, named1(b)), `${a} then ${b}`).toThrow(SolveError);
+    }
+  });
+
   test.each(ids)('%s: both steps replay, and the solved logo reads back exactly from its SVG form', (id) => {
     const doc = repaint(id);
     const steps = new StepRegistry().register(acceptSuggestionStep).register(revertSuggestionStep);
@@ -426,7 +511,7 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
 
   test.each(ids)(`%s: accepting a suggestion and reverting one each take at most ${SOLVE_TIME_SHARE * 100}% of the time separating takes, each the fastest of ${TIMED_ROUNDS} runs`, (id) => {
     const doc = repaint(id);
-    const all = HAND_SUGGESTIONS[id]!;
+    const all = handTogether(id);
     const most = solved(id, all.slice(0, -1)).s.stacked;
     const accept = fastestRuns(id, solved(id, all).ms, () => timed(() => acceptSuggestion(most, all[all.length - 1]!)));
     expect(accept.step, `accepting ${Math.round(accept.step)} ms, separating ${Math.round(accept.separating)} ms`).toBeLessThanOrEqual(SOLVE_TIME_SHARE * accept.separating);

@@ -29,7 +29,7 @@ export interface Piece {
   line: Line | null;
   circle: Circle | null;
   ellipse?: Ellipse;
-  /** Set by solving (solve.ts): the constrained line, circle or ellipse the piece lies on, which its knots move onto. */
+  /** Set by solving (solve.ts): the constrained line, circle or ellipse the piece lies on, which its knots move onto; −1 for a rounded corner's arc and the tail split off beside it (corners.ts). */
   fixed?: number;
   /** The straight run a line draws, so the lines of one run join into one; a feature's own by default. */
   run?: number;
@@ -43,6 +43,8 @@ export interface ChainWork {
   fade: Uint8Array;
   /** The feature each sample lies on, or −1. */
   owner: Int32Array;
+  /** Samples solving holds the outline to closely (a width's, widths.ts): drawn within their own tolerance up to the knots, none left out. */
+  held?: Uint8Array;
   knots: Knot[];
   pieces: Piece[];
 }

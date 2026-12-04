@@ -14,11 +14,14 @@
 // itself, to where it crosses that; otherwise to the nearest point. The
 // curves between are fitted again from the knots that moved (draw.ts).
 import { IDENTITY, applyToPoint, invert, multiply } from '../model/matrix.ts';
-import type { Constraint, Matrix, PieceRef, Point, SymmetryConstraint } from '../model/types.ts';
-import { cross, dist, dot, ellipseNearest, fitCircle, fitEllipse, fitLine, intersectLines, lineProject, unit, type Circle, type Ellipse, type Line } from './curves.ts';
+import type { CentredConstraint, Constraint, Matrix, MissingGapConstraint, PieceRef, Point, SymmetryConstraint } from '../model/types.ts';
+import { holdCorners } from './corners.ts';
+import { cross, dist, dot, ellipseAt, ellipseNearest, fitCircle, fitEllipse, fitLine, intersectLines, lineProject, unit, type Circle, type Ellipse, type Line } from './curves.ts';
 import type { BoundaryGraph } from './graph.ts';
 import type { SmoothEnds } from './knots.ts';
 import { FIT } from './params.ts';
+import type { ChainDrawing } from './draw.ts';
+import { followDrawing, holdCurveWidths, measurePair, pieceDrawing, type DrawnPieces, type HeldStretch, type Side } from './widths.ts';
 import { between, type ChainWork, type Feature, type Knot, type Piece } from './work.ts';
 
 export const SOLVE = {
@@ -57,6 +60,10 @@ export interface SolveInput {
   name?: (label: number) => string;
   /** Whether one shape is painted over another, hiding it there (symmetry.ts). */
   above?: (upper: number, lower: number) => boolean;
+  /** Pieces of a width constraint that follow the other side of their pair, which stays as it is, by the constraint and the piece's index in it: a missing gap's edges on the shape behind (gaps.ts). */
+  follows?: ReadonlyMap<Constraint, ReadonlySet<number>>;
+  /** Pieces drawn otherwise than their chain's work draws them, as the solved drawing will draw them: where missing gaps were cut, the pieces drawn as the map uncut fits them (keptPieces in gaps.ts). */
+  drawnPieces?: DrawnPieces;
 }
 
 /** The piece of a chain that holds sample `k`. */
@@ -126,6 +133,10 @@ function ellipseOffset(E: Ellipse, p: Point): number {
 }
 
 /** A curve's implicit function at p, zero on it, and its gradient. */
+export function implicitOf(P: Prim, p: Point): { f: number; gx: number; gy: number } {
+  return implicit(P, p);
+}
+
 function implicit(P: Prim, p: Point): { f: number; gx: number; gy: number } {
   if (P.kind === 'line') {
     const L = P.line;
@@ -365,6 +376,94 @@ class AngleTies {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Union-find over values one sign and shift from their root's: v(x) = a v(root) + b, a ±1
+
+class AffineTies {
+  private readonly parent = new Map<string, string>();
+  private readonly map = new Map<string, { a: 1 | -1; b: number }>();
+  /** Roots whose value a loop of ties fixes. */
+  readonly fixed = new Map<string, number>();
+
+  find(x: string): { root: string; a: 1 | -1; b: number } {
+    if (!this.parent.has(x)) {
+      this.parent.set(x, x);
+      this.map.set(x, { a: 1, b: 0 });
+    }
+    let a: 1 | -1 = 1;
+    let b = 0;
+    let r = x;
+    while (this.parent.get(r) !== r) {
+      const m = this.map.get(r)!;
+      // v(x) = a v(r) + b, v(r) = m.a v(p) + m.b.
+      b = a * m.b + b;
+      a = (a * m.a) as 1 | -1;
+      r = this.parent.get(r)!;
+    }
+    return { root: r, a, b };
+  }
+
+  /** v(y) = a v(x) + b; false where that can't hold with what holds already. */
+  union(x: string, y: string, a: 1 | -1, b: number, eps = 1e-9): boolean {
+    const X = this.find(x);
+    const Y = this.find(y);
+    // Y.a v(rY) + Y.b = a (X.a v(rX) + X.b) + b: v(rY) = Y.a (a X.a v(rX) + a X.b + b − Y.b).
+    const A = (Y.a * a * X.a) as 1 | -1;
+    const B = Y.a * (a * X.b + b - Y.b);
+    if (X.root === Y.root) {
+      if (A === 1) return Math.abs(B) <= eps * (1 + Math.abs(b));
+      // v = −v + B: v = B / 2.
+      return this.fix(X.root, B / 2, eps);
+    }
+    this.parent.set(Y.root, X.root);
+    this.map.set(Y.root, { a: A, b: B });
+    const had = this.fixed.get(Y.root);
+    this.fixed.delete(Y.root);
+    // v(rX) = A (v(rY) − B).
+    return had === undefined ? true : this.fix(X.root, A * (had - B), eps);
+  }
+
+  /** Fixes a root's value; false where another is fixed already. */
+  fix(root: string, v: number, eps = 1e-9): boolean {
+    const had = this.fixed.get(root);
+    if (had !== undefined) return Math.abs(had - v) <= eps * (1 + Math.abs(v));
+    this.fixed.set(root, v);
+    return true;
+  }
+}
+
+/** Union-find over values a shift from their root's: v(x) = v(root) + off (radii, a band's sides a width apart). */
+class OffsetTies {
+  private readonly parent = new Map<string, string>();
+  private readonly shift = new Map<string, number>();
+
+  find(x: string): { root: string; off: number } {
+    if (!this.parent.has(x)) {
+      this.parent.set(x, x);
+      this.shift.set(x, 0);
+    }
+    let off = 0;
+    let r = x;
+    while (this.parent.get(r) !== r) {
+      off += this.shift.get(r)!;
+      r = this.parent.get(r)!;
+    }
+    return { root: r, off };
+  }
+
+  /** v(y) = v(x) + d; false where that can't hold with what holds already. */
+  union(x: string, y: string, d = 0): boolean {
+    const X = this.find(x);
+    const Y = this.find(y);
+    // v(rY) + Y.off = v(rX) + X.off + d.
+    const s = X.off + d - Y.off;
+    if (X.root === Y.root) return Math.abs(s) <= 1e-9 * (1 + Math.abs(d));
+    this.parent.set(Y.root, X.root);
+    this.shift.set(Y.root, s);
+    return true;
+  }
+}
+
 /** Directions held exactly: each multiple of 45 degrees as an exact unit vector. */
 const EXACT: Record<number, Point> = { 0: { x: 1, y: 0 }, 45: { x: Math.SQRT1_2, y: Math.SQRT1_2 }, 90: { x: 0, y: 1 }, 135: { x: -Math.SQRT1_2, y: Math.SQRT1_2 } };
 
@@ -469,7 +568,7 @@ function solveLinear(M: Float64Array, b: Float64Array, n: number): Float64Array 
 // Solving
 
 const key = (p: PieceAt) => `${p.c}:${p.i}`;
-const unkey = (k: string): PieceAt => {
+export const unkey = (k: string): PieceAt => {
   const [c, i] = k.split(':').map(Number);
   return { c: c!, i: i! };
 };
@@ -498,31 +597,45 @@ export interface SolvePiece {
   T: Matrix;
 }
 
-/** A constraint on pieces (not a symmetry). */
-export type PieceConstraint = Exclude<Constraint, SymmetryConstraint>;
+/** A constraint on pieces (not a symmetry, a centring or a missing gap, which hold whole shapes and the map). */
+export type PieceConstraint = Exclude<Constraint, SymmetryConstraint | CentredConstraint | MissingGapConstraint>;
+
+/** Whether a constraint holds pieces (PieceConstraint). */
+export const isPieceConstraint = (c: Constraint): c is PieceConstraint => c.kind !== 'mirror' && c.kind !== 'turn' && c.kind !== 'centred' && c.kind !== 'missing-gap';
 
 /** What solving holds a fit to: constraints on pieces, pieces that are lines, arcs or ellipses besides, and ties between pieces through isometries. */
 export interface SolveProblem {
-  constraints: { constraint: PieceConstraint; pieces: SolvePiece[] }[];
+  /** Each constraint with the pieces it names, an 'on' constraint's line or curve's (`onto`), and a width's pieces that follow the other side of their pair (SolveInput's `follows`). */
+  constraints: { constraint: PieceConstraint; pieces: SolvePiece[]; onto?: SolvePiece[]; follow?: ReadonlySet<number> }[];
   /** More pieces to hold on their own line, circle or ellipse, each the shape it is drawn as. */
   more?: string[];
   /** Pieces whose line, circle or ellipse is another's mapped by T: b = T(a) (a = b for one that T leaves as it is). */
   ties?: { a: string; b: string; T: Matrix }[];
   /** Junctions whose knots stay on a line (a symmetry's), sliding along it. */
   rails?: Map<number, Line>;
+  /** SolveInput's `drawnPieces`. */
+  drawnPieces?: DrawnPieces;
 }
 
 /**
  * Holds a fit to its constraints (see the top of this file), in place: the
  * constrained pieces lie on their solved lines, circles and ellipses, and
  * their knots on them. The fit's knots must be placed (positionKnots).
- * Returns the chains whose drawing changed, to be drawn again.
+ * Returns the chains whose drawing changed, to be drawn again, and the
+ * stretches widths hold.
  */
-export function applyConstraints(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, m: Matrix, input: SolveInput): Set<number> {
+export function applyConstraints(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, m: Matrix, input: SolveInput): Solution {
   const name = input.name ?? ((l: number) => (l ? `shape ${l}` : 'the background'));
-  const pieceConstraints = input.constraints.filter((c): c is PieceConstraint => c.kind !== 'mirror' && c.kind !== 'turn');
+  const pieceConstraints = input.constraints.filter(isPieceConstraint);
+  const resolve = (r: PieceRef): SolvePiece => ({ key: key(resolvePiece(g, work, m, r)), T: IDENTITY });
   const problem: SolveProblem = {
-    constraints: pieceConstraints.map((constraint) => ({ constraint, pieces: constraint.pieces.map((r) => ({ key: key(resolvePiece(g, work, m, r)), T: IDENTITY })) })),
+    constraints: pieceConstraints.map((constraint) => ({
+      constraint,
+      pieces: constraint.pieces.map(resolve),
+      ...(constraint.kind === 'on' ? { onto: constraint.onto.map(resolve) } : {}),
+      ...(input.follows?.has(constraint) ? { follow: input.follows.get(constraint)! } : {}),
+    })),
+    ...(input.drawnPieces ? { drawnPieces: input.drawnPieces } : {}),
   };
   checkLettering(g, problem, input, name);
   return solveProblem(g, work, features, smooth, problem);
@@ -530,8 +643,8 @@ export function applyConstraints(g: BoundaryGraph, work: ChainWork[], features: 
 
 /** Refuses constraints that name a piece of lettering. */
 export function checkLettering(g: BoundaryGraph, problem: SolveProblem, input: SolveInput, name: (label: number) => string): void {
-  for (const { pieces } of problem.constraints) {
-    for (const p of pieces) {
+  for (const { pieces, onto } of problem.constraints) {
+    for (const p of [...pieces, ...(onto ?? [])]) {
       const ch = g.chains[unkey(p.key).c]!;
       const fixed = [ch.left, ch.right].find((l) => input.fixedLabels?.has(l));
       if (fixed !== undefined) throw new SolveError(`${cap(name(fixed))} is lettering, which suggestions leave as it is.`);
@@ -539,9 +652,16 @@ export function checkLettering(g: BoundaryGraph, problem: SolveProblem, input: S
   }
 }
 
-/** Solves a problem on a fit, in place (applyConstraints). Returns the chains whose drawing changed. */
-export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, problem: SolveProblem): Set<number> {
+/** What solving changed: the chains whose drawing changed, and the stretches widths hold (widths.ts), in the plane their pairs lie in. */
+export interface Solution {
+  dirty: Set<number>;
+  held: HeldStretch[];
+}
+
+/** Solves a problem on a fit, in place (applyConstraints). */
+export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, problem: SolveProblem): Solution {
   const pieceOf = (k: string) => work[unkey(k).c]!.pieces[unkey(k).i]!;
+  const ways = arcWays(work);
 
   // Pieces on one curve: those a line, circle or ellipse constraint joins, every piece of a run or circle one of them draws, and pieces tied through isometries.
   const same = new IsoTies();
@@ -553,18 +673,45 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
   };
   const featurePieces = new Map<number, string[]>();
   work.forEach((cw, c) => cw.pieces.forEach((p, i) => p.kind === 'feature' && featurePieces.set(p.feature, [...(featurePieces.get(p.feature) ?? []), key({ c, i })])));
+  // Arcs the fit draws round one circle (a ring's outer edge either side of a band it meets: concentricArcs) are one circle.
+  const circleOf = (p: Piece) => (p.kind === 'arc' && p.circle ? `${p.circle.cx},${p.circle.cy},${p.circle.r}` : null);
+  const arcsOn = new Map<string, string[]>();
+  work.forEach((cw, c) =>
+    cw.pieces.forEach((p, i) => {
+      const id = circleOf(p);
+      if (id) arcsOn.set(id, [...(arcsOn.get(id) ?? []), key({ c, i })]);
+    }),
+  );
   const all = new Set<string>();
-  const named = [...problem.constraints.flatMap((c) => c.pieces.map((p) => p.key)), ...(problem.more ?? []), ...(problem.ties ?? []).flatMap((t) => [t.a, t.b])];
+  // Pieces a constraint makes a line, an arc or an ellipse.
+  const shaped = new Set(problem.constraints.filter(({ constraint: c }) => c.kind === 'line' || c.kind === 'circle' || c.kind === 'ellipse').flatMap((c) => c.pieces.map((p) => p.key)));
+  // A width's side drawn as curves keeps to the other side (widths.ts), and a corner is drawn after (corners.ts): neither is a curve of its own here.
+  const own = (k: string) => shaped.has(k) || drawnShape(pieceOf(k)) !== null;
+  const widths = measureWidths(g, work, problem);
+  const named = [
+    ...problem.constraints.flatMap(({ constraint: c, pieces, onto, follow }) => {
+      if (c.kind === 'corner') return [];
+      // A side that follows the other is drawn as curves, whatever it was.
+      if (c.kind === 'width') return pieces.map((p) => p.key).filter((k, j) => own(k) && !follow?.has(j));
+      return [...pieces, ...(onto ?? [])].map((p) => p.key).filter((k) => c.kind !== 'on' || own(k));
+    }),
+    ...(problem.more ?? []),
+    ...(problem.ties ?? []).flatMap((t) => [t.a, t.b]),
+  ];
   for (const k of named) {
     all.add(k);
     const p = pieceOf(k);
     if (p.kind === 'feature') for (const o of featurePieces.get(p.feature)!) all.add(o);
+    const on = circleOf(p);
+    if (on) for (const o of arcsOn.get(on)!) all.add(o);
   }
   const sorted = [...all].sort(byPiece);
   for (const k of sorted) {
     same.add(k);
     const p = pieceOf(k);
     if (p.kind === 'feature') same.union(featurePieces.get(p.feature)![0]!, k);
+    const on = circleOf(p);
+    if (on) same.union(arcsOn.get(on)![0]!, k);
   }
   for (const t of problem.ties ?? []) same.union(t.a, t.b, t.T);
   problem.constraints.forEach(({ constraint: con, pieces }) => {
@@ -606,7 +753,7 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
 
   // Directions, radii and centres tied together: the ties first, then the directions lines are held to.
   const directions = new AngleTies();
-  const radii = new IsoTies();
+  const radii = new OffsetTies();
   const centres = new IsoTies();
   const at = (p: SolvePiece) => {
     const n = curveOf.get(p.key)!;
@@ -616,10 +763,41 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
   const need = (ns: number[], ok: Shape[], what: string) => {
     for (const n of ns) if (!ok.includes(curves[n]!.shape)) throw new SolveError(`Only ${what} can be held to that, and one of these is ${SHAPE_WORDS[curves[n]!.shape]}.`);
   };
-  problem.constraints.forEach(({ constraint: con, pieces }) => {
+  // Pairs of lines a width apart, and centres moved onto targets.
+  const linePairs: { a: ReturnType<typeof at>; b: ReturnType<typeof at>; w: number }[] = [];
+  const ons: { ci: number; n: number }[] = [];
+  problem.constraints.forEach(({ constraint: con, pieces }, ci) => {
+    if (con.kind === 'corner') return;
+    const id = (n: number) => String(n);
+    if (con.kind === 'width') {
+      const w = widths[ci]!;
+      for (let j = 0; j + 1 < pieces.length; j += 2) {
+        const [pa, pb] = [pieces[j]!, pieces[j + 1]!];
+        if (!curveOf.has(pa.key) || !curveOf.has(pb.key)) {
+          // A side drawn as curves keeps to the other side after (widths.ts): but not to an ellipse's own width-wide twin.
+          continue;
+        }
+        const a = at(pa);
+        const b = at(pb);
+        const sa = curves[a.n]!.shape;
+        const sb = curves[b.n]!.shape;
+        if (a.n === b.n) throw new SolveError('A band’s two sides can’t lie on one line or circle.');
+        if (sa === 'ellipse' || sb === 'ellipse') throw new SolveError(sa === sb ? 'Two ellipses can’t be one width apart all along.' : 'An ellipse and a line or an arc can’t be one width apart all along.');
+        if (sa !== sb) throw new SolveError('A straight side and a round one can’t be one width apart all along.');
+        if (sa === 'line') {
+          if (!directions.union(id(a.n), id(b.n), (b.d.s * a.d.s) as 1 | -1, m180(b.d.s * (a.d.t - b.d.t)))) throw new SolveError('These lines can’t be both parallel and at a right angle.');
+          linePairs.push({ a, b, w });
+        } else {
+          // One centre, and radii a width apart, the outer the one further out on the fit.
+          centres.union(id(a.n), id(b.n), multiply(invert(b.T), a.T));
+          const s = Math.sign(fitCircle(curves[b.n]!.pts).r - fitCircle(curves[a.n]!.pts).r) || 1;
+          if (!radii.union(id(a.n), id(b.n), s * w)) throw new SolveError('These circles can’t be those widths apart at once.');
+        }
+      }
+      return;
+    }
     const ps = pieces.map(at);
     const ns = [...new Set(ps.map((p) => p.n))];
-    const id = (n: number) => String(n);
     if (con.kind === 'parallel' || con.kind === 'perpendicular' || con.kind === 'direction') need(ns, ['line'], 'lines');
     if (con.kind === 'perpendicular' && (ps.length !== 2 || (ps[0]!.n === ps[1]!.n && ps[0]!.d.s === ps[1]!.d.s && ps[0]!.d.t === ps[1]!.d.t))) throw new SolveError('A right angle is between two different lines.');
     if (con.kind === 'parallel' || con.kind === 'perpendicular') {
@@ -633,12 +811,16 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
       for (const p of ps) if (!directions.restrict(id(p.n), [m180(p.d.s * (con.angle - p.d.t))])) throw new SolveError('These lines can’t run in both of those directions at once.');
     } else if (con.kind === 'radius') {
       need(ns, ['circle'], 'arcs and circles');
-      for (const n of ns) radii.union(id(ns[0]!), id(n));
-    } else if (con.kind === 'centre') {
+      for (const n of ns) if (!radii.union(id(ns[0]!), id(n))) throw new SolveError('These circles can’t have one radius and be a band’s two sides at once.');
+    } else if (con.kind === 'centre' || con.kind === 'on') {
       need(ns, ['circle', 'ellipse'], 'arcs, circles and ellipses');
       // T_p(centre(n_p)) = T_a(centre(n_a)): centre(n_p) = T_p⁻¹ T_a centre(n_a).
       const a = ps[0]!;
       for (const p of ps) centres.union(id(a.n), id(p.n), multiply(invert(p.T), a.T));
+      if (con.kind === 'on') {
+        if (ps.some((p) => !nearIdentity(p.T))) throw new SolveError('A centre can’t be moved onto a line or curve where a symmetry draws it from another.');
+        ons.push({ ci, n: a.n });
+      }
     }
   });
   // What a curve's own symmetries ask: a line along or across a mirror's line, or through a turn's centre; a centre on the mirror's line, or at the turn's centre.
@@ -656,8 +838,246 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
   });
 
   solveLines(curves, directions);
-  solveRound(curves, radii, centres);
-  return place(g, work, features, smooth, curves, problem.rails);
+  holdLineWidths(curves, linePairs);
+  solveRound(
+    curves,
+    radii,
+    centres,
+    ons.map(({ ci, n }) => ({ n, target: () => ontoTarget(g, work, problem, ci, curveOf, curves, widths) })),
+  );
+  const dirty = place(g, work, features, smooth, curves, problem.rails);
+  // Sides drawn as curves keep the width to the other side; then corners.
+  const held: HeldStretch[] = [];
+  problem.constraints.forEach(({ constraint: con, pieces, follow }, ci) => {
+    if (con.kind !== 'width') return;
+    const pairs: { a: Side; b: Side; follow?: 'a' | 'b'; pair: number }[] = [];
+    for (let j = 0; j + 1 < pieces.length; j += 2) {
+      if (curveOf.has(pieces[j]!.key) && curveOf.has(pieces[j + 1]!.key)) continue;
+      const which = follow?.has(j) ? 'a' : follow?.has(j + 1) ? 'b' : undefined;
+      pairs.push({ a: sideOf(g, work, pieces[j]!, problem.drawnPieces), b: sideOf(g, work, pieces[j + 1]!, problem.drawnPieces), pair: j / 2, ...(which ? { follow: which } : {}) });
+    }
+    const r = holdCurveWidths(g, work, pairs, widths[ci]!, con, problem.rails);
+    for (const c of r.dirty) dirty.add(c);
+    held.push(...r.held);
+  });
+  for (const c of holdCorners(g, work, problem.constraints.filter(({ constraint: c }) => c.kind === 'corner').map(({ pieces }) => pieces))) dirty.add(c);
+  // An arc kept on its own circle or ellipse whose ends solving moved past each other would run the other way round it.
+  checkArcWays(ways);
+  return { dirty, held };
+}
+
+/**
+ * Which way round its circle or ellipse a piece drawn as an arc runs from
+ * its first knot to its second: the way that passes the sample in its
+ * middle, as draw.ts draws it. Null for a piece drawn otherwise.
+ */
+function arcWay(cw: ChainWork, i: number): boolean | null {
+  const piece = cw.pieces[i]!;
+  const K = cw.knots.length;
+  if (!K || piece.line || (piece.fixed === undefined && piece.kind !== 'feature' && piece.kind !== 'arc')) return null;
+  const E = piece.fixed !== undefined && piece.kind === 'ellipse' ? piece.ellipse : undefined;
+  const C = piece.circle;
+  if (!E && !C) return null;
+  const p = cw.knots[i]!;
+  const q = cw.knots[(i + 1) % K]!;
+  const idx = between(cw, p, q);
+  if (!idx.length) return null;
+  const mid = cw.samples[idx[idx.length >> 1]!]!;
+  const angle = (v: Point) => {
+    if (!E) return Math.atan2(v.y - C!.cy, v.x - C!.cx);
+    const cos = Math.cos(E.angle);
+    const sin = Math.sin(E.angle);
+    return Math.atan2((-(v.x - E.cx) * sin + (v.y - E.cy) * cos) / E.ry, ((v.x - E.cx) * cos + (v.y - E.cy) * sin) / E.rx);
+  };
+  const norm = (a: number) => ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return norm(angle(mid) - angle(p.pos)) <= norm(angle(q.pos) - angle(p.pos));
+}
+
+/** The circle or ellipse a piece is drawn on, as one string. */
+function arcOn(piece: Piece): string {
+  return JSON.stringify(piece.kind === 'ellipse' && piece.ellipse ? piece.ellipse : piece.circle);
+}
+
+/** A piece drawn as an arc before solving: its chain's work, which way round it runs (arcWay), and the circle or ellipse it runs round (arcOn). */
+export interface ArcWay {
+  cw: ChainWork;
+  way: boolean;
+  on: string;
+}
+
+/**
+ * Each piece drawn as an arc, before solving moves anything. Kept by the
+ * piece itself, not its place in its chain: rounded corners split straight
+ * tails off beside them (corners.ts), which moves the pieces after them along.
+ */
+export function arcWays(work: ChainWork[]): Map<Piece, ArcWay> {
+  const out = new Map<Piece, ArcWay>();
+  for (const cw of work) {
+    cw.pieces.forEach((piece, i) => {
+      const way = arcWay(cw, i);
+      if (way !== null) out.set(piece, { cw, way, on: arcOn(piece) });
+    });
+  }
+  return out;
+}
+
+/** Throws where an arc `ways` recorded keeps its circle or ellipse but now runs the other way round it: solving moved one of its ends past the other. */
+export function checkArcWays(ways: ReadonlyMap<Piece, ArcWay>): void {
+  for (const [piece, { cw, way, on }] of ways) {
+    const i = cw.pieces.indexOf(piece);
+    if (i >= 0 && arcOn(piece) === on && arcWay(cw, i) === !way) throw new SolveError('That would move one end of an arc past its other end, and the outline would cross itself.');
+  }
+}
+
+/** A width pair's side as solving left it, in the plane its piece lies in by T: its line, circle or ellipse where solving holds it to one, and its drawing (as `drawn` has it). */
+function sideOf(g: BoundaryGraph, work: ChainWork[], piece: SolvePiece, drawn?: DrawnPieces): Side {
+  const { c, i } = unkey(piece.key);
+  const p = work[c]!.pieces[i]!;
+  const own: Prim | null = p.fixed === undefined ? null : p.kind === 'ellipse' && p.ellipse ? { kind: 'ellipse', ellipse: p.ellipse } : p.line ? { kind: 'line', line: p.line } : p.circle ? { kind: 'circle', circle: p.circle } : null;
+  const plain = piece.T.every((v, k) => v === IDENTITY[k]);
+  const pts = followDrawing(pieceDrawing(g, work[c]!, c, i, drawn)).map((q) => (plain ? q : applyToPoint(piece.T, q)));
+  return { piece, c, i, prim: own && mapPrim(piece.T, own), pts };
+}
+
+/**
+ * The width each width constraint holds its pairs to (NaN for the rest): the
+ * average distance between each pair's sides where they face each other, on
+ * the fit as it is, over all the pairs, each as long as its stretch.
+ */
+function measureWidths(g: BoundaryGraph, work: ChainWork[], problem: SolveProblem): number[] {
+  const drawings = new Map<string, ChainDrawing>();
+  const pts = (p: SolvePiece) => {
+    const { c, i } = unkey(p.key);
+    if (!drawings.has(p.key)) drawings.set(p.key, pieceDrawing(g, work[c]!, c, i, problem.drawnPieces));
+    const plain = p.T.every((v, k) => v === IDENTITY[k]);
+    return followDrawing(drawings.get(p.key)!, 0.5).map((q) => (plain ? q : applyToPoint(p.T, q)));
+  };
+  return problem.constraints.map(({ constraint: con, pieces }) => {
+    if (con.kind !== 'width') return NaN;
+    if (pieces.length < 2 || pieces.length % 2) throw new SolveError('A width holds pieces in pairs, each a band’s or a gap’s two sides.');
+    let sum = 0;
+    let len = 0;
+    for (let j = 0; j + 1 < pieces.length; j += 2) {
+      const m = measurePair(pts(pieces[j]!), pts(pieces[j + 1]!));
+      if (!m) throw new SolveError('These two stretches of outline don’t face each other across a band or a gap.');
+      sum += m.mean * m.length;
+      len += m.length;
+    }
+    return sum / len;
+  });
+}
+
+/**
+ * Lines a width apart (linePairs): each pair's lines, parallel already, moved
+ * across their direction as little as their samples allow, together, so the
+ * second lies the width from the first on the side it lies on in the fit. A
+ * line a symmetry holds through a point stays there.
+ */
+function holdLineWidths(curves: Solved[], pairs: { a: { n: number; T: Matrix }; b: { n: number; T: Matrix }; w: number }[]): void {
+  if (!pairs.length) return;
+  // Each line's position across its own direction (its normal's way), as solved.
+  const nrm = (n: number) => {
+    const L = (curves[n]!.prim as { line: Line }).line;
+    return { x: -L.dy, y: L.dx };
+  };
+  const pos = (n: number) => {
+    const L = (curves[n]!.prim as { line: Line }).line;
+    const N = nrm(n);
+    return L.cx * N.x + L.cy * N.y;
+  };
+  const lin = (T: Matrix, v: Point) => ({ x: T[0] * v.x + T[2] * v.y, y: T[1] * v.x + T[3] * v.y });
+  const ties = new AffineTies();
+  for (const { a, b, w } of pairs) {
+    // In the plane: a's line at P_a = pos_a + t_a·N_a along N_a, b's at σ (pos_b + t_b·N_b) along it.
+    const Na = lin(a.T, nrm(a.n));
+    const Nb = lin(b.T, nrm(b.n));
+    const sigma = (dot(Na, Nb) < 0 ? -1 : 1) as 1 | -1;
+    const ta = a.T[4] * Na.x + a.T[5] * Na.y;
+    const tb = b.T[4] * Nb.x + b.T[5] * Nb.y;
+    const s = Math.sign(sigma * (pos(b.n) + tb) - (pos(a.n) + ta)) || 1;
+    // σ (pos_b + t_b) − (pos_a + t_a) = s w: pos_b = σ pos_a + σ (t_a + s w) − t_b.
+    if (!ties.union(String(a.n), String(b.n), sigma, sigma * (ta + s * w) - tb, 1e-9)) throw new SolveError('These lines can’t be those widths apart at once.');
+  }
+  // Each tied set: where its lines best fit their samples, or where a symmetry holds one.
+  const members = new Map<string, number[]>();
+  const lines = new Set(pairs.flatMap(({ a, b }) => [a.n, b.n]));
+  for (const n of lines) {
+    const { root } = ties.find(String(n));
+    members.set(root, [...(members.get(root) ?? []), n]);
+  }
+  for (const [root, ns] of members) {
+    let v = ties.fixed.get(root);
+    for (const n of ns) {
+      const angle = m180((Math.atan2((curves[n]!.prim as { line: Line }).line.dy, (curves[n]!.prim as { line: Line }).line.dx) * 180) / Math.PI);
+      if (!lineAnchor(curves[n]!, angle)) continue;
+      const { a, b } = ties.find(String(n));
+      const held = a * (pos(n) - b);
+      if (v !== undefined && Math.abs(v - held) > 1e-6) throw new SolveError('A symmetry holds these lines where they can’t be that width apart.');
+      v = held;
+    }
+    if (v === undefined) {
+      let num = 0;
+      let den = 0;
+      for (const n of ns) {
+        const { a, b } = ties.find(String(n));
+        const W = curves[n]!.pts.length;
+        num += W * a * (pos(n) - b);
+        den += W;
+      }
+      v = num / den;
+    }
+    for (const n of ns) {
+      const { a, b } = ties.find(String(n));
+      const shift = a * v + b - pos(n);
+      const L = (curves[n]!.prim as { line: Line }).line;
+      const N = nrm(n);
+      curves[n]!.prim = { kind: 'line', line: { ...L, cx: L.cx + N.x * shift, cy: L.cy + N.y * shift } };
+    }
+  }
+}
+
+/**
+ * The line or curve an 'on' constraint's centre moves onto, once the curves
+ * it lies on are solved: its one piece's line, circle or ellipse; or, for two
+ * pieces, a band's or gap's two sides held one width apart, the line or curve
+ * halfway between them: half the width from the side that is a line, circle
+ * or ellipse.
+ */
+function ontoTarget(g: BoundaryGraph, work: ChainWork[], problem: SolveProblem, ci: number, curveOf: Map<string, number>, curves: Solved[], widths: number[]): Target {
+  const onto = problem.constraints[ci]!.onto ?? [];
+  const primOf = (p: SolvePiece): Prim | null => {
+    const n = curveOf.get(p.key);
+    if (n === undefined || !curves[n]!.prim) return null;
+    if (!nearIdentity(p.T)) throw new SolveError('A centre can’t be moved onto a line or curve where a symmetry draws it from another.');
+    const T = curves[n]!.pieces.find((x) => x.key === p.key)!.T;
+    return mapPrim(T, curves[n]!.prim!);
+  };
+  if (onto.length === 1) {
+    const P = primOf(onto[0]!);
+    if (!P) throw new SolveError('A centre can be moved onto a line, an arc or an ellipse, not onto a stretch drawn as curves.');
+    return targetOf(P);
+  }
+  if (onto.length !== 2) throw new SolveError('A centre moves onto one line or curve, or onto the middle of a band or a gap.');
+  const [a, b] = onto as [SolvePiece, SolvePiece];
+  const w = problem.constraints.map(({ constraint: c, pieces }, j) => {
+    if (c.kind !== 'width') return NaN;
+    for (let k = 0; k + 1 < pieces.length; k += 2) {
+      const [x, y] = [pieces[k]!.key, pieces[k + 1]!.key];
+      if ((x === a.key && y === b.key) || (x === b.key && y === a.key)) return widths[j]!;
+    }
+    return NaN;
+  }).find((v) => !Number.isNaN(v));
+  if (w === undefined) throw new SolveError('A centre can be moved onto the middle of a band or a gap only where its two sides are held one width apart.');
+  const Pa = primOf(a);
+  const Pb = primOf(b);
+  const [P, other] = Pa ? [Pa, b] : Pb ? [Pb, a] : [null, a];
+  if (!P) throw new SolveError('A centre can be moved onto the middle of a band only where one of its sides is a line, an arc or an ellipse.');
+  // Which way the other side lies from it.
+  const { c, i } = unkey(other.key);
+  const mid = pieceSamples(work[c]!, i);
+  const q = work[c]!.samples[mid[mid.length >> 1]!]!;
+  const s = Math.sign(implicit(P, q).f) || 1;
+  return targetOf(P, (s * w) / 2);
 }
 
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
@@ -783,9 +1203,87 @@ function solveLines(curves: Solved[], directions: AngleTies): void {
   }
 }
 
-/** The circles and ellipses, by least squares, with each tied radius and centre one value, and each centre where its symmetries hold it. */
-function solveRound(curves: Solved[], radii: IsoTies, centres: IsoTies): void {
+/** A line, circle or ellipse a centre moves onto ('on'): its points by one parameter, and the parameter of its point nearest p. */
+export interface Target {
+  at(t: number): Point;
+  start(p: Point): number;
+}
+
+/** A target: a line, circle or ellipse, or the curve `off` from one along its normal (an ellipse's, as its normal turns). */
+export function targetOf(P: Prim, off = 0): Target {
+  if (P.kind === 'line') {
+    const L = P.line;
+    return {
+      at: (t) => ({ x: L.cx + L.dx * t - L.dy * off, y: L.cy + L.dy * t + L.dx * off }),
+      start: (p) => (p.x - L.cx) * L.dx + (p.y - L.cy) * L.dy,
+    };
+  }
+  if (P.kind === 'circle') {
+    const C = P.circle;
+    return {
+      at: (t) => ({ x: C.cx + (C.r + off) * Math.cos(t), y: C.cy + (C.r + off) * Math.sin(t) }),
+      start: (p) => Math.atan2(p.y - C.cy, p.x - C.cx),
+    };
+  }
+  const E = P.ellipse;
+  const cos = Math.cos(E.angle);
+  const sin = Math.sin(E.angle);
+  return {
+    at: (t) => {
+      const p = ellipseAt(E, t);
+      // The outward normal: the ellipse's gradient there.
+      const u = E.ry * Math.cos(t);
+      const v = E.rx * Math.sin(t);
+      const l = Math.hypot(u, v) || 1;
+      return { x: p.x + ((u * cos - v * sin) / l) * off, y: p.y + ((u * sin + v * cos) / l) * off };
+    },
+    start: (p) => {
+      const q = ellipseNearest(E, p);
+      const u = (q.x - E.cx) * cos + (q.y - E.cy) * sin;
+      const v = -(q.x - E.cx) * sin + (q.y - E.cy) * cos;
+      return Math.atan2(v / E.ry, u / E.rx);
+    },
+  };
+}
+
+/** A centre held onto a target: the curve whose centre it is, and the target, made once the curves it lies on are solved. */
+interface OnSpec {
+  n: number;
+  target: () => Target;
+}
+
+/**
+ * The circles and ellipses, by least squares, with each tied radius one
+ * value (less a width, for a band's other side) and each tied centre one
+ * point, where its symmetries hold it: those whose centre moves onto a line
+ * or curve after the rest, the curve as solved (`ons`).
+ */
+function solveRound(curves: Solved[], radii: OffsetTies, centres: IsoTies, ons: OnSpec[] = []): void {
   const round = curves.map((c, n) => ({ c, n })).filter(({ c }) => c.shape !== 'line');
+  if (!round.length) return;
+  const ontoRoots = new Map(ons.map((o) => [centres.find(String(o.n)).root, o]));
+  // Those solved after the rest: each centre moved onto a target, with every curve sharing its centre or a radius with one.
+  const late = new Set<number>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { c, n } of round) {
+      if (late.has(n)) continue;
+      const root = centres.find(String(n)).root;
+      const rr = c.shape === 'circle' ? radii.find(String(n)).root : null;
+      if (ontoRoots.has(root) || [...late].some((m) => centres.find(String(m)).root === root || (rr !== null && curves[m]!.shape === 'circle' && radii.find(String(m)).root === rr))) {
+        late.add(n);
+        grew = true;
+      }
+    }
+  }
+  solveRoundSet(curves, round.filter(({ n }) => !late.has(n)), radii, centres, new Map());
+  if (!late.size) return;
+  const targets = new Map([...ontoRoots].map(([root, o]) => [root, o.target()]));
+  solveRoundSet(curves, round.filter(({ n }) => late.has(n)), radii, centres, targets);
+}
+
+function solveRoundSet(curves: Solved[], round: { c: Solved; n: number }[], radii: OffsetTies, centres: IsoTies, targets: Map<string, Target>): void {
   if (!round.length) return;
   // Starting values: each curve fitted alone.
   const start = new Map<number, Prim>();
@@ -797,33 +1295,41 @@ function solveRound(curves: Solved[], radii: IsoTies, centres: IsoTies): void {
       start.set(n, { kind: 'ellipse', ellipse: E });
     }
   }
-  const groups = (list: { n: number }[], ties: IsoTies) => {
+  const groups = (list: { n: number }[], root: (n: number) => string) => {
     const out = new Map<string, number[]>();
     for (const { n } of list) {
-      const { root } = ties.find(String(n));
-      out.set(root, [...(out.get(root) ?? []), n]);
+      const r = root(n);
+      out.set(r, [...(out.get(r) ?? []), n]);
     }
     return out;
   };
   const centreOf = (P: Prim) => (P.kind === 'circle' ? { x: P.circle.cx, y: P.circle.cy } : P.kind === 'ellipse' ? { x: P.ellipse.cx, y: P.ellipse.cy } : { x: 0, y: 0 });
-  // The parameters: each tied set of centres' point (free, along a line, or fixed), a radius for each tied set of radii, and each ellipse's own axes and turn.
+  // The parameters: each tied set of centres' point (free, along a line, fixed, or along a target), a radius for each tied set of radii, and each ellipse's own axes and turn.
+  type Held = Fixed | { kind: 'onto'; target: Target };
   const x: number[] = [];
-  const centreAt = new Map<string, { i: number; fixed: Fixed }>();
-  for (const [root, ns] of groups(round, centres)) {
+  const centreAt = new Map<string, { i: number; fixed: Held }>();
+  for (const [root, ns] of groups(round, (n) => centres.find(String(n)).root)) {
     let fixed: Fixed | null = { kind: 'plane' };
     for (const U of centres.invariant.get(root) ?? []) fixed = fixed && meet(fixed, fixedOf(U));
     if (!fixed || fixed.kind === 'none') throw new SolveError('These arcs can’t have one centre where their symmetries put it.');
     // Each member's centre in the root's frame, averaged.
     const own = ns.map((n) => applyToPoint(invert(centres.find(String(n)).T), centreOf(start.get(n)!)));
     const mean = { x: own.reduce((a, p) => a + p.x, 0) / own.length, y: own.reduce((a, p) => a + p.y, 0) / own.length };
-    centreAt.set(root, { i: x.length, fixed });
-    if (fixed.kind === 'plane') x.push(mean.x, mean.y);
-    else if (fixed.kind === 'line') x.push((mean.x - fixed.at.x) * fixed.dir.x + (mean.y - fixed.at.y) * fixed.dir.y);
+    const target = targets.get(root);
+    if (target && fixed.kind !== 'plane') throw new SolveError('A centre a symmetry holds can’t be moved onto a line or curve as well.');
+    const held: Held = target ? { kind: 'onto', target } : fixed;
+    centreAt.set(root, { i: x.length, fixed: held });
+    if (held.kind === 'plane') x.push(mean.x, mean.y);
+    else if (held.kind === 'line') x.push((mean.x - held.at.x) * held.dir.x + (mean.y - held.at.y) * held.dir.y);
+    else if (held.kind === 'onto') x.push(held.target.start(mean));
   }
   const radiusAt = new Map<string, number>();
-  for (const [root, ns] of groups(round.filter(({ c }) => c.shape === 'circle'), radii)) {
+  for (const [root, ns] of groups(
+    round.filter(({ c }) => c.shape === 'circle'),
+    (n) => radii.find(String(n)).root,
+  )) {
     radiusAt.set(root, x.length);
-    x.push(ns.reduce((a, n) => a + (start.get(n) as { circle: Circle }).circle.r, 0) / ns.length);
+    x.push(ns.reduce((a, n) => a + (start.get(n) as { circle: Circle }).circle.r - radii.find(String(n)).off, 0) / ns.length);
   }
   // An ellipse a mirror leaves as it is has an axis along the mirror's line or across it: the one nearer its own fit.
   const heldAngle = new Map<number, number>();
@@ -845,19 +1351,30 @@ function solveRound(curves: Solved[], radii: IsoTies, centres: IsoTies): void {
   const centreParams = (n: number) => {
     const { root, T } = centres.find(String(n));
     const { i, fixed } = centreAt.get(root)!;
-    const deps = fixed.kind === 'plane' ? [i, i + 1] : fixed.kind === 'line' ? [i] : [];
-    const at = (v: Float64Array): Point => {
-      const q = fixed.kind === 'plane' ? { x: v[i]!, y: v[i + 1]! } : fixed.kind === 'line' ? { x: fixed.at.x + fixed.dir.x * v[i]!, y: fixed.at.y + fixed.dir.y * v[i]! } : fixed.kind === 'point' ? fixed.at : { x: 0, y: 0 };
-      return applyToPoint(T, q);
-    };
+    const deps = fixed.kind === 'plane' ? [i, i + 1] : fixed.kind === 'line' || fixed.kind === 'onto' ? [i] : [];
+    const own = (v: Float64Array): Point =>
+      fixed.kind === 'plane' ? { x: v[i]!, y: v[i + 1]! } : fixed.kind === 'line' ? { x: fixed.at.x + fixed.dir.x * v[i]!, y: fixed.at.y + fixed.dir.y * v[i]! } : fixed.kind === 'point' ? fixed.at : fixed.kind === 'onto' ? fixed.target.at(v[i]!) : { x: 0, y: 0 };
+    const at = (v: Float64Array): Point => applyToPoint(T, own(v));
     // d(centre)/d(param): T's linear part times the point's own derivative.
-    const jac = fixed.kind === 'plane' ? [T[0], T[2], T[1], T[3]] : fixed.kind === 'line' ? [T[0] * fixed.dir.x + T[2] * fixed.dir.y, T[1] * fixed.dir.x + T[3] * fixed.dir.y] : [];
+    const jac = (v: Float64Array): number[] => {
+      if (fixed.kind === 'plane') return [T[0], T[2], T[1], T[3]];
+      let d: Point | null = null;
+      if (fixed.kind === 'line') d = fixed.dir;
+      else if (fixed.kind === 'onto') {
+        const h = 1e-6 * Math.max(1, Math.abs(v[i]!));
+        const a = fixed.target.at(v[i]! - h);
+        const b = fixed.target.at(v[i]! + h);
+        d = { x: (b.x - a.x) / (2 * h), y: (b.y - a.y) / (2 * h) };
+      }
+      return d ? [T[0] * d.x + T[2] * d.y, T[1] * d.x + T[3] * d.y] : [];
+    };
     return { deps, at, jac };
   };
   const terms: Term[] = round.map(({ c, n }) => {
     const C = centreParams(n);
     if (c.shape === 'circle') {
       const ri = radiusAt.get(radii.find(String(n)).root)!;
+      const off = radii.find(String(n)).off;
       const k = C.deps.length;
       return {
         pts: c.pts,
@@ -868,11 +1385,12 @@ function solveRound(curves: Solved[], radii: IsoTies, centres: IsoTies): void {
           const dy = p.y - q.y;
           const d = Math.hypot(dx, dy) || 1e-12;
           if (grad) {
+            const J = C.jac(v);
             // −unit(p − c) · d(centre)/d(param).
-            for (let a = 0; a < k; a++) grad[a] = -((dx / d) * C.jac[a]! + (dy / d) * C.jac[k + a]!);
+            for (let a = 0; a < k; a++) grad[a] = -((dx / d) * J[a]! + (dy / d) * J[k + a]!);
             grad[k] = -1;
           }
-          return d - v[ri]!;
+          return d - (v[ri]! + off);
         },
       };
     }
@@ -910,7 +1428,9 @@ function solveRound(curves: Solved[], radii: IsoTies, centres: IsoTies): void {
     const q = centreParams(n).at(v);
     if (c.shape === 'circle') {
       const ri = radiusAt.get(radii.find(String(n)).root)!;
-      c.prim = { kind: 'circle', circle: { cx: q.x, cy: q.y, r: Math.abs(v[ri]!) } };
+      const r = v[ri]! + radii.find(String(n)).off;
+      if (!(r > 0)) throw new SolveError('A circle that much narrower than the other side of its band would have no size.');
+      c.prim = { kind: 'circle', circle: { cx: q.x, cy: q.y, r } };
       continue;
     }
     const ai = axesAt.get(n)!;
