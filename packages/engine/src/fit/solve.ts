@@ -15,7 +15,7 @@
 // curves between are fitted again from the knots that moved (draw.ts).
 import { IDENTITY, applyToPoint, invert, multiply } from '../model/matrix.ts';
 import type { Constraint, Matrix, PieceRef, Point, SymmetryConstraint } from '../model/types.ts';
-import { dist, dot, ellipseNearest, fitCircle, fitEllipse, fitLine, intersectLines, lineProject, unit, type Circle, type Ellipse, type Line } from './curves.ts';
+import { cross, dist, dot, ellipseNearest, fitCircle, fitEllipse, fitLine, intersectLines, lineProject, unit, type Circle, type Ellipse, type Line } from './curves.ts';
 import type { BoundaryGraph } from './graph.ts';
 import type { SmoothEnds } from './knots.ts';
 import { FIT } from './params.ts';
@@ -28,6 +28,8 @@ export const SOLVE = {
   CORNER_SKIP: FIT.ARC_CORNER_SKIP,
   /** Label px: a knot slides at most this far along a line or arc the fit drew itself to stay on it. */
   SLIDE: 4 * FIT.CORNER_MOVE,
+  /** The sine of the least angle at which a knot is moved to where a solved line crosses another line through it (20°). */
+  CROSS: Math.sin((20 * Math.PI) / 180),
   /** Least-squares iterations at most. */
   ITERATIONS: 200,
 };
@@ -1040,7 +1042,10 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
     } else {
       const P = prims[0]!;
       const along = e.through ? [{ kind: 'line' as const, line: { cx: e.at.x, cy: e.at.y, dx: e.through.x, dy: e.through.y } }] : [];
+      // Two lines that run nearly one way cross anywhere along them: not there. (A line and an arc that meet nearly so touch, where they cross.)
+      const across = (F: Prim) => P.kind !== 'line' || F.kind !== 'line' || Math.abs(cross(tangentOf(P, e.at), tangentOf(F, e.at))) >= SOLVE.CROSS;
       for (const F of [...e.free, ...along]) {
+        if (!across(F)) continue;
         to = cross2(P, F, e.at, SOLVE.SLIDE);
         if (to) break;
       }

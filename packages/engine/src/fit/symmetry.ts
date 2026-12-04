@@ -18,7 +18,7 @@ import { IDENTITY } from '../model/matrix.ts';
 import type { Matrix, Point, SymmetryConstraint } from '../model/types.ts';
 import { dist, type Line } from './curves.ts';
 import { drawChain, fitGap, orient, type ChainDrawing } from './draw.ts';
-import { before, endsOf, joinDrawings, mapDrawing, nearestPlace, pointAt, segPoint, stretch, type Place } from './drawing.ts';
+import { before, endsOf, joinDrawings, mapDrawing, nearestPlace, pointAt, segPoint, stretch, withoutEmpty, type Place } from './drawing.ts';
 import type { BoundaryGraph } from './graph.ts';
 import type { SmoothEnds } from './knots.ts';
 import { SolveError, checkLettering, pieceSamples, resolvePiece, solveProblem, type PieceConstraint, type SolveInput, type SolvePiece, type SolveProblem } from './solve.ts';
@@ -992,14 +992,27 @@ export function meanSamples(g: BoundaryGraph, work: ChainWork[], sym: Symmetries
   // The stretches drawn once, their samples, and each sample's class pair.
   const reps = runs.map((r, ri) => ({ r, ri })).filter(({ r }) => r.element === 0);
   const repPts = new Map(reps.map(({ ri, r }) => [ri, samplesOf(r)]));
+  // The stretches' samples by class pair, in cells REACH wide: the nearest within REACH lies in the 3 × 3 cells around.
+  const cell = (cx: number, cy: number, key: string) => `${cx},${cy},${key}`;
+  const repCells = new Map<string, { ri: number; order: number; s: number; p: Point }[]>();
+  [...repPts].forEach(([ri, ps], order) =>
+    ps.forEach((x, s) => {
+      const c = cell(Math.floor(x.p.x / SYMMETRY.REACH), Math.floor(x.p.y / SYMMETRY.REACH), keyOf(x, u.elements[0]!.image));
+      (repCells.get(c) ?? repCells.set(c, []).get(c)!).push({ ri, order, s, p: x.p });
+    }),
+  );
   const nearestRep = (q: Point, key: string) => {
-    let best = null as { ri: number; s: number; d: number } | null;
-    for (const [ri, ps] of repPts) {
-      ps.forEach((x, s) => {
-        if (keyOf(x, u.elements[0]!.image) !== key) return;
-        const d = dist(x.p, q);
-        if (d <= SYMMETRY.REACH && (!best || d < best.d)) best = { ri, s, d };
-      });
+    let best = null as { ri: number; order: number; s: number; d: number } | null;
+    const cx = Math.floor(q.x / SYMMETRY.REACH);
+    const cy = Math.floor(q.y / SYMMETRY.REACH);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const x of repCells.get(cell(cx + dx, cy + dy, key)) ?? []) {
+          const d = dist(x.p, q);
+          // The first of equals in stretch and sample order, as a search of them all in that order finds.
+          if (d <= SYMMETRY.REACH && (!best || d < best.d || (d === best.d && (x.order < best.order || (x.order === best.order && x.s < best.s))))) best = { ri: x.ri, order: x.order, s: x.s, d };
+        }
+      }
     }
     return best;
   };
@@ -1224,6 +1237,7 @@ export function applySymmetry(g: BoundaryGraph, work: ChainWork[], features: Fea
   // Corners of the unit chains, to match an atom's corners with its copies'.
   // A junction only two of them pass is one where the outline turns there (they leave it less than 150° apart): the L's corner, whose half turn ends the boundary between two shapes.
   const cornersOf = new Map<number, Point[]>();
+  const giveWayOf = new Map<number, Point[]>();
   sym.units.forEach((u, ui) => {
     const leaving = new Map<number, Point[]>();
     for (const c of u.chains) {
@@ -1238,6 +1252,8 @@ export function applySymmetry(g: BoundaryGraph, work: ChainWork[], features: Fea
     }
     const turns = [...leaving].filter(([, v]) => v.length === 2 && v[0]!.x * v[1]!.x + v[0]!.y * v[1]!.y > Math.cos((150 * Math.PI) / 180)).map(([j]) => g.junctions[j]!);
     cornersOf.set(ui, [...u.chains.flatMap((c) => work[c]!.knots.filter((k) => k.corner && k.junction < 0).map((k) => k.pos)), ...turns]);
+    // Where a line or arc gives way to a curve, smoothly.
+    giveWayOf.set(ui, u.chains.flatMap((c) => work[c]!.knots.filter((k, i) => !k.corner && k.junction < 0 && givesWay(work[c]!, i)).map((k) => k.pos)));
   });
 
   layouts.forEach((lay, ui) => {
@@ -1283,7 +1299,7 @@ export function applySymmetry(g: BoundaryGraph, work: ChainWork[], features: Fea
         const ends: Atom['ends'] = wholeLoop && pieces.length === 1 && ch.closed ? [] : [toEnd(startEnd, prev), toEnd(endEnd, next)];
         const ms = mean.slice(span.from, span.to + 1);
         const ks = ms.map((_, s) => path.samples[(r.i0 + span.from + s) % n]!.k);
-        const atom = buildAtom(g, work, u, c, use.reversed, ks, ms, ends, cornersOf.get(ui)!, lay.wedge, (j) => lay.ends.get(j)?.length === 2);
+        const atom = buildAtom(g, work, u, c, use.reversed, ks, ms, ends, cornersOf.get(ui)!, giveWayOf.get(ui)!, lay.wedge, (j) => lay.ends.get(j)?.length === 2);
         const index = chains.length;
         chains.push({ corners: [], closed: !ends.length, right: use.reversed ? ch.left : ch.right, left: use.reversed ? ch.right : ch.left, from: ends.length ? endJunction(ends[0]!) : -1, to: ends.length ? endJunction(ends[1]!) : -1 });
         ext.push(atom);
@@ -1358,7 +1374,7 @@ function railOf(u: Unit, w: Wedge, at: Point): Line {
  * don't all have is drawn smooth, and a smooth knot between two curves goes;
  * a corner its copies have sits where they average.
  */
-function buildAtom(g: BoundaryGraph, work: ChainWork[], u: Unit, c: number, reversed: boolean, ks: number[], ms: MeanSample[], ends: Atom['ends'], corners: Point[], w: Wedge, sliding: (j: number) => boolean): ChainWork {
+function buildAtom(g: BoundaryGraph, work: ChainWork[], u: Unit, c: number, reversed: boolean, ks: number[], ms: MeanSample[], ends: Atom['ends'], corners: Point[], giveWay: Point[], w: Wedge, sliding: (j: number) => boolean): ChainWork {
   const ch = g.chains[c]!;
   const cw = work[c]!;
   const N = cw.samples.length;
@@ -1473,6 +1489,40 @@ function buildAtom(g: BoundaryGraph, work: ChainWork[], u: Unit, c: number, reve
     const mid = Math.max(0, Math.min(n - 1, Math.round((Math.max(0, knots[i]!.k) + Math.min(n - 1, knots[i + 1]!.k)) / 2)));
     pieces.push(copyPiece(ks[mid]!));
   }
+  // Where a line or arc gives way to a curve: where every copy has such a place on the averaged samples (within a
+  // corner's rounding of them, between the knots either side), at the average of where they lie along them; so a line
+  // one side runs down further than the other's doesn't carry its length to both (the lotus's flame's bottom).
+  const straight = (p: Piece) => p.kind !== 'curve';
+  const nearestSample = (q: Point, lo: number, hi: number) => {
+    let m = -1;
+    for (let k = lo; k <= hi; k++) if (m < 0 || dist(pts[k]!, q) < dist(pts[m]!, q)) m = k;
+    return m;
+  };
+  for (let i = 1; i + 1 < knots.length; i++) {
+    const kn = knots[i]!;
+    if (kn.corner || kn.junction >= 0 || straight(pieces[i - 1]!) === straight(pieces[i]!)) continue;
+    const lo = Math.max(0, Math.floor(knots[i - 1]!.k) + 2);
+    const hi = Math.min(n - 1, Math.ceil(knots[i + 1]!.k) - 2);
+    if (hi < lo) continue;
+    const j = Math.max(0, Math.min(n - 1, Math.round(kn.k)));
+    const along: number[] = [];
+    for (const e of ms[j]!.by) {
+      const inv = u.elements[e]!.inv;
+      let best = -1;
+      for (const p of giveWay) {
+        const q = isoApply(inv, p);
+        const m = nearestSample(q, Math.max(0, lo - 1), Math.min(n - 1, hi + 1));
+        // On the averaged samples, between the knots either side (not past them, where the nearest sample is an end).
+        if (m < lo || m > hi || dist(pts[m]!, q) > SYMMETRY.CORNER) continue;
+        if (best < 0 || Math.abs(m - kn.k) < Math.abs(best - kn.k)) best = m;
+      }
+      if (best < 0) break;
+      along.push(best);
+    }
+    if (!along.length || along.length < ms[j]!.by.length) continue;
+    const m = Math.round((kn.k + along.reduce((a, x) => a + x, 0)) / (along.length + 1));
+    knots[i] = { ...kn, k: m, pos: pts[m]!, tangent: polyTangent(pts, m) };
+  }
   // A smooth knot between two curves goes.
   for (let i = knots.length - 2; i >= 1; i--) {
     const k = knots[i]!;
@@ -1482,6 +1532,14 @@ function buildAtom(g: BoundaryGraph, work: ChainWork[], u: Unit, c: number, reve
   }
   if (!pieces.length) pieces = [copyPiece(ks[n >> 1]!)];
   return { samples, tol, fade, owner, knots, pieces };
+}
+
+/** Whether a chain's pieces either side of its knot i differ: a line or arc one side, a curve the other. */
+function givesWay(cw: ChainWork, i: number): boolean {
+  const K = cw.knots.length;
+  const before = cw.pieces[(i - 1 + K) % K];
+  const after = cw.pieces[i];
+  return !!before && !!after && (before.kind === 'curve') !== (after.kind === 'curve');
 }
 
 /** The piece of a chain that holds sample k. */
@@ -1623,23 +1681,38 @@ function finishSymmetry(
   const atomOfChain = new Map<number, Atom[]>();
   for (const a of atoms) atomOfChain.set(a.source, [...(atomOfChain.get(a.source) ?? []), a]);
   const atomKeyOf = (a: Atom, j: number) => `${a.chain}:${pieceAt(ext[a.chain]!, j)}`;
+  // Each unit's atom samples in cells REACH wide, in atom and sample order: the nearest within REACH lies in the 3 × 3 cells around.
+  const cellOf = (p: Point) => `${Math.floor(p.x / SYMMETRY.REACH)},${Math.floor(p.y / SYMMETRY.REACH)}`;
+  const atomCells = new Map<number, Map<string, { a: Atom; ai: number; j: number; q: Point }[]>>();
+  atoms.forEach((a, ai) => {
+    const cells = atomCells.get(a.unit) ?? atomCells.set(a.unit, new Map()).get(a.unit)!;
+    ext[a.chain]!.samples.forEach((q, j) => {
+      const key = cellOf(q);
+      (cells.get(key) ?? cells.set(key, []).get(key)!).push({ a, ai, j, q });
+    });
+  });
   // A piece a constraint names: the atom piece most of its samples map back onto, with the map from the atom to it.
   const onAtoms = (c: number, i: number): SolvePiece[] => {
     const ui = unitOfChain.get(c)!;
     const lay = layouts[ui]!;
     const u = lay.unit;
+    const cells = atomCells.get(ui) ?? new Map();
     const votes = new Map<string, { piece: SolvePiece; n: number }>();
     for (const k of pieceSamples(work[c]!, i)) {
       const p = work[c]!.samples[k]!;
       const el = domainOf(u, lay.wedge, p);
       const back = isoApply(u.elements[el]!.inv, p);
-      let best: { a: Atom; j: number; d: number } | null = null;
-      for (const a of atoms) {
-        if (a.unit !== ui) continue;
-        ext[a.chain]!.samples.forEach((q, j) => {
-          const d = dist(q, back);
-          if (!best || d < best.d) best = { a, j, d };
-        });
+      let best: { a: Atom; ai: number; j: number; d: number } | null = null;
+      const cx = Math.floor(back.x / SYMMETRY.REACH);
+      const cy = Math.floor(back.y / SYMMETRY.REACH);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (const s of cells.get(`${cx + dx},${cy + dy}`) ?? []) {
+            const d = dist(s.q, back);
+            // The first of equals in atom and sample order, as a search of them all in that order finds.
+            if (!best || d < best.d || (d === best.d && (s.ai < best.ai || (s.ai === best.ai && s.j < best.j)))) best = { a: s.a, ai: s.ai, j: s.j, d };
+          }
+        }
       }
       if (!best || (best as { d: number }).d > SYMMETRY.REACH) continue;
       const b = best as { a: Atom; j: number };
@@ -1930,12 +2003,26 @@ function drawUnits(
       pos.set(j, isoApply(u.elements[r.element]!.iso, pos.get(r.j0)!));
       continue;
     }
-    // Slid onto the copies' outline: where another shape's line through it crosses that, or else its nearest point.
     const c0 = chainsHere[0]!;
     const k0 = g.chains[c0]!.from === j ? 0 : work[c0]!.samples.length - 1;
     const e = elementOf.get(`${c0}:${k0}`) ?? 0;
     const el = u.elements[e]!;
     const back = isoApply(el.inv, g.junctions[j]!);
+    // Where the wedge has a junction within REACH at which the same boundaries meet: its copy, so the
+    // copy borders the same shapes along the same stretches (the lotus's flame meets either petal at its tip).
+    const keys = [...new Set(chainsHere.map((c) => keyBack(u, e, c)))].sort().join(' ');
+    const meets = new Map<number, Set<string>>();
+    for (const a of atoms) if (a.unit === ui) for (const end of a.ends) if ('junction' in end && pos.has(end.junction)) (meets.get(end.junction) ?? meets.set(end.junction, new Set()).get(end.junction)!).add(a.key);
+    let twin: { j0: number; d: number } | null = null;
+    for (const [j0, ks] of meets) {
+      const d = dist(back, g.junctions[j0]!);
+      if (d <= SYMMETRY.REACH && [...ks].sort().join(' ') === keys && (!twin || d < twin.d)) twin = { j0, d };
+    }
+    if (twin) {
+      pos.set(j, isoApply(el.iso, pos.get(twin.j0)!));
+      continue;
+    }
+    // Else slid onto the copies' outline: where another shape's line through it crosses that, or else its nearest point.
     let best: { atom: Atom; at: Place; p: Point; d: number } | null = null;
     for (const c of chainsHere) {
       const hit = nearestAtom(ui, keyBack(u, e, c), back, SYMMETRY.REACH);
@@ -1977,14 +2064,22 @@ function drawUnits(
       affinity.set(id, new Set([...v].filter(([, n]) => 3 * n >= most).map(([path]) => path)));
     }
   }
-  // Each unit chain from the copies.
-  for (const [c, ui] of unitOfChain) {
+  // Stretches of one copy along a unit chain.
+  interface Stretch {
+    e: number;
+    atom: Atom;
+    k0: number;
+    k1: number;
+    a: Place;
+    b: Place;
+  }
+  const copiesAlong = (c: number, ui: number, ownFrom: { start: boolean; end: boolean } = { start: false, end: false }): Stretch[] => {
     const lay = layouts[ui]!;
     const u = lay.unit;
     const ch = g.chains[c]!;
     const cw = work[c]!;
     const n = cw.samples.length;
-    type Cover = { e: number; atom: Atom; at: Place; p: Point } | null;
+    type Cover = { e: number; atom: Atom; at: Place; p: Point; d: number } | null;
     // Each sample on the nearest copy, keeping to the copy the sample before was on unless another is clearly nearer.
     let prevCover: { e: number; atom: Atom } | null = null;
     const cover: Cover[] = cw.samples.map((s, k) => {
@@ -1998,17 +2093,19 @@ function drawUnits(
         if (keep && (!atEnd || keep.d <= SYMMETRY.CORNER)) hit = { atom: prevCover.atom, ...keep };
       }
       prevCover = hit ? { e, atom: hit.atom } : null;
-      return hit ? { e, atom: hit.atom, at: hit.at, p: isoApply(u.elements[e]!.iso, hit.p) } : null;
+      return hit ? { e, atom: hit.atom, at: hit.at, p: isoApply(u.elements[e]!.iso, hit.p), d: hit.d } : null;
     });
-    // Stretches of one copy.
-    interface Stretch {
-      e: number;
-      atom: Atom;
-      k0: number;
-      k1: number;
-      a: Place;
-      b: Place;
-    }
+    // From an end that keeps its own fit, its own samples until a copy lies within the fit's tolerance of them (at most 2 REACH).
+    const ownEnd = (ks: number[]) => {
+      const from = cw.samples[ks[0]!]!;
+      for (const k of ks) {
+        const cv = cover[k];
+        if (dist(cw.samples[k]!, from) > 2 * SYMMETRY.REACH || (cv && cv.d <= cw.tol[k]!)) return;
+        cover[k] = null;
+      }
+    };
+    if (ownFrom.start) ownEnd([...Array(n).keys()]);
+    if (ownFrom.end) ownEnd([...Array(n).keys()].reverse());
     const stretches: Stretch[] = [];
     for (let k = 0; k < n; k++) {
       const cv = cover[k];
@@ -2019,7 +2116,6 @@ function drawUnits(
         last.b = cv.at;
       } else stretches.push({ e: cv.e, atom: cv.atom, k0: k, k1: k, a: cv.at, b: cv.at });
     }
-    if (!stretches.length) continue;
     // Round a closed chain, the last stretch and the first may be one.
     if (ch.closed && stretches.length > 1) {
       const s = stretches[stretches.length - 1]!;
@@ -2029,6 +2125,34 @@ function drawUnits(
         stretches.pop();
       }
     }
+    return stretches;
+  };
+  const along = new Map([...unitOfChain].map(([c, ui]) => [c, copiesAlong(c, ui)]));
+  // A chain with no copy anywhere along it keeps its own fit, as a chain outside the units does, and so do its
+  // junctions outside the wedge: where the halves were parted differently, the knot's dark ends, neither is the other's copy.
+  // The other boundaries there keep their own fit from them too, until their copies agree with it, rather than bend from it to where their copies meet.
+  const ofAtoms = new Set(atoms.flatMap((a) => a.ends.flatMap((e) => ('junction' in e ? [e.junction] : []))));
+  const own = new Set<number>();
+  for (const [c, st] of along) {
+    const ch = g.chains[c]!;
+    if (st.length || ch.closed) continue;
+    for (const j of [ch.from, ch.to]) if (!ofAtoms.has(j)) own.add(j);
+  }
+  for (const j of own) pos.set(j, g.junctions[j]!);
+  for (const [c, ui] of unitOfChain) {
+    const ch = g.chains[c]!;
+    if (!ch.closed && (own.has(ch.from) || own.has(ch.to))) along.set(c, copiesAlong(c, ui, { start: own.has(ch.from), end: own.has(ch.to) }));
+  }
+
+  // Each unit chain from the copies.
+  for (const [c, ui] of unitOfChain) {
+    const lay = layouts[ui]!;
+    const u = lay.unit;
+    const ch = g.chains[c]!;
+    const cw = work[c]!;
+    const n = cw.samples.length;
+    const stretches = along.get(c)!;
+    if (!stretches.length) continue;
     const startPos = ch.closed ? null : pos.get(ch.from) ?? g.junctions[ch.from]!;
     const endPos = ch.closed ? null : pos.get(ch.to) ?? g.junctions[ch.to]!;
     // A stretch's ends pulled to the atom's own ends where the copies meet there, and to the chain's junctions.
@@ -2134,25 +2258,24 @@ function drawUnits(
     let at = startPos ?? world(stretches[0]!, stretches[0]!.a);
     let lastK = -1;
     let lastT: Point | null = null;
-    stretches.forEach((s, i) => {
+    stretches.forEach((s) => {
       const p = piece(s);
       if (dist(p.start, at) > 1e-6) parts.push(gap(at, p.start, lastK + 1, s.k0 - 1, lastT, tangentAt(s, false)));
       parts.push(p);
       at = endsOf(p)[p.segs.length]!;
       lastK = s.k1;
       lastT = tangentAt(s, true);
-      void i;
     });
     if (endPos && dist(at, endPos) > 1e-6) parts.push(gap(at, endPos, lastK + 1, n - 1, lastT, null));
     if (ch.closed && dist(at, parts[0]!.start) > 1e-6) parts.push(gap(at, parts[0]!.start, lastK + 1, stretches[0]!.k0 - 1 + n, lastT, tangentAt(stretches[0]!, false)));
     const drawn = joinDrawings(parts.filter((x) => x.segs.length));
-    out.set(c, startPos ? { ...drawn, start: startPos } : drawn);
+    out.set(c, withoutEmpty(startPos ? { ...drawn, start: startPos } : drawn));
   }
 
-  // Chains outside the units that end at a moved junction: their knots there move too.
+  // Chains outside the units, and those in them drawn as fitted, that end at a moved junction: their knots there move too.
   g.chains.forEach((ch, c) => {
-    if (unitOfChain.has(c) || ch.closed) return;
-    const cw = ext[c]!;
+    if (out.has(c) || ch.closed) return;
+    const cw = work[c]!;
     for (const k of cw.knots) {
       const p = k.junction >= 0 ? pos.get(k.junction) : undefined;
       if (!p || (p.x === k.pos.x && p.y === k.pos.y)) continue;
@@ -2160,7 +2283,7 @@ function drawUnits(
       dirty.add(c);
     }
   });
-  for (const c of unitOfChain.keys()) dirty.delete(c);
+  for (const c of out.keys()) dirty.delete(c);
   return { drawn: out, dirty: new Set([...dirty].filter((c) => c < g.chains.length)) };
 }
 

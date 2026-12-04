@@ -15,6 +15,7 @@ import { LabelContractError, frameFromLabels, labelsOnFrame } from '../measure/f
 import { REAL_GEOMETRY, outlineFeatures } from '../measure/real-geometry.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
+import { squaredDistance } from '../small/distance.ts';
 import { withoutSpecks } from './clean.ts';
 import { assemble, drawChain, type ChainDrawing } from './draw.ts';
 import { findFeatures } from './features.ts';
@@ -156,9 +157,12 @@ function groupOutline(g: BoundaryGraph, drawn: ChainDrawing[], m: Matrix, labels
 /**
  * The fitted map as solved outlines draw it: where drawing the shapes' cut
  * outlines solved and as fitted gives a pixel's centre to different shapes,
- * the solved outlines'. Throws a SolveError where solving would make two
- * shapes touch that didn't: drawn as fitted, no pixel of one lies beside one
- * of the other or inside both.
+ * the solved outlines'; so too where the map gives a pixel to a shape that
+ * neither drawing does (a pixel of the fit's tolerance), near those or alone
+ * inside another shape: a boundary moving away would leave it as a notch or
+ * a sliver there. Throws a SolveError where solving would make two shapes touch
+ * that didn't: drawn as fitted, no pixel of one lies beside one of the other
+ * or inside both.
  */
 function solvedMap(g: BoundaryGraph, base: ChainDrawing[], drawn: ChainDrawing[], data: Uint16Array, w: number, h: number, solve: SolveInput): Uint16Array {
   const outlines = (d: ChainDrawing[]) => new Map([...g.outlines].map(([label, loops]) => [label, loops.map((loop) => assemble(loop, d))]));
@@ -172,9 +176,27 @@ function solvedMap(g: BoundaryGraph, base: ChainDrawing[], drawn: ChainDrawing[]
     throw new SolveError(`That would make ${name(a)} and ${name(b)} touch.`);
   }
   const out = Uint16Array.from(data);
-  for (let k = 0; k < out.length; k++) if (before.data[k] !== after.data[k]) out[k] = after.data[k]!;
+  const a = after.data;
+  const moved = new Uint8Array(w * h);
+  for (let k = 0; k < moved.length; k++) if (before.data[k] !== a[k]) moved[k] = 1;
+  // The pixels the fit's tolerance gave another shape than both drawings do
+  // lay along the boundary as fitted, not as solved: within MOVED_NEAR of a
+  // pixel the solved outlines moved, or where no pixel beside one has its
+  // shape in the solved drawing (alone inside another), they follow the
+  // solved drawing too.
+  const near = squaredDistance(moved, w, h);
+  const beside = (k: number, l: number) => {
+    const x = k % w;
+    return (x > 0 && a[k - 1] === l) || (x + 1 < w && a[k + 1] === l) || (k >= w && a[k - w] === l) || (k + w < a.length && a[k + w] === l);
+  };
+  for (let k = 0; k < out.length; k++) {
+    if (moved[k] || (data[k] !== a[k] && (near[k]! <= MOVED_NEAR * MOVED_NEAR || !beside(k, data[k]!)))) out[k] = a[k]!;
+  }
   return out;
 }
+
+/** Label px: how near a pixel the solved outlines moved the fit's tolerance pixels follow them too (solvedMap). */
+const MOVED_NEAR = 2;
 
 /** Pairs of shapes (`a:b`, labels, the lower first) with pixels beside each other or a pixel inside both. */
 function touching(map: FilledOutlines, w: number, h: number): Set<string> {

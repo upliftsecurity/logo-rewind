@@ -65,6 +65,8 @@ export const before = (a: Place, b: Place) => a.i < b.i || (a.i === b.i && a.t <
 export function stretch(d: ChainDrawing, a: Place, b: Place): ChainDrawing {
   const ends = endsOf(d);
   const out: Drawn[] = [];
+  // A place at a segment's very end is the next one's start.
+  if (a.t >= 1 && a.i < b.i) a = { i: a.i + 1, t: 0 };
   const start = segPoint(ends[a.i]!, d.segs[a.i]!.seg, a.t);
   for (let i = a.i; i <= b.i; i++) {
     const x = d.segs[i]!;
@@ -110,11 +112,20 @@ export function nearestOnSegment(from: Point, s: Segment, q: Point): { t: number
     const p = segPoint(from, s, t);
     return { t, p, d: dist(p, q) };
   }
+  // An arc's centre found once; on a circle, the nearest place exactly.
+  let at = (t: number) => segPoint(from, s, t);
+  if (s.kind === 'arc') {
+    const c = arcToCenter(from, s);
+    if (c) {
+      at = (t: number) => (t <= 0 ? from : t >= 1 ? s.to : pointOnCenterArc(c, c.startAngle + c.sweepAngle * t));
+      if (c.rx === c.ry) return nearestOnCircleArc(from, s.to, c, q);
+    }
+  }
   const n = tries(from, s);
   let best = { t: 0, p: from, d: dist(from, q) };
   for (let k = 1; k <= n; k++) {
     const t = k / n;
-    const p = segPoint(from, s, t);
+    const p = at(t);
     const d = dist(p, q);
     if (d < best.d) best = { t, p, d };
   }
@@ -125,13 +136,34 @@ export function nearestOnSegment(from: Point, s: Segment, q: Point): { t: number
   for (let it = 0; it < 40; it++) {
     const a = hi - g * (hi - lo);
     const b = lo + g * (hi - lo);
-    if (dist(segPoint(from, s, a), q) < dist(segPoint(from, s, b), q)) hi = b;
+    if (dist(at(a), q) < dist(at(b), q)) hi = b;
     else lo = a;
   }
   const t = (lo + hi) / 2;
-  const p = segPoint(from, s, t);
+  const p = at(t);
   const d = dist(p, q);
   return d < best.d ? { t, p, d } : best;
+}
+
+/** The place on a circular arc (centre form c, from `from` to `to`) nearest q: where the ray from its centre through q meets it, or else an end. */
+function nearestOnCircleArc(from: Point, to: Point, c: CenterArc, q: Point): { t: number; p: Point; d: number } {
+  const ends = [
+    { t: 0, p: from, d: dist(from, q) },
+    { t: 1, p: to, d: dist(to, q) },
+  ];
+  let best = ends[0]!.d <= ends[1]!.d ? ends[0]! : ends[1]!;
+  if (q.x === c.cx && q.y === c.cy) return best;
+  // The angle along the arc's own sweep from its start to q's direction.
+  const turn = 2 * Math.PI;
+  const a = Math.atan2(q.y - c.cy, q.x - c.cx) - (c.rotation * Math.PI) / 180;
+  const ahead = ((((a - c.startAngle) * Math.sign(c.sweepAngle || 1)) % turn) + turn) % turn;
+  const t = ahead / Math.abs(c.sweepAngle);
+  if (t > 0 && t < 1) {
+    const p = pointOnCenterArc(c, c.startAngle + c.sweepAngle * t);
+    const d = dist(p, q);
+    if (d < best.d) best = { t, p, d };
+  }
+  return best;
 }
 
 /** The place on a drawing nearest q, within `reach` of it (or null), and its distance. */
@@ -183,4 +215,19 @@ export function mapDrawing(m: Matrix, d: ChainDrawing, line: (id: number) => num
 /** Drawings joined end to end into one (each starting where the last ended). */
 export function joinDrawings(parts: ChainDrawing[]): ChainDrawing {
   return { start: parts[0]!.start, segs: parts.flatMap((p) => p.segs) };
+}
+
+/**
+ * A drawing without the segments that end where they start, within `eps`
+ * (a stretch cut at a segment's very end leaves one; SVG drops an arc that
+ * does), keeping at least one segment.
+ */
+export function withoutEmpty(d: ChainDrawing, eps = 1e-6): ChainDrawing {
+  let at = d.start;
+  const segs = d.segs.filter((x) => {
+    if (dist(at, x.seg.to) <= eps) return false;
+    at = x.seg.to;
+    return true;
+  });
+  return segs.length ? { start: d.start, segs } : d;
 }
