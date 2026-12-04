@@ -1194,6 +1194,8 @@ export interface SymmetricFit {
   drawn: Map<number, ChainDrawing>;
   /** Chains whose knots solving moved, to be drawn again from the fit's work (not in `drawn`). */
   dirty: Set<number>;
+  /** Where a symmetry pairs a boundary with nothing, so it keeps its own fit: the parts of chains drawn between their copies, the parts of the wedge's drawing no copy is drawn from, and the chains with no copy anywhere along them. */
+  own: { parts: ChainDrawing[]; chains: Set<number> };
 }
 
 /** The tangent of a polyline near an index, from a few points either side. */
@@ -1950,6 +1952,12 @@ function drawUnits(
   dirty: Set<number>,
 ): SymmetricFit {
   const out = new Map<number, ChainDrawing>();
+  const ownFit: SymmetricFit['own'] = { parts: [], chains: new Set() };
+  // The places along each atom a copy outside the wedge is drawn from.
+  const used = new Map<Atom, [Place, Place][]>();
+  const use = (e: number, atom: Atom, a: Place, b: Place) => {
+    if (e) (used.get(atom) ?? used.set(atom, []).get(atom)!).push(before(b, a) ? [b, a] : [a, b]);
+  };
   // Each element's class pair map back into the wedge.
   const keyBack = (u: Unit, e: number, c: number) => {
     const inv = u.elements.find((f) => linKey(f.lin) === linKey(linInv(u.elements[e]!.lin)))!;
@@ -2112,6 +2120,16 @@ function drawUnits(
       if (!cv) continue;
       const last = stretches[stretches.length - 1];
       if (last && last.e === cv.e && last.atom === cv.atom && last.k1 >= k - 3) {
+        // Round a loop drawn whole, past where its drawing starts: one stretch ends there and the next begins.
+        const N = drawnAtoms.get(cv.atom)!.segs.length;
+        const step = cv.at.i + cv.at.t - (last.b.i + last.b.t);
+        if (!cv.atom.ends.length && Math.abs(step) > N / 2) {
+          const start = { i: 0, t: 0 };
+          const end = { i: N - 1, t: 1 };
+          last.b = step < 0 ? end : start;
+          stretches.push({ e: cv.e, atom: cv.atom, k0: k, k1: k, a: step < 0 ? start : end, b: cv.at });
+          continue;
+        }
         last.k1 = k;
         last.b = cv.at;
       } else stretches.push({ e: cv.e, atom: cv.atom, k0: k, k1: k, a: cv.at, b: cv.at });
@@ -2152,7 +2170,10 @@ function drawUnits(
     const cw = work[c]!;
     const n = cw.samples.length;
     const stretches = along.get(c)!;
-    if (!stretches.length) continue;
+    if (!stretches.length) {
+      ownFit.chains.add(c);
+      continue;
+    }
     const startPos = ch.closed ? null : pos.get(ch.from) ?? g.junctions[ch.from]!;
     const endPos = ch.closed ? null : pos.get(ch.to) ?? g.junctions[ch.to]!;
     // A stretch's ends pulled to the atom's own ends where the copies meet there, and to the chain's junctions.
@@ -2228,12 +2249,15 @@ function drawUnits(
     // A closed chain that is a copy of a closed chain drawn whole in the wedge: that drawing mapped, run the chain's way round.
     if (ch.closed && !stretches[0]!.atom.ends.length && stretches.every((s) => s.atom === stretches[0]!.atom && s.e === stretches[0]!.e)) {
       const s = stretches[0]!;
-      const mapped = mapDrawing(u.elements[s.e]!.iso, drawnAtoms.get(s.atom)!, (id) => (s.e ? id + s.e * 1_000_000 : id));
+      const whole = drawnAtoms.get(s.atom)!;
+      use(s.e, s.atom, { i: 0, t: 0 }, { i: whole.segs.length - 1, t: 1 });
+      const mapped = mapDrawing(u.elements[s.e]!.iso, whole, (id) => (s.e ? id + s.e * 1_000_000 : id));
       const area = (pts: Point[]) => pts.reduce((sum, p, i) => sum + p.x * pts[(i + 1) % pts.length]!.y - pts[(i + 1) % pts.length]!.x * p.y, 0);
       out.set(c, area(endsOf(mapped)) * area(cw.samples) < 0 ? orient(mapped, true) : mapped);
       continue;
     }
     // Drawn: each stretch a copy's, with the gaps between fitted to the chain's own samples.
+    for (const s of stretches) use(s.e, s.atom, s.a, s.b);
     const parts: ChainDrawing[] = [];
     const piece = (s: Stretch) => {
       const d = drawnAtoms.get(s.atom)!;
@@ -2253,7 +2277,9 @@ function drawUnits(
       const idx: number[] = [];
       for (let k = k0; k <= k1; k++) idx.push(((k % n) + n) % n);
       const segs = fitGap(idx.map((k) => cw.samples[k]!), idx.map((k) => cw.tol[k]!), from, to, t0, t1);
-      return { start: from, segs: segs.map((seg) => ({ seg, line: -1 })) };
+      const part = { start: from, segs: segs.map((seg) => ({ seg, line: -1 })) };
+      if (segs.length) ownFit.parts.push(part);
+      return part;
     };
     let at = startPos ?? world(stretches[0]!, stretches[0]!.a);
     let lastK = -1;
@@ -2284,7 +2310,18 @@ function drawUnits(
     }
   });
   for (const c of out.keys()) dirty.delete(c);
-  return { drawn: out, dirty: new Set([...dirty].filter((c) => c < g.chains.length)) };
+  // Each atom's drawing where no copy is drawn from it: the wedge's chain there pairs with nothing.
+  for (const a of atoms) {
+    const d = drawnAtoms.get(a)!;
+    if (!d.segs.length) continue;
+    const spans = (used.get(a) ?? []).sort((x, y) => (before(x[0], y[0]) ? -1 : before(y[0], x[0]) ? 1 : 0));
+    let at: Place = { i: 0, t: 0 };
+    for (const [from, to] of [...spans, [{ i: d.segs.length - 1, t: 1 }, { i: d.segs.length - 1, t: 1 }] as [Place, Place]]) {
+      if (before(at, from) && dist(pointAt(d, at), pointAt(d, from)) > 1e-6) ownFit.parts.push(stretch(d, at, from));
+      if (before(at, to)) at = to;
+    }
+  }
+  return { drawn: out, dirty: new Set([...dirty].filter((c) => c < g.chains.length)), own: ownFit };
 }
 
 /** A line mapped by an isometry. */

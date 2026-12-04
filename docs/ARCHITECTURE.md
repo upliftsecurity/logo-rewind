@@ -195,7 +195,10 @@ connector) gets the same results.
   inside it, within 24 label px, is that one's copy. A boundary with no
   partner keeps its own fit; where one has none anywhere along it, its
   junctions stay where the fit has them, and the boundaries meeting there
-  keep their own fit from them until their copies agree with it. Solved
+  keep their own fit from them until their copies agree with it. The solve
+  says where it kept a boundary's own fit so (`own` on `solveAndStack`'s
+  result): between a boundary's copies, on the wedge's drawing where no copy
+  is drawn from it, and along a boundary with no copy anywhere. Solved
   outlines are drawn back into a label map at pixel centres (`fit/fill.ts`):
   a solve that would make two shapes touch that didn't stops, and the shapes
   are stacked on the fitted map with the pixels the solved outlines moved
@@ -205,10 +208,12 @@ connector) gets the same results.
   glow's gradients with the box of the glow's outline, which is drawn again
   from the solved boundaries. How closely outlines hold a symmetry is
   measured on the outlines alone (`measure/symmetry.ts`), the line or centre
-  found from them. The test logos are solved with hand-written suggestions in
-  Node (`packages/fixtures/test/solve.test.ts`), against the limits in
+  found from them, the stretches the solve kept as fitted left out when
+  given. The test logos are solved with hand-written suggestions in Node
+  (`packages/fixtures/test/solve.test.ts`), against the limits in
   `packages/fixtures/src/solve.ts` and, for symmetries, the places #7 says
-  have no partner (`packages/fixtures/src/symmetry.ts`).
+  have no partner and how much the solve may keep as fitted
+  (`packages/fixtures/src/symmetry.ts`).
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

@@ -632,9 +632,14 @@ one; otherwise it becomes a path, so every constraint still holds. The
 lettering doesn't change: its outlines, stacked and cut, stay exactly as
 they are. The shapes are stacked
 again, on the label map as the solved outlines draw it: the fitted map, with
-the pixels whose centres the solved outlines give to another shape drawn
-afresh. A shape still hides what lies under it where the paint tracing gave
-it did, as when it was fitted.
+the pixels whose centres the solved outlines give to another shape than the
+fitted outlines do drawn afresh, each the solved outlines' shape. So is a
+pixel the fit's tolerance gave a shape that neither the fitted nor the
+solved outlines give its centre, where it lies within 2 label pixels of one
+drawn afresh, or where no pixel beside it (left, right, above or below) has
+its shape in the solved drawing: left as it was, it would stay behind as a
+notch or a sliver inside the other shape. A shape still hides what lies
+under it where the paint tracing gave it did, as when it was fitted.
 
 Paint follows the outlines and changes no other way. A shape's own gradient,
 and the gradient it keeps while painted solid, move and stretch with the box

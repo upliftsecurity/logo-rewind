@@ -2,8 +2,10 @@
 // few pixels off symmetric: mirror images and a shape symmetric with itself
 // about one line; a half turn taking a shape onto two that touch; a star's
 // quarter turn and mirror; a lens whose end lies on a bar, mirrored both
-// ways. Each holds within 0.001 px but where #7 says a boundary has no
-// partner; with a line made vertical too; whatever order it was built in.
+// ways; two pairs whose halves touch differently. Each holds within 0.001 px
+// but where #7 says a boundary has no partner, and where solving says it kept
+// a boundary as fitted; with a line made vertical too; whatever order it was
+// built in.
 // Symmetries that can't hold together, or name lettering, are refused; both
 // steps, the SVG form and validation cover them.
 import { describe, expect, it } from 'vitest';
@@ -73,6 +75,11 @@ const hexagon = inPolygon([P(451, 650), P(551, 600), P(653, 652), P(650, 800), P
 const mirrorScene = fitted(labelMap((x, y) => (kiteLeft(x, y) ? 1 : kiteRight(x, y) ? 2 : hexagon(x, y) ? 3 : 0)));
 const pair = suggestion('a-pair', 'Made shapes 1 and 2 mirror images', { kind: 'mirror', axis: 'vertical', shapes: [[[1], [2]]] });
 const self = suggestion('b-self', 'Made shape 3 symmetric', { kind: 'mirror', axis: 'vertical', shapes: [[[3]]] });
+// The kites again, and above each a square, mirror images: the left one sits on its kite, the right one stops 12 px short of its own.
+const squareLeft = (x: number, y: number) => x >= 380 && x < 440 && y >= 170 && y < 260;
+const squareRight = (x: number, y: number) => x >= 662 && x < 722 && y >= 168 && y < 226;
+const contactScene = fitted(labelMap((x, y) => (kiteLeft(x, y) ? 1 : kiteRight(x, y) ? 2 : squareLeft(x, y) ? 3 : squareRight(x, y) ? 4 : 0)));
+const pairs = suggestion('g-pairs', 'Made the kites and the squares mirror images', { kind: 'mirror', axis: 'vertical', shapes: [[[1], [2]], [[3], [4]]] });
 const upright = suggestion('c-upright', 'Made shape 1’s inner edge vertical', { kind: 'direction', angle: 90, pieces: [{ labels: [0, 1], at: { x: 515, y: 350 } }] });
 
 // An L about (550, 550), and its half turn, a few px off, split in two along a line from its inner corner.
@@ -136,7 +143,10 @@ const symmetries = (s: AcceptedSuggestion) => s.constraints.filter((c): c is Sym
 
 describe('solving symmetries', { timeout: 300_000 }, () => {
   it('makes two shapes mirror images, and a shape across the line symmetric with itself, about one line', () => {
-    const { cut } = solveAndStack(mirrorScene, [pair, self]);
+    const { cut, own } = solveAndStack(mirrorScene, [pair, self]);
+    // Every boundary has a partner: none is kept as fitted.
+    const kept = own ? typedToPath(own) : null;
+    expect(kept?.kind === 'path' ? kept.contours : kept).toEqual([]);
     const misses = [pair, self].flatMap(symmetries).map((c) => symmetryMiss(cut, c, EXACT));
     for (const m of misses) {
       expect(m.worst).toBeLessThanOrEqual(EXACT);
@@ -174,6 +184,26 @@ describe('solving symmetries', { timeout: 300_000 }, () => {
     expect(symmetryMiss(cut, level!, EXACT).worst).toBeLessThanOrEqual(EXACT);
     expect(symmetryMiss(before.cut, level!, EXACT).worst).toBeGreaterThan(1);
     expect(touching(labels)).toEqual(touching(before.labels));
+  });
+
+  it('keeps as fitted, and says where, the boundaries where two halves touch differently, and holds the rest', () => {
+    const before = solveAndStack(contactScene, []);
+    const { cut, labels, own } = solveAndStack(contactScene, [pairs]);
+    const [c] = symmetries(pairs);
+    const m = symmetryMiss(cut, c!, EXACT, undefined, own);
+    expect(m.worst).toBeLessThanOrEqual(EXACT);
+    expect(m.points.length).toBeGreaterThan(3000);
+    // Kept: the left square's foot on its kite and its image, with the stretches either side, each within 2 × 24 px.
+    expect(m.kept.length).toBeGreaterThan(100);
+    for (const { p } of m.kept) expect(p.x >= 330 && p.x <= 773 && p.y >= 224 && p.y <= 251, `(${p.x}, ${p.y})`).toBe(true);
+    expect(symmetryMiss(cut, c!, EXACT).worst).toBeGreaterThan(1);
+    expect(touching(labels)).toEqual(touching(before.labels));
+    // Each kite whole: its copy from the other kite's outline runs round past where that outline's drawing starts.
+    for (const label of [1, 2]) {
+      const box = localBounds(typedToPath(cut.shapes.find((s) => s.labelId === label)!.geometry))!;
+      expect(box.width, `shape ${label}`).toBeGreaterThan(200);
+      expect(box.height, `shape ${label}`).toBeGreaterThan(200);
+    }
   });
 
   it('holds a line vertical with a mirror: both shapes’ inner edges', () => {

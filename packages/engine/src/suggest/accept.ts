@@ -120,6 +120,8 @@ export interface SolveAndStack {
   pieces: LogoDocument;
   /** The label map the shapes were stacked on: as the solved outlines draw it. */
   labels: LabelLayer;
+  /** Where the set's symmetries pair a boundary with nothing, so it keeps its own fit: those stretches of the cut outlines, each an open contour, in logo coordinates; null where the set has no symmetry. */
+  own: Geometry | null;
 }
 
 /**
@@ -185,7 +187,7 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
       return c ? [s, { ...follow(original, c, maps.get(s.id)!), id: `${s.id}-continuations`, order: s.order + 0.5 }] : [s];
     }),
   };
-  return { stacked, cut, pieces, labels: { ...layer, data: after.map } };
+  return { stacked, cut, pieces, labels: { ...layer, data: after.map }, own: after.own };
 }
 
 /** The document with its shapes' outlines solved with `set` in place of the accepted suggestions it has (solveAndStack). */

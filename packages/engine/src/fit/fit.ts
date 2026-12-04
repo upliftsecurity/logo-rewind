@@ -49,6 +49,8 @@ export interface FittedOutlines {
   depths: Map<string, number>;
   /** Each shape's continuations on their own, by label: the stacked outline less the cut one. */
   continuations: Map<number, Geometry>;
+  /** Where the solve's symmetries pair a boundary with nothing, so it keeps its own fit: each such stretch of the cut outlines as an open contour, in logo coordinates; null without symmetries. */
+  own: Geometry | null;
 }
 
 /** What fitting draws besides each shape's own outlines. */
@@ -67,7 +69,8 @@ export interface FitOptions {
  */
 export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number, options: FitOptions = {}): FittedOutlines {
   const { width: w, height: h } = layer;
-  const { data: fitted, g, work, drawn, m, base } = fitBoundaries(layer, edges, options.solve);
+  const { data: fitted, g, work, drawn, m, base, own: ownParts } = fitBoundaries(layer, edges, options.solve);
+  const own = ownParts ? transformGeometry({ kind: 'path', contours: ownParts.map((d) => ({ start: d.start, segments: d.segs.map((x) => x.seg), closed: false })), fillRule: 'nonzero' }, m) : null;
   const cut = cutOutlines(g, work, drawn, m, base ? (c) => drawn[c] !== base[c] : () => false);
   const groups = (options.groups ?? []).map((labels) => groupOutline(g, drawn, m, labels));
   // Solved, the outlines are stacked on the map as they draw it: the fitted
@@ -76,7 +79,7 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
   const notes: StackNote[] = [];
   const depths = new Map<string, number>();
   const continuations = new Map<number, Geometry>();
-  if (!order) return { cut, stacked: cut, notes, depths, continuations, groups, map: data };
+  if (!order) return { cut, stacked: cut, notes, depths, continuations, groups, map: data, own };
 
   // Each shape below another carries on under it, its own boundaries with anything else drawn as fitted.
   const stacked = new Map(cut);
@@ -128,7 +131,7 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
     stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
     continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
   }
-  return { cut, stacked, notes, depths, continuations, groups, map: data };
+  return { cut, stacked, notes, depths, continuations, groups, map: data, own };
 }
 
 /** Each shape's outlines from its chains' drawings, in logo coordinates, by label; `moved` tells the chains solving drew again. */
@@ -218,7 +221,7 @@ export function fitBoundaries(
   layer: LabelLayer,
   edges?: EdgesLayer,
   solve?: SolveInput,
-): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[] } {
+): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[]; own?: ChainDrawing[] } {
   const { width: w, height: h } = layer;
   const data = withoutSpecks(layer.data, w, h, FIT.SPECK);
   const g = boundaryGraph(data, w, h);
@@ -247,7 +250,8 @@ export function fitBoundaries(
   if (solve.constraints.some((c) => c.kind === 'mirror' || c.kind === 'turn')) {
     // Symmetries: the units drawn from their copies; chains whose knots moved, again.
     const sym = applySymmetry(g, work, features, smooth, m, solve);
-    return { data, g, work, features, drawn: drawn.map((d, c) => sym.drawn.get(c) ?? (sym.dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };
+    const solved = drawn.map((d, c) => sym.drawn.get(c) ?? (sym.dirty.has(c) ? drawChain(g, work[c]!, c) : d));
+    return { data, g, work, features, drawn: solved, m, base: drawn, own: [...sym.own.parts, ...[...sym.own.chains].map((c) => solved[c]!)] };
   }
   const dirty = applyConstraints(g, work, features, smooth, m, solve);
   return { data, g, work, features, drawn: drawn.map((d, c) => (dirty.has(c) ? drawChain(g, work[c]!, c) : d)), m, base: drawn };

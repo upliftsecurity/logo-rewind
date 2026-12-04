@@ -3,7 +3,8 @@
 // as phase 4's do, and repainted as phase 4b's do, then solved with
 // hand-written suggestions (HAND_SUGGESTIONS), symmetries included, each on
 // its own and all together. Each holds exactly, a symmetry but where it pairs
-// nothing (noPartner), about one line or centre; the result depends only on
+// nothing (noPartner, and where solving keeps a boundary's own fit, only at the
+// knot's dark ends), about one line or centre; the result depends only on
 // the set; the same shapes touch and the painting order stays; the lettering
 // doesn't change; #6's stacking and seam checks and #13's glow checks pass on
 // the solved logo, along shared boundaries at tab sizes judged against the
@@ -48,7 +49,7 @@ import {
 import { fixtureIds, loadManifest } from '../src/node.ts';
 import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src/repaint.ts';
 import { HAND_SUGGESTIONS, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, solvedPixelsChange, solvedSeamCeiling, solvedSeamPasses, touchingShapes, type SeamSides } from '../src/solve.ts';
-import { EYE, K, handSymmetryMiss } from '../src/symmetry.ts';
+import { EYE, K, handSymmetryMiss, keptAtMost } from '../src/symmetry.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
 import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
 
@@ -140,10 +141,12 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
             expect(constraintMiss(s.cut, c), `${named(set)}: ${a.label}, ${c.kind}`).toBeLessThanOrEqual(SOLVED_EXACT);
             return;
           }
-          const m = handSymmetryMiss(id, a.id, i, s.cut, c, SOLVED_EXACT);
+          const m = handSymmetryMiss(id, a.id, i, s.cut, s.own, c, SOLVED_EXACT);
           const where = m.unpaired.map((u) => `${u.between.join('|')} from (${u.from.x.toFixed(1)}, ${u.from.y.toFixed(1)}), ${u.length.toFixed(1)} px, ${u.worst.toFixed(4)} px off`).join('; ');
           expect(m.worst, `${named(set)}: ${a.label}, ${c.kind} ${i}: ${where}`).toBeLessThanOrEqual(SOLVED_EXACT);
           expect(m.points.length).toBeGreaterThan(500);
+          // Kept as fitted: the points left out lie at most STEP (0.5 px) apart along the outline.
+          expect(m.kept.length * 0.5, `${named(set)}: ${a.label}, ${c.kind} ${i}: px kept as fitted`).toBeLessThanOrEqual(keptAtMost(id, a.id));
         });
       }
     }
@@ -151,7 +154,7 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
 
   test.each(ids.filter((id) => HAND_SUGGESTIONS[id]!.some((a) => a.constraints.some(isSymmetry))))(`%s: with all its suggestions accepted, its symmetries turn about one line or centre (within ${SOLVED_EXACT} px)`, (id) => {
     const { s } = solved(id, HAND_SUGGESTIONS[id]!);
-    const found = HAND_SUGGESTIONS[id]!.flatMap((a) => a.constraints.flatMap((c, i) => (isSymmetry(c) ? [{ c, centre: handSymmetryMiss(id, a.id, i, s.cut, c, SOLVED_EXACT).centre }] : [])));
+    const found = HAND_SUGGESTIONS[id]!.flatMap((a) => a.constraints.flatMap((c, i) => (isSymmetry(c) ? [{ c, centre: handSymmetryMiss(id, a.id, i, s.cut, s.own, c, SOLVED_EXACT).centre }] : [])));
     const xs = found.filter(({ c }) => c.kind === 'turn' || c.axis === 'vertical').map(({ centre }) => centre.x);
     const ys = found.filter(({ c }) => c.kind === 'turn' || c.axis === 'horizontal').map(({ centre }) => centre.y);
     expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(SOLVED_EXACT);
@@ -165,7 +168,7 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
       const across = sym.constraints[1] as SymmetryConstraint;
       // The end: the eye's outline where the K is on its other side.
       const end: number[] = [];
-      const height = handSymmetryMiss(id, sym.id, 1, s.cut, across, SOLVED_EXACT).centre.y;
+      const height = handSymmetryMiss(id, sym.id, 1, s.cut, s.own, across, SOLVED_EXACT).centre.y;
       symmetryMissWithEnd(s, across, end);
       expect(end.length, named(set)).toBeGreaterThan(10);
       expect(Math.abs((Math.min(...end) + Math.max(...end)) / 2 - height), named(set)).toBeLessThanOrEqual(SOLVED_EXACT);

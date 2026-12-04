@@ -6,7 +6,7 @@
 // document holds one.
 import { arcToCenter, pointOnCenterArc } from '../model/geometry.ts';
 import { typedToPath } from '../model/transform-geometry.ts';
-import type { LogoDocument, Point, Segment, SymmetryConstraint } from '../model/types.ts';
+import type { Geometry, LogoDocument, Point, Segment, SymmetryConstraint } from '../model/types.ts';
 
 /** Logo px: outline points are sampled this far apart at most. */
 const STEP = 0.5;
@@ -48,8 +48,12 @@ function placed(from: Point, seg: Segment, label: number): Placed {
 /** Every segment of a shape's cut outline. */
 function segmentsOf(doc: LogoDocument, label: number): Placed[] {
   const shape = doc.shapes.find((s) => s.labelId === label);
-  if (!shape) return [];
-  const g = typedToPath(shape.geometry);
+  return shape ? segmentsOfPath(shape.geometry, label, true) : [];
+}
+
+/** Every segment of a geometry's contours, under one label; each closed back to its start where `close`, or where the contour is closed. */
+function segmentsOfPath(geometry: Geometry, label: number, close = false): Placed[] {
+  const g = typedToPath(geometry);
   if (g.kind !== 'path') return [];
   return g.contours.flatMap((c) => {
     let from = c.start;
@@ -59,7 +63,7 @@ function segmentsOf(doc: LogoDocument, label: number): Placed[] {
       return p;
     });
     // The closing line back to the start.
-    if (Math.hypot(from.x - c.start.x, from.y - c.start.y) > 1e-9) out.push(placed(from, { kind: 'line', to: c.start }, label));
+    if ((close || c.closed) && Math.hypot(from.x - c.start.x, from.y - c.start.y) > 1e-9) out.push(placed(from, { kind: 'line', to: c.start }, label));
     return out;
   });
 }
@@ -206,7 +210,12 @@ export interface SymmetryMiss {
   unpaired: Unpaired[];
   /** Each point judged, and how far its image lies from the outline it maps onto. */
   points: { p: Point; d: number }[];
+  /** The points left out as on a stretch kept as fitted (`own`), each with the shapes either side. */
+  kept: { p: Point; between: [number, number] }[];
 }
+
+/** Logo px: a point this near a stretch kept as fitted lies on it. */
+const ON_KEPT = 1e-6;
 
 /**
  * How closely a document's cut outlines hold a symmetry: each group's
@@ -216,13 +225,15 @@ export interface SymmetryMiss {
  * every orbit, so both ways. The line or centre is the one the outlines best
  * fit. `exempt` leaves out a point with no partner, such as where a copy is
  * cut off by another shape: given the point, its image, and the label on its
- * outline's other side.
+ * outline's other side. `own` leaves out the points on the stretches solving
+ * kept as fitted, pairing them with nothing (SolveAndStack's `own`).
  */
 export function symmetryMiss(
   cut: LogoDocument,
   c: SymmetryConstraint,
   within: number,
   exempt: (p: Point, image: Point, other: number) => boolean = () => false,
+  own: Geometry | null = null,
 ): SymmetryMiss {
   const order = new Map(cut.shapes.map((s) => [s.labelId, s.order]));
   const labels = new Set(c.shapes.flat(2));
@@ -246,15 +257,17 @@ export function symmetryMiss(
   }
   let centre = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
   const fixes = c.kind === 'mirror' ? (c.axis === 'vertical' ? [true, false] : [false, true]) : [true, true];
-  /** Each point (every `every`th) mapped, and the nearest point of its image's outline; null where exempt. */
+  const kept = own ? new Outlines(segmentsOfPath(own, -1)) : null;
+  /** Each point (every `every`th) mapped, and the nearest point of its image's outline; null where exempt or kept as fitted. */
   const misses = (every: number) =>
     judged.flatMap(({ samples, image }) =>
       samples
         .filter((_, k) => k % every === 0)
         .map((s) => {
           const q = mapAbout(L, centre, s.p);
-          const skip = exempt(s.p, q, s.other);
-          return { s, q, skip, hit: skip ? null : all.nearest(q, (x) => image.has(x.label), 32) };
+          const onKept = !!kept?.nearest(s.p, () => true, ON_KEPT);
+          const skip = onKept || exempt(s.p, q, s.other);
+          return { s, q, skip, onKept, hit: skip ? null : all.nearest(q, (x) => image.has(x.label), 32) };
         }),
     );
   for (const reach of [32, 16, 8, 8, 2, 2, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1, 0.1]) {
@@ -283,7 +296,9 @@ export function symmetryMiss(
   let open: Unpaired | null = null;
   let prev: Sample | null = null;
   const points: { p: Point; d: number }[] = [];
-  for (const { s, hit, skip } of misses(1)) {
+  const keptOut: SymmetryMiss['kept'] = [];
+  for (const { s, hit, skip, onKept } of misses(1)) {
+    if (onKept) keptOut.push({ p: s.p, between: [s.label, s.other] });
     if (skip) continue;
     const d = hit ? hit.d : Infinity;
     points.push({ p: s.p, d });
@@ -304,5 +319,5 @@ export function symmetryMiss(
     } else open = null;
     prev = s;
   }
-  return { centre, worst, mean: finite ? sum / finite : 0, unpaired, points };
+  return { centre, worst, mean: finite ? sum / finite : 0, unpaired, points, kept: keptOut };
 }
