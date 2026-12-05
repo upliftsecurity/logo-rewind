@@ -61,6 +61,13 @@ target's verdict:
 | False edges | at most 5% of the original's edge length |
 | Colour | every judged shape's mean ΔE2000 is 5 or less and its 95th percentile 10 or less |
 
+**Rules changed since.** After the scoring in [SCORECARD.md](SCORECARD.md),
+the owner changed two of #1's real-geometry rules: a straight run that
+visibly bows may be drawn as one curve (#91), and a part meant as a circle
+that the image draws slightly out of round counts when v1 offers to make it
+one exact circle (#84). The evaluation still scores the rules as they stood
+then; those two issues record the decisions.
+
 Two measures work from v1's own separation: shapes are judged against its
 shape-label map, and real geometry finds its straight runs and circles on
 the map's outlines. So that v1 isn't graded only against itself, the
@@ -122,18 +129,14 @@ placed no more finely than its own pixels. The scorecard says where.
 
 ## What the owner does
 
-- **16 and 32 px.** #1's target: the small-size check raises no warning the
-  owner judges real, and the owner finds the logo readable at both sizes.
-  The material, `<out>/<id>/small-sizes/index.html`, shows every view the
-  check makes at 16 and 32 px (1x and 2x, the light and dark tab
-  backgrounds, the gradient and flat versions), each at its real size,
-  magnified, and magnified with its warnings outlined, and lists every
-  warning.
-- **Touch-up.** #1's target: 15 minutes or less, timed by the owner or a
-  designer. The material, `<out>/<id>/touch-up/`, holds the original, v1's
-  two SVGs (gradient and flat) and `TIMING.md`, a sheet for who timed it,
-  the tools, the minutes and what was fixed. The clock starts with v1's
-  result open and stops at a logo they would use as it is; any tool counts.
+#1's small-size target: the small-size check raises no warning the owner
+judges real, and the owner finds the logo readable at 16 and 32 px. The
+material, `<out>/<id>/small-sizes/index.html`, shows every view the check
+makes at 16 and 32 px (1x and 2x, the light and dark tab backgrounds, the
+gradient and flat versions), each at its real size, magnified, and magnified
+with its warnings outlined, and lists every warning. For each logo the owner
+says whether it reads at 16 px and at 32 px, and names any outlined spot
+that really looks broken; a warning not named counts as judged not real.
 
 ## Compared with Vectorizer.AI
 

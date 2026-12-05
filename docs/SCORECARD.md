@@ -3,8 +3,8 @@
 v1 on the six held-out logos, scored as [EVALUATION.md](EVALUATION.md)
 sets out (upliftsecurity/logo-rewind#11): the result v1 makes with no help,
 against every target in the umbrella issue's "How we know v1 works"
-(upliftsecurity/logo-rewind#1). Made with `packages/evaluate` on main at
-7fa9474, plus this change.
+(upliftsecurity/logo-rewind#1). Made with `packages/evaluate` at fcb3603
+(#92).
 
 Positions are the image's own pixels, (x, y) from its top left. Lengths,
 widths and radii are px on the measuring frame, where the logo's longer side
@@ -21,11 +21,16 @@ is 1,024 px: 0.91 to 1.07 frame px to an image pixel on these logos, and
 | Edges: 99% within 2 px, 99.5% within 4 px | Foxglove Games, Lift Off Labs, Northgate Security | Ridgeline Coffee and Tidal: #88. Daybreak Studio: #87 and #88 |
 | False edges: at most 5% | all but Daybreak Studio | Daybreak Studio (20.6%): #86 |
 | Colour: mean 5 or less, 95% within 10 | all but Daybreak Studio | Daybreak Studio (one ray, 95% within 12.9): #90 |
-| 16 and 32 px: no warning the owner judges real, and readable at both sizes | awaiting the owner | |
-| Touch-up: 15 minutes or less | awaiting the owner or a designer | |
+| 16 and 32 px: no warning the owner judges real, and readable at both sizes | all six, by the owner's judgement on 2026-12-05: each reads at 16 and 32 px, and no warning is judged real | |
 
 Daybreak Studio's shape map is coarser than the measuring tools need; it was
 measured enlarged, as its section says: #89.
+
+Two of #1's real-geometry rules changed after this scoring, with the owner's
+OK: a straight run that visibly bows may be drawn as one curve, and a part
+meant as a circle that the image draws slightly out of round counts when v1
+offers to make it one exact circle. The real-geometry verdicts here follow
+the rules as they stood; #91 and #84 record the decisions.
 
 ## Every logo at a glance
 

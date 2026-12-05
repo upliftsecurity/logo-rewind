@@ -11,7 +11,7 @@ import { SOURCE_LAYER_ID, documentToSvg, invert, multiply, transformGeometry, wi
 import { loadFixture } from '@logo-rewind/fixtures/node';
 import { labelAt } from '@logo-rewind/fixtures';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
-import { V1_STEPS, colourJudgedLabels, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, touchUpMaterial, type EvaluationManifest } from '../src/index.ts';
+import { V1_STEPS, colourJudgedLabels, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, type EvaluationManifest } from '../src/index.ts';
 import { placeResult } from '../src/index.ts';
 
 const rasterizer = new NodeRasterizer();
@@ -103,14 +103,12 @@ describe('the evaluation on a test logo', { timeout: 900_000 }, () => {
     expect(other.verdicts).toEqual({ ...v1.verdicts, colour: other.verdicts.colour });
   });
 
-  it("writes the owner's material: the small-size views with their warnings, and the touch-up files", async () => {
+  it("writes the owner's material: the small-size views with their warnings", async () => {
     const views = await smallSizeMaterial(run.after.repaint, id, join(out, 'small-sizes'), rasterizer);
     // 16 and 32 px, at 1x and 2x, on light and dark, in both versions.
     expect(views).toHaveLength(16);
     expect(new Set(views.map((v) => v.size))).toEqual(new Set([16, 32]));
     for (const v of views) expect(existsSync(join(out, 'small-sizes', v.file))).toBe(true);
     expect(readFileSync(join(out, 'small-sizes', 'index.html'), 'utf8')).toContain('readable at 16 px and at 32 px');
-    touchUpMaterial(run.after.repaint, id, fixture.path, join(out, 'touch-up'));
-    for (const f of ['source.png', 'source-v1.svg', 'source-v1-flat.svg', 'TIMING.md']) expect(existsSync(join(out, 'touch-up', f))).toBe(true);
   });
 });

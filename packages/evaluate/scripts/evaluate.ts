@@ -4,14 +4,14 @@
 //
 // Each <id>.png in the folder needs its manifest in manifests/<id>.json. For
 // each logo it runs v1 with no help, scores the result, writes the small-size
-// and touch-up material under <out>/<id>/, and scores each other tool's
-// <dir>/<id>.svg where there is one. The scorecard goes to <out>/scorecard.md
+// material under <out>/<id>/, and scores each other tool's <dir>/<id>.svg
+// where there is one. The scorecard goes to <out>/scorecard.md
 // and every number to <out>/<id>/score-<tool>.json. Keep both folders outside
 // the repository: the logos and anything drawn from them stay out of it.
 import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
-import { detail, loadHeldOut, ownerGuide, placeResult, prepare, runV1, score, smallSizeMaterial, summaryTable, touchUpMaterial, type Scored } from '../src/index.ts';
+import { detail, loadHeldOut, ownerGuide, placeResult, prepare, runV1, score, smallSizeMaterial, summaryTable, type Scored } from '../src/index.ts';
 
 const args = process.argv.slice(2);
 const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--only', '--other'].includes(args[i - 1]!)));
@@ -60,7 +60,6 @@ for (const logo of logos) {
   if (material) {
     const views = await smallSizeMaterial(run.after.repaint, logo.id, join(dir, 'small-sizes'), rasterizer);
     writeFileSync(join(dir, 'small-sizes', 'warnings.json'), asJson(views));
-    touchUpMaterial(run.after.repaint, logo.id, logo.path, join(dir, 'touch-up'));
     log(`${logo.id}: material written, ${views.reduce((n, v) => n + v.warnings.length, 0)} small-size warnings across ${views.length} views`);
   }
   for (const other of others) {
