@@ -76,21 +76,54 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
         return;
       }
     }
-    let free: Ref[] = [];
-    let cur: Ref[] = [];
-    for (const r of refs) {
-      if (work[r.chain]!.owner[r.k]! < 0) cur.push(r);
-      else {
-        if (cur.length > free.length) free = cur;
-        cur = [];
+    // The longest stretch of the run's samples no other feature holds; where
+    // that is too short, a sample another run's line holds within RUN_CORE of
+    // that line's end is free for this one too: there it is the corner the two
+    // runs meet at, such as where one shape's point touches another's straight
+    // edge, and would otherwise cut this run in two.
+    const ends = new Map<number, [number, number]>();
+    const atEnd = (o: number, p: Point) => {
+      const G = features[o]!;
+      if (F.kind !== 'line' || G.kind !== 'line') return false;
+      let e = ends.get(o);
+      if (!e) {
+        const ts = members[o]!.map((r) => lineAlong(G.line!, work[r.chain]!.samples[r.k]!));
+        e = [Math.min(...ts), Math.max(...ts)];
+        ends.set(o, e);
       }
+      const t = lineAlong(G.line!, p);
+      return t <= e[0] + FIT.RUN_CORE || t >= e[1] - FIT.RUN_CORE;
+    };
+    const longestFree = (isFree: (r: Ref) => boolean) => {
+      let best: Ref[] = [];
+      let cur: Ref[] = [];
+      for (const r of refs) {
+        if (isFree(r)) cur.push(r);
+        else {
+          if (cur.length > best.length) best = cur;
+          cur = [];
+        }
+      }
+      return cur.length > best.length ? cur : best;
+    };
+    let free = longestFree((r) => work[r.chain]!.owner[r.k]! < 0);
+    if (free.length < refs.length * 0.8) {
+      free = longestFree((r) => {
+        const o = work[r.chain]!.owner[r.k]!;
+        return o < 0 || atEnd(o, work[r.chain]!.samples[r.k]!);
+      });
     }
-    if (cur.length > free.length) free = cur;
     if (free.length < refs.length * 0.8) return;
     const id = features.length;
     features.push(F);
     members.push(free);
-    for (const r of free) work[r.chain]!.owner[r.k] = id;
+    const taken = new Set<number>();
+    for (const r of free) {
+      const o = work[r.chain]!.owner[r.k]!;
+      if (o >= 0) taken.add(o);
+      work[r.chain]!.owner[r.k] = id;
+    }
+    for (const o of taken) members[o] = members[o]!.filter((r) => work[r.chain]!.owner[r.k] === o);
   };
 
   // Every shape's own runs and circles: the measuring tools list a run two

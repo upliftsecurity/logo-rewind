@@ -336,7 +336,7 @@ function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16A
   alignSmoothPairs(work, smooth);
   classifyPieces(work);
   concentricArcs(g, work, features);
-  positionKnots(g, work);
+  positionKnots(g, work, data);
   return { g, work, features, smooth };
 }
 
