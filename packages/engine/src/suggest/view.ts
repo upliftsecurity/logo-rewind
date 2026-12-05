@@ -136,6 +136,9 @@ export function px(d: number): string {
 /** "1 line", "2 lines". */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** A place in a found suggestion's id: x and y rounded, joined with "_", since an id can't hold a comma (ID_PATTERN). */
+export const placeKey = (at: Point) => `${Math.round(at.x)}_${Math.round(at.y)}`;
+
 /** A candidate suggestion before ids and conflicts are given. */
 export type Found = Omit<Suggestion, 'id' | 'conflicts'> & { key: string };
 

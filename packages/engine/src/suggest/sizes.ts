@@ -3,7 +3,7 @@
 import type { Point } from '../model/types.ts';
 import { measureCorner } from '../fit/corners.ts';
 import { pieceSamples } from '../fit/solve.ts';
-import { cap, count, px, shapeWords, shapesOf, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
+import { cap, count, placeKey, px, shapeWords, shapesOf, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
 
 export const SIZES = {
   /** A rounded corner turns at least this many degrees... */
@@ -65,7 +65,7 @@ export function findCorners(corners: FoundCorner[]): Found[] {
     const n = g.length;
     const pct = Math.round(spread(g) * 100);
     return {
-      key: `corner-${g.map((c) => `${Math.round(c.p.ref.at.x)}_${Math.round(c.p.ref.at.y)}`).join('-')}`,
+      key: `corner-${g.map((c) => placeKey(c.p.ref.at)).join('-')}`,
       kind: 'sizes' as const,
       constraints: [{ kind: 'corner' as const, pieces: g.map((c) => c.p.ref) }],
       shapes,
@@ -278,7 +278,7 @@ export function findWidths(view: FitView, bands: FoundBand[]): WidthGroup[] {
       const what = gaps ? 'gap' : 'band';
       const n = g.length;
       const found: Found = {
-        key: `${what}-${g.map((b) => `${Math.round(b.a.ref.at.x)}_${Math.round(b.a.ref.at.y)}`).join('-')}`,
+        key: `${what}-${g.map((b) => placeKey(b.a.ref.at)).join('-')}`,
         kind: 'sizes',
         constraints: [{ kind: 'width', pieces: g.flatMap((b) => [b.a.ref, b.b.ref]) }],
         shapes,

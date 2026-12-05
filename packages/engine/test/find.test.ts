@@ -10,6 +10,7 @@ import {
   SolveError,
   acceptSuggestion,
   arcToCenter,
+  documentToSvg,
   findSuggestions,
   fitShapes,
   shapeBounds,
@@ -149,13 +150,12 @@ describe('lines', { timeout: 120_000 }, () => {
 describe('circles, radii and centres', { timeout: 120_000 }, () => {
   // Two discs of radius 120 and 122; a ring whose hole is 1 px off its centre; a disc of radius 60.
   const inDisc = (x: number, y: number, cx: number, cy: number, r: number) => (x - cx) ** 2 + (y - cy) ** 2 < r * r;
-  const fs = findSuggestions(
-    fitted(
-      labelMap((x, y) =>
-        inDisc(x, y, 250, 250, 120) ? 1 : inDisc(x, y, 600, 250, 122) ? 2 : inDisc(x, y, 300, 750, 200) && !inDisc(x, y, 301, 750, 90) ? 3 : inDisc(x, y, 850, 800, 60) ? 4 : 0,
-      ),
+  const discs = fitted(
+    labelMap((x, y) =>
+      inDisc(x, y, 250, 250, 120) ? 1 : inDisc(x, y, 600, 250, 122) ? 2 : inDisc(x, y, 300, 750, 200) && !inDisc(x, y, 301, 750, 90) ? 3 : inDisc(x, y, 850, 800, 60) ? 4 : 0,
     ),
   );
+  const fs = findSuggestions(discs);
 
   it('finds arcs and circles of nearly one radius', () => {
     const r = withKind(fs, 'radius');
@@ -190,6 +190,16 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
     expect(radii).toHaveLength(2);
     expect(radii[1]! - radii[0]!).toBeGreaterThan(21);
     expect(radii[1]! - radii[0]!).toBeLessThan(23);
+    expect(c[0]!.id).toMatch(ID_PATTERN);
+    expect(c[0]!.id).toMatch(/^circle-\d+_\d+-/);
+  });
+
+  it('gives each an id a document can keep, the places it names joined without commas, so it can be written as SVG accepted', () => {
+    for (const s of fs) expect(s.id).toMatch(ID_PATTERN);
+    const radius = withKind(fs, 'radius')[0]!;
+    expect(radius.id).toMatch(/^radius-\d+_\d+-\d+_\d+$/);
+    expect(withKind(fs, 'centre')[0]!.id).toMatch(/^centre-\d+_\d+-\d+_\d+$/);
+    expect(documentToSvg(acceptSuggestion(discs, radius))).toContain(radius.id);
   });
 });
 

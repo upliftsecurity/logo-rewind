@@ -14,6 +14,7 @@
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import {
+  ID_PATTERN,
   SolveError,
   acceptSuggestion,
   findSuggestions,
@@ -176,6 +177,10 @@ describe('finding suggestions on the test logos', { timeout: 1_800_000 }, () => 
         if (c.kind === 'centred') expect(c.shapes.filter((l) => lettering.has(l)), s.id).toEqual([]);
       }
     }
+  });
+
+  test.each(ids)('%s: every suggestion has an id a document can keep accepted, so it can be written as SVG', (id) => {
+    for (const s of found(id).found) expect(s.id).toMatch(ID_PATTERN);
   });
 
   test('concept-b-knot: no suggestion mirrors or quarter-turns the knot, but its star on its own', () => {
