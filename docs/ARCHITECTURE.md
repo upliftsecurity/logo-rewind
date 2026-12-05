@@ -241,8 +241,19 @@ connector) gets the same results.
   the pixels the fit's tolerance gave a shape neither drawing gives them.
   Each shape's own gradient moves with the box of its visible outline, a
   glow's gradients with the box of the glow's outline, which is drawn again
-  from the solved boundaries. How closely outlines hold a symmetry is
-  measured on the outlines alone (`measure/symmetry.ts`), the line or centre
+  from the solved boundaries. Mirrored paint (`suggest/paint.ts`) holds
+  paint, not outlines: in the units of those same boxes, so that it holds
+  whatever else is accepted, two shapes' paint is made mirror images, and a
+  shape's or a glow's symmetric across its box's middle line; where the
+  outlines are mirror images, that is their own line. A gradient is the
+  average of the paint and its mirror image, sampled at points over the
+  shapes on the label map and fitted again along the geometry of either, the
+  closer fit, or its own made symmetric; a glow's gradients are paired with
+  their images first. Two shapes take one flat colour. Accepting one keeps
+  what its shapes or glow were painted with before, which solving paints from
+  and reverting restores; painting a shape by hand drops the mirrored paint
+  that holds it, and repainting drops them all. How closely outlines hold a
+  symmetry is measured on the outlines alone (`measure/symmetry.ts`), the line or centre
   found from them, the stretches the solve kept as fitted left out when
   given. The test logos are solved with hand-written suggestions in Node
   (`packages/fixtures/test/solve.test.ts`), against the limits in
@@ -251,7 +262,9 @@ connector) gets the same results.
   (`packages/fixtures/src/symmetry.ts`); widths, corners, centres moved
   onto a line or curve, centring and missing gaps are measured on the cut
   outlines (`packages/fixtures/src/placement.ts`), a width along curves on
-  the stretches the solve says it holds, but where a symmetry keeps the fit.
+  the stretches the solve says it holds, but where a symmetry keeps the fit;
+  mirrored paint in the boxes of the visible outlines
+  (`packages/fixtures/src/paint.ts`).
 - **Finding suggestions.** `findSuggestions()` (`suggest/find.ts`) finds
   the fixes a designer would make on the fit as made from the label map
   alone, the one solving starts from, so what it finds stays as it is when a
@@ -267,7 +280,13 @@ connector) gets the same results.
   shape onto two that touch included, as one suggestion; and a shape
   symmetric with itself, every mirror and turn it has, as one. A shape drawn
   wholly as circles of one centre is symmetric about any line through it: it
-  is centred in the shape round it instead.
+  is centred in the shape round it instead. Mirrored paint
+  (`suggest/paint.ts`) is found from the symmetries, those that hold as
+  drawn too: two mirror images both painted solid or both with gradients of
+  their own, a shape symmetric with itself painted with one, and a glow over
+  shapes that are, across one line, mirror images or symmetric; each where
+  its paint, as it was before any mirrored paint accepted, differs from its
+  mirror image by half a percent of full colour or opacity or more.
   Lines (`suggest/lines.ts`) nearly horizontal, vertical or at 45° are one
   suggestion for each, the ones nearly in line made one line in it.
   Circles (`suggest/round.ts`): arcs of nearly one radius, circles of
@@ -293,13 +312,15 @@ connector) gets the same results.
   names out of every band and gap. Two suggestions conflict where solving
   them together stops before it fits anything (`SolveInput`'s `checkOnly`,
   in `suggest/conflicts.ts`, the symmetries read with the rest where there
-  are both), where two symmetries take one shape with different shapes, or
-  where two centrings move a shape two ways along one line; a suggestion that
-  stops on its own isn't offered. On the test logos
-  (`packages/fixtures/test/find.test.ts`) the suggestions cover every
+  are both), where two symmetries take one shape with different shapes,
+  where two centrings move a shape two ways along one line, or where two
+  mirrored paints paint one shape or one glow; a mirrored paint conflicts with
+  nothing else. A suggestion that stops on its own isn't offered. On the
+  test logos (`packages/fixtures/test/find.test.ts`) the suggestions cover every
   relationship the manifests list, by kind and shapes, in the table in
   `packages/fixtures/src/suggestions.ts`, with at most 3 others a logo; each
-  holds on its own and with the rest; and finding takes no longer than
+  holds on its own and with the rest; the lotus's mirrored paints keep every
+  shape the colour target judges within it; and finding takes no longer than
   separating.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the

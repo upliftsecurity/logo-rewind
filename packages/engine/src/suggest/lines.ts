@@ -1,7 +1,7 @@
 // Lines (upliftsecurity/logo-rewind#7): lines nearly horizontal, vertical
 // or at 45° made so, and lines nearly in line made one.
 import type { Constraint, LineAngle, Point } from '../model/types.ts';
-import { FIND, cap, count, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
+import { FIND, cap, count, placeKey, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
 
 
 /** Each line of the fit once, a feature's over all its pieces: its pieces, direction (degrees in [0, 180)), and length. */
@@ -171,7 +171,7 @@ export function findLines(view: FitView): Found[] {
     const shapes = uniq(g.flatMap((l) => l.pieces.flatMap(shapesOf)));
     const refs = g.map(refOf);
     out.push({
-      key: `line-${refs.map((r) => `${Math.round(r.at.x)},${Math.round(r.at.y)}`).join('-')}`,
+      key: `line-${refs.map((r) => placeKey(r.at)).join('-')}`,
       kind: 'lines',
       constraints: [{ kind: 'line', pieces: refs }],
       shapes,

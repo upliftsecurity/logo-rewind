@@ -34,7 +34,7 @@ export const SYM = {
 type Lin = readonly [number, number, number, number];
 /** A symmetry's linear part [a, b, c, d]: x' = a x + c y, y' = b x + d y (y down). */
 const LIN: Record<string, Lin> = { v: [-1, 0, 0, 1], h: [1, 0, 0, -1], t180: [-1, 0, 0, -1], t90: [0, 1, -1, 0] };
-type SymKind = keyof typeof LIN;
+export type SymKind = keyof typeof LIN;
 
 const mapAbout = (L: Lin, c: Point, p: Point): Point => ({ x: L[0] * (p.x - c.x) + L[2] * (p.y - c.y) + c.x, y: L[1] * (p.x - c.x) + L[3] * (p.y - c.y) + c.y });
 
@@ -182,7 +182,7 @@ const asDrawn = (m: SymMeasure) => m.worst <= SYM.AS_DRAWN && m.unpaired === 0;
 const NAMES: Record<SymKind, string> = { v: 'a vertical line', h: 'a horizontal line', t180: 'a half turn', t90: 'a quarter turn' };
 
 /** A found symmetry: its constraints' kind, the orbits, and how closely they hold. */
-interface FoundSym {
+export interface FoundSym {
   kind: SymKind;
   orbits: SymmetryShapes;
   m: SymMeasure;
@@ -195,17 +195,22 @@ const constraintOf = (kind: SymKind, orbits: SymmetryShapes): SymmetryConstraint
 const sameCentre = (kind: SymKind, a: Point, b: Point) => (kind === 'v' ? Math.abs(a.x - b.x) : kind === 'h' ? Math.abs(a.y - b.y) : Math.hypot(a.x - b.x, a.y - b.y)) <= SYM.SHARE;
 
 /**
- * The fit's symmetries (see the top of this file): pairs of shapes mirror
- * images across a vertical or horizontal line, each pair a suggestion (a pair
- * under the symmetry it holds best, of a mirror and a half turn); shapes
- * a half turn maps onto each other about one centre, a shape onto two that
- * touch included, all of them about that centre one suggestion; and each
- * shape symmetric with itself, every mirror and turn it has one suggestion,
- * a shape in a pair or turn left out. A round shape (roundShapes) is
- * symmetric about any line through its centre: it is centred in the shape
- * round it instead (placement.ts).
+ * The symmetries the fit holds, those it holds as drawn included: pairs of
+ * shapes mirror images across a vertical or horizontal line, each under the
+ * symmetry it holds best of a mirror and a half turn; shapes a half turn maps
+ * onto each other about one centre, a shape onto two that touch included; and
+ * each shape symmetric with itself, with every mirror and turn it has, a shape
+ * in a pair or turn left out. A round shape (roundShapes) is in none.
  */
-export function findSymmetry(view: FitView): Found[] {
+export interface FitSymmetries {
+  /** Pairs of mirror images, each across its own line. */
+  mirrored: FoundSym[];
+  turns: FoundSym[];
+  selves: { a: number; kinds: FoundSym[] }[];
+}
+
+/** The fit's symmetries (FitSymmetries). */
+export function symmetriesOf(view: FitView): FitSymmetries {
   const fit = symFit(view);
   const round = new Map([...roundShapes(view)].map(([l, r]) => [l, r.c]));
   const labels = [...fit.shapes.keys()].filter((l) => !view.lettering.has(l) && fit.shapes.get(l)!.area >= SYM.MIN_AREA).sort((a, b) => a - b);
@@ -288,7 +293,19 @@ export function findSymmetry(view: FitView): Found[] {
     const kinds = has.has('t90') ? [has.get('t90')!, ...(has.get('v') ?? has.get('h') ? [has.get('v') ?? has.get('h')!] : [])] : has.has('v') || has.has('h') ? [...['v', 'h'].filter((k) => has.has(k as SymKind)).map((k) => has.get(k as SymKind)!)] : has.has('t180') ? [has.get('t180')!] : [];
     if (kinds.length) selves.push({ a, kinds });
   }
+  return { mirrored, turns, selves };
+}
 
+/**
+ * The fit's symmetries as suggestions (see the top of this file): each pair of
+ * mirror images a suggestion; the shapes a half turn maps onto each other
+ * about one centre one suggestion; and each shape symmetric with itself,
+ * every mirror and turn it has, one suggestion. Those the fit holds as drawn
+ * aren't suggested. A round shape (roundShapes) is symmetric about any line
+ * through its centre: it is centred in the shape round it instead
+ * (placement.ts).
+ */
+export function findSymmetry(view: FitView, { mirrored, turns, selves }: FitSymmetries = symmetriesOf(view)): Found[] {
   const out: Found[] = [];
   const keyOf = (kind: string, ls: number[]) => `${kind}-${ls.join('-')}`;
   for (const p of mirrored) {

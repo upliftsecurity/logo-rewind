@@ -3,7 +3,7 @@
 // solving holds among them, symmetries included, and how closely a solved
 // document holds each, measured on its own outlines (symmetries' in
 // symmetry.ts). The Node tests and the browser tests share them.
-import { SEAMS, arcToCenter, placement, seamView, sharedBoundarySites, typedToPath, viewSvg, type AcceptedSuggestion, type BoundarySeam, type CentredConstraint, type Constraint, type MissingGapConstraint, type OnConstraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Rasterizer, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
+import { SEAMS, arcToCenter, placement, seamView, sharedBoundarySites, typedToPath, viewSvg, type AcceptedSuggestion, type BoundarySeam, type CentredConstraint, type Constraint, type MissingGapConstraint, type OnConstraint, type PaintConstraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Rasterizer, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
 import { movedRef } from './placement.ts';
 import { TINT } from './stack.ts';
 
@@ -211,6 +211,17 @@ export const HAND_SUGGESTIONS: Record<string, AcceptedSuggestion[]> = {
     { id: 'lotus-sym-2', label: 'Made the wings mirror images', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[1], [2]]] }] },
     { id: 'lotus-sym-3', label: 'Made the flame symmetric', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[3]]] }] },
     { id: 'lotus-sym-4', label: 'Made the keel symmetric', constraints: [{ kind: 'mirror', axis: 'vertical', shapes: [[[6]]] }] },
+    {
+      id: 'lotus-paint',
+      label: 'Painted the petals and the wings as mirror images, and the flame, the keel and the glow symmetric',
+      constraints: [
+        { kind: 'paint', axes: ['vertical'], shapes: [4, 5] },
+        { kind: 'paint', axes: ['vertical'], shapes: [1, 2] },
+        { kind: 'paint', axes: ['vertical'], shapes: [3] },
+        { kind: 'paint', axes: ['vertical'], shapes: [6] },
+        { kind: 'paint', axes: ['vertical'], shapes: [1, 2, 3, 6], glow: true },
+      ],
+    },
   ],
   'concept-b-knot': [
     { id: 'knot-1', label: 'Gave the loops’ outer arcs one radius', constraints: [{ kind: 'radius', pieces: [at(0, 2, 153, 142.5), at(0, 1, 935, 142.5), at(0, 4, 128, 862.5), at(0, 3, 934, 889.5)] }] },
@@ -399,7 +410,7 @@ const centreOf = (s: Placed) => arcToCenter(s.from, s.seg as Extract<Segment, { 
  * exactly, in logo px: the most any of the segments drawing its pieces lies
  * off the line, direction, circle or ellipse it holds them to.
  */
-export function constraintMiss(cut: LogoDocument, c: Exclude<Constraint, SymmetryConstraint | CentredConstraint | MissingGapConstraint | OnConstraint>): number {
+export function constraintMiss(cut: LogoDocument, c: Exclude<Constraint, SymmetryConstraint | CentredConstraint | MissingGapConstraint | OnConstraint | PaintConstraint>): number {
   if (c.kind === 'direction' || c.kind === 'parallel' || c.kind === 'perpendicular' || c.kind === 'line') {
     const lines = c.pieces.map((p) => nearest(cut, p, 'line'));
     if (c.kind === 'direction') {

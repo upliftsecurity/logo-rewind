@@ -8,7 +8,7 @@ export { colorToHex, colorsEqual, isValidColor, parseCssColor, type ParsedColor 
 export { IDENTITY, applyToPoint, determinant, invert, isIdentity, multiply, rotation, scaling, translation } from './model/matrix.ts';
 export { arcToCenter, geometryTransform, localBounds, pointOnCenterArc, rotationCenter, type CenterArc } from './model/geometry.ts';
 export { transformEllipse, transformGeometry, typedToPath } from './model/transform-geometry.ts';
-export { boxToLogo, gradientInShapeSpace, ownGradientFromLogoSpace, ownGradientToLogoSpace } from './model/gradient.ts';
+export { boxToLogo, gradientInShapeSpace, moveGradient, ownGradientFromLogoSpace, ownGradientToLogoSpace } from './model/gradient.ts';
 export { flatVersion } from './model/flat.ts';
 export { glowsByTopShape, withoutGlows } from './model/glow.ts';
 export {
@@ -121,6 +121,7 @@ export {
   type RevertSuggestionParams,
 } from './suggest/accept.ts';
 export { FIND, findSuggestions, type Suggestion, type SuggestionKind } from './suggest/find.ts';
+export { MIRRORED, flipOf, fromBox, regionPoints, toBox } from './suggest/paint.ts';
 export { REPAINT, RepaintError, chooseFill, chooseGradient, repaintAndReport, repaintShapes, repaintStep, type GlowRepaint, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
 export {
   PaintByHandError,

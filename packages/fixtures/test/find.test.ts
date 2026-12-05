@@ -1,4 +1,4 @@
-// Finding suggestions on the test logos (#7, pull request 4): each separated
+// Finding suggestions on the test logos (#7, pull requests 4 and 5): each separated
 // and corrected as phase 2's tests do, traced, fitted and stacked as phase
 // 4's do, and repainted as phase 4b's do. The suggestions found cover every
 // relationship its manifest lists, by kind and shapes (RELATIONSHIPS), with
@@ -6,13 +6,15 @@
 // mirrors or quarter-turns the knot but its star on its own, and none centres
 // the eye's K outline on the wordmark. Each, accepted on its own and all
 // together (one of each conflicting pair), holds within SOLVED_EXACT (a width
-// along curves within SOLVED_WIDTH), and a band whose side one makes an arc or
-// an ellipse keeps its width along that side; accepting the second of two conflicting
+// along curves within SOLVED_WIDTH, a mirrored paint within MIRRORED_EXACT),
+// and a band whose side one makes an arc or an ellipse keeps its width along
+// that side; the lotus's mirrored paints keep its colour target; accepting the second of two conflicting
 // suggestions stops, saying why; accepting one leaves what is found as it was;
 // and finding takes no longer than separating.
-import { loadTracer } from '@logo-rewind/raster-node';
+import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, test } from 'vitest';
 import {
+  ID_PATTERN,
   SolveError,
   acceptSuggestion,
   findSuggestions,
@@ -34,9 +36,12 @@ import { FOUND_OTHERS, RELATIONSHIPS, covers } from '../src/suggestions.ts';
 import { foundKeptAtMost, foundNoPartner } from '../src/symmetry.ts';
 import { SOLVED_WIDTH, bandAlong, lookMoved, placementMiss, ringMoves, widthMiss } from '../src/placement.ts';
 import { labelAt } from '../src/separation.ts';
-import { corrected, fastestRuns, timed } from './separated.ts';
+import { MIRRORED_EXACT, paintMiss } from '../src/paint.ts';
+import { colorJudgedLabels, measureRepaint } from '../src/repaint.ts';
+import { corrected, fastestRuns, separation, timed } from './separated.ts';
 
 const tracer = loadTracer();
+const rasterizer = new NodeRasterizer();
 
 const repainted = new Map<string, LogoDocument>();
 /** The logo fitted, stacked and repainted: what suggestions are found on. */
@@ -104,7 +109,8 @@ function misses(id: string, s: SolveAndStack, set: readonly Suggestion[]): strin
       if (m.miss > SOLVED_WIDTH) out.push(`${a.id}: a band along a side made an arc or an ellipse off its width by ${m.miss}`);
       if (m.share < BAND_ALONG_SHARE) out.push(`${a.id}: a band measured along ${m.share} of a side made an arc or an ellipse`);
     }
-    for (const c of a.constraints) {
+    for (const c of a.constraints) if (c.kind === 'paint' && paintMiss(s, c) > MIRRORED_EXACT) out.push(`${a.id}: paint off by ${paintMiss(s, c)}`);
+    for (const c of a.constraints.filter((x) => x.kind !== 'paint')) {
       if (isSymmetry(c)) {
         const m = symmetryMiss(s.cut, c, SOLVED_EXACT, foundNoPartner(id, c, s.cut), s.own);
         if (m.worst > SOLVED_EXACT) out.push(`${a.id}: ${c.kind} off by ${m.worst}`);
@@ -173,6 +179,10 @@ describe('finding suggestions on the test logos', { timeout: 1_800_000 }, () => 
     }
   });
 
+  test.each(ids)('%s: every suggestion has an id a document can keep accepted, so it can be written as SVG', (id) => {
+    for (const s of found(id).found) expect(s.id).toMatch(ID_PATTERN);
+  });
+
   test('concept-b-knot: no suggestion mirrors or quarter-turns the knot, but its star on its own', () => {
     const star = labelOf('concept-b-knot')('star');
     for (const s of found('concept-b-knot').found) {
@@ -215,6 +225,21 @@ describe('finding suggestions on the test logos', { timeout: 1_800_000 }, () => 
     for (const set of [...fs.map((s) => [s]), together(fs)]) {
       const s = solveAndStack(doc, set);
       expect(misses(id, s, set), set.map((a) => a.id).join(' + ')).toEqual([]);
+    }
+  });
+
+  test('concept-a-lotus: with its mirrored paints accepted, on their own and with all its suggestions, every shape the colour target judges still meets it, the glow drawn', async () => {
+    const id = 'concept-a-lotus';
+    const doc = repaint(id);
+    const fs = found(id).found;
+    const paints = fs.filter((s) => s.kind === 'paint');
+    expect(paints.length).toBe(5);
+    const judged = colorJudgedLabels(doc, separation(id).manifest);
+    for (const set of [paints, together(fs)]) {
+      const { repainted } = await measureRepaint(solveAndStack(doc, set).stacked, judged, rasterizer);
+      for (const sh of repainted.shapes.filter((r) => r.colorJudged)) {
+        expect(sh.colorPass, `${set.map((a) => a.id).join(' + ')}: shape ${sh.labelId} ${sh.color ? `${sh.color.mean.toFixed(2)} / ${sh.color.p95.toFixed(2)}` : 'nothing compared'}`).toBe(true);
+      }
     }
   });
 

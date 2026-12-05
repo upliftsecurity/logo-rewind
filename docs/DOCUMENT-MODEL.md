@@ -449,8 +449,10 @@ The `repaint` step, with params `{}`, paints each shape again with the paint
 it has in the original (#13), and draws each glow separation found over the
 shapes it lies over. It runs on a separated, traced version, normally a
 fitted one, and changes only the shapes' `paint`, the region flagged
-`complex-shading`, and the glows with the shared gradients only they use:
-outlines, order, flat colours, layers, other gradients and other regions
+`complex-shading`, and the glows with the shared gradients only they use,
+and drops the accepted suggestions' `paint` constraints (see "Accepting
+suggestions"), dropping a suggestion left with none. Outlines, order, flat
+colours, layers, other gradients, other regions and the other constraints
 stay as they are.
 
 - **Where a shape is fitted.** Where it shows: the pixels of its own label
@@ -543,9 +545,11 @@ gradient to. The constants are `REPAINT` in
 ### Painting by hand
 
 Three steps change a shape's paint by hand, each with the shapes it changes
-by id in `shapes`. They change nothing else: outlines, glows, regions (the
-`complex-shading` flag stays) and separation's label paints stay as they
-are.
+by id in `shapes`, and drop the accepted `paint` constraints that paint a
+shape they change (see "Accepting suggestions"), dropping a suggestion left
+with none. They change nothing else: outlines, glows, regions (the
+`complex-shading` flag stays), separation's label paints and the other
+constraints stay as they are.
 
 | Step | Params | What it does | Its label |
 |------|--------|--------------|-----------|
@@ -564,7 +568,7 @@ when its colour isn't `#rrggbb`. The code is
 ### Accepting suggestions
 
 A suggestion accepted is kept in the document's `accepted` list, in id
-order, as the constraints it holds the fitted outlines to:
+order, as the constraints it holds the fitted outlines, or their paint, to:
 
 ```ts
 { id: string, label: string, constraints: Constraint[] }
@@ -597,6 +601,7 @@ pixels, on the fit as made from the map alone.
 | `missing-gap` | Shape `front` passes in front of shape `behind` with a gap on one side, the gap its two `pieces` name (its edge on `behind`, then on `front`), and none on the other: a gap is cut on the other side as wide. |
 | `mirror` | A symmetry across one `axis`, `vertical` or `horizontal`: its `shapes` (below) mirror each other. |
 | `turn` | A symmetry under a half or a quarter turn about one point, `angle` 180 or 90 (clockwise on screen): its `shapes` turn onto each other. |
+| `paint` | Paint mirrored (below): the two `shapes` (labels) painted as mirror images across one of `axes`, `vertical` or `horizontal`, or the one painted symmetric across its `axes`, one or both; with `glow: true`, the glow over exactly the `shapes` painted symmetric across one. `was`, kept on accepting: what they were painted with before. |
 
 A width holds every pair at the width the pairs measure on the fit, where
 their sides face each other, averaged over all of them, each as long as its
@@ -715,17 +720,48 @@ its shape in the solved drawing: left as it was, it would stay behind as a
 notch or a sliver inside the other shape. A shape still hides what lies
 under it where the paint tracing gave it did, as when it was fitted.
 
-Paint follows the outlines and changes no other way. A shape's own gradient,
-and the gradient it keeps while painted solid, move and stretch with the box
-of its visible outline (its cut outline, before stacking); a shared gradient
-with the box of the visible outlines of the shapes and glows it paints. A
-glow's outline is its shapes' visible parts again, drawn from the solved
-boundaries. The painting order, flat colours, regions and layers stay as
-they are.
+Paint follows the outlines and changes no other way but by a `paint`
+constraint. A shape's own gradient, and the gradient it keeps while painted
+solid, move and stretch with the box of its visible outline (its cut outline,
+before stacking); a shared gradient with the box of the visible outlines of
+the shapes and glows it paints. A glow's outline is its shapes' visible parts
+again, drawn from the solved boundaries. The painting order, regions and
+layers stay as they are, and the flat colours but a `paint` constraint's.
+
+A `paint` constraint holds paint, not outlines, so it is solved with no
+other and conflicts with none but another `paint` constraint on one of its
+shapes or its glow. It mirrors paint in the units of the boxes paint follows
+(0,0 a box's top left, 1,1 its bottom right): a mirror there is the mirror
+across a box's middle line, mapping one shape's box onto the other's, so
+paint stays mirrored whatever else is accepted, and where the outlines are
+mirror images it is mirrored across their own line. A gradient is averaged
+with its mirror image: at points over the shapes, every second pixel of
+theirs on the shape-label map, the colour and opacity of the two are
+averaged, and a gradient with as many stops as the two have at most is
+fitted to the averages along the geometry of either, the closer fit
+(separation's stop fit, its middle stop also tried where theirs lie, and its
+ends where theirs are, padded beyond). Made symmetric, a shape's own gradient
+is fitted along its own geometry made symmetric: a radial one centred on the
+line and squashed only along it, a linear one run along it. Two shapes
+painted solid take the average of their colours, each channel to the
+nearest whole value; two shapes take one flat colour, the average of
+theirs, and a shape on its own keeps its own. A glow's gradients are paired
+with their mirror images, each with the one whose image's middle lies
+nearest its own or with itself, and each pair is averaged as two shapes'
+gradients are. Accepting a `paint` constraint keeps in `was` what its shapes
+or glow were painted with before, in the same units: each shape's paint
+(solid, or its own gradient) and flat colour, in `shapes`' order, or the
+glow's gradients, in its order. Solving paints from `was`, so the result
+depends only on the set, and reverting restores it. Two shapes are painted
+as mirror images only when both are painted solid or with gradients of their
+own, never with a gradient other shapes share. Painting a shape by hand drops
+the `paint` constraints that paint it, and repainting drops them all: they no
+longer hold the paint, which stays as it is. A suggestion left with no
+constraints goes too.
 
 | Step | Params | What it does | Its label |
 |------|--------|--------------|-----------|
-| `accept-suggestion` | `{ suggestion }`, an accepted suggestion as above | Solves the outlines with the accepted set and it. | Its `label`: "Made 2 lines vertical" |
+| `accept-suggestion` | `{ suggestion }`, an accepted suggestion as above; a `paint` constraint's `was` is left out, or ignored | Solves the outlines with the accepted set and it. | Its `label`: "Made 2 lines vertical" |
 | `revert-suggestion` | `{ id, label }`, the suggestion's id and label | Solves the outlines with the accepted set without it. | "Reverted “Made 2 lines vertical”" |
 
 A step stops, saying why, when the version has no fitted shapes, when the
@@ -747,7 +783,10 @@ missing gap's shapes don't cross as it says, or the front shape has no
 width of its own beside the crossing; when symmetries take a
 shape to two places, or with different shapes, or leave behind a shape
 touching one they take, or would take a shape's end off the line it ends
-on; when solving would move one end of an arc past its other end round the
+on; when two `paint` constraints paint one shape or one glow, or one paints
+a shape the version doesn't have, a shape painted with a shared gradient, or
+a glow the version doesn't have over exactly its shapes; when solving would
+move one end of an arc past its other end round the
 circle or ellipse it keeps to, as holding the orbit's outer edge to one
 ellipse right round into its upper-right ring would; and when solving would
 make two shapes touch that didn't: drawn into a label map at pixel centres,
@@ -902,7 +941,12 @@ document that has any:
   `front`. A symmetry
   has no pieces: a `mirror` an `axis`, `vertical` or `horizontal`, a `turn`
   an `angle`, 90 or 180, and at least one orbit, each of as many groups as
-  it allows, each group at least one label 1–65535, no label twice.
+  it allows, each group at least one label 1–65535, no label twice. A
+  `paint` constraint has no pieces: one or two `axes`, each `vertical` or
+  `horizontal` once; at least one label 1–65535 in `shapes`, no label twice,
+  at most two but a glow's; one axis for two shapes or a glow; `glow` true or
+  left out; and a `was`, if any, of a valid gradient for each of a glow's,
+  or of a valid flat colour and a solid paint or own gradient for each shape.
 - Label paints: one per label at most, a `flat` and a solid or gradient `fit`
   that are valid paints, a known `kind`, a solid shape's `fit` the same as its
   `flat`, and fit differences that are finite and not negative.
@@ -947,7 +991,7 @@ namespace `urn:logo-rewind:document:1` (prefix `lr:`), which viewers ignore:
 | `<lr:layer>` → `<lr:paints>` | A label map's paints, one `<lr:paint>` each: `label`, `kind`, `flat` (+ `flat-opacity` when not 1), `fit-mean`, `fit-p95`, and the fit: `fit` (+ `fit-opacity`) for a solid colour, or a `<linearGradient>` or `<radialGradient>` inside it with `gradientUnits="userSpaceOnUse"` and no id, so nothing can refer to it. |
 | `<lr:layer>` → `<lr:warnings>` | A label map's warnings, one `<lr:warning>` each: `kind`; `labels` (shading order), `share` (texture) or `count` (sparkles); and `places`, four numbers per box (`x y width height`). |
 | `<metadata>` → `<lr:regions>` | One `<lr:region>` per region: `lr:id`, and space-separated `flags`, `shapes`, `labels`, and `layers` when the region has `layerIds` |
-| `<metadata>` → `<lr:accepted>` | One `<lr:suggestion>` per accepted suggestion: `lr:id`, `label`, and one `<lr:constraint>` per constraint: `kind`, a direction's `angle`, and `pieces`, four numbers a piece (`a b x y`: the labels either side and the point), pieces separated by commas; an `on` constraint's `onto` the same way; a centring's `axis`, `shapes` and `onto`, labels separated by spaces, and its `pieces`, if any; a missing gap's `front` and `behind`; a symmetry's `axis` or `angle`, and `shapes`, orbits separated by commas, an orbit's groups by bars and a group's labels by spaces (`shapes="5 | 4, 1 | 2, 3"`). Read back in id order; a suggestion that is incomplete or of an unknown kind is left out with a warning. |
+| `<metadata>` → `<lr:accepted>` | One `<lr:suggestion>` per accepted suggestion: `lr:id`, `label`, and one `<lr:constraint>` per constraint: `kind`, a direction's `angle`, and `pieces`, four numbers a piece (`a b x y`: the labels either side and the point), pieces separated by commas; an `on` constraint's `onto` the same way; a centring's `axis`, `shapes` and `onto`, labels separated by spaces, and its `pieces`, if any; a missing gap's `front` and `behind`; a symmetry's `axis` or `angle`, and `shapes`, orbits separated by commas, an orbit's groups by bars and a group's labels by spaces (`shapes="5 | 4, 1 | 2, 3"`); a mirrored paint's `axes` and `shapes`, separated by spaces, `glow="true"` for a glow's, and its `was` inside it: an `<lr:was>` for each shape, its `flat` and `flat-opacity`, and its paint, a `paint` colour and `paint-opacity` or a gradient element inside it, or the glow's gradient elements, each without an id, in box units. Read back in id order; a suggestion that is incomplete or of an unknown kind is left out with a warning. |
 
 SVG places a `userSpaceOnUse` gradient in the coordinates of the element
 that uses it, and a turned shape's `rotate()` turns those. Written directly

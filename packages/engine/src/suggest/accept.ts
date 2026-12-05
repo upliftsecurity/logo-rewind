@@ -7,12 +7,12 @@
 // gradient moves and stretches with the box of its visible outline; a shared
 // gradient, such as a glow's, with the box of the visible outlines of what it
 // paints; a glow's outline is its shapes' visible parts again. Paint changes
-// in no other way, and the painting order, regions and layers stay as they
-// are. Lettering doesn't change at all: a set that would change it is
-// refused.
-import { boxToLogo, ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
+// in no other way but by the mirrored paints in the set (paint.ts), and the
+// painting order, regions and layers stay as they are. Lettering doesn't
+// change at all: a set that would change it is refused.
+import { boxToLogo, moveGradient, ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import { localBounds } from '../model/geometry.ts';
-import { IDENTITY, multiply } from '../model/matrix.ts';
+import { IDENTITY } from '../model/matrix.ts';
 import type { StepKind } from '../model/step.ts';
 import { typedToPath } from '../model/transform-geometry.ts';
 import type { AcceptedSuggestion, Bounds, EdgesLayer, Geometry, Gradient, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
@@ -23,6 +23,7 @@ import type { HeldStretch } from '../fit/widths.ts';
 import type { StackOrder } from '../fit/stack.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
+import { fromBox, mirrorPaints, type PaintBoxes, type ShapePaint } from './paint.ts';
 
 export { SolveError } from '../fit/solve.ts';
 
@@ -31,10 +32,10 @@ function inOrder(set: readonly AcceptedSuggestion[]): AcceptedSuggestion[] {
   return [...set].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** What solving reads from a document: the set's constraints in id order, and the lettering it leaves alone. */
+/** What solving reads from a document: the constraints on outlines of the set, in id order (not its mirrored paints), and the lettering it leaves alone. */
 export function solveInput(doc: LogoDocument, set: readonly AcceptedSuggestion[] = doc.accepted ?? []): SolveInput {
   const lettering = new Set(doc.regions.filter((r) => r.flags.includes(LETTERING_FLAG)).flatMap((r) => r.labelIds));
-  return { constraints: inOrder(set).flatMap((a) => a.constraints), fixedLabels: lettering };
+  return { constraints: inOrder(set).flatMap((a) => a.constraints.filter((c) => c.kind !== 'paint')), fixedLabels: lettering };
 }
 
 /** Whether a paint hides what lies under it everywhere it draws. */
@@ -68,7 +69,7 @@ export function solvedStackOrder(doc: LogoDocument): StackOrder {
 }
 
 /** A geometry's box in logo coordinates. */
-function boxOf(g: Geometry): Bounds | null {
+export function boxOf(g: Geometry): Bounds | null {
   return localBounds(typedToPath(g));
 }
 
@@ -89,16 +90,6 @@ function union(boxes: (Bounds | null)[]): Bounds | null {
   const x1 = Math.max(...bs.map((b) => b.x + b.width));
   const y1 = Math.max(...bs.map((b) => b.y + b.height));
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-}
-
-/** A transform within floating point's reach of the identity, as none. */
-const NEAR = 1e-12;
-
-/** A gradient in logo coordinates moved by m. */
-function moveGradient(g: Gradient, m: Matrix): Gradient {
-  const t = multiply(m, g.transform ?? IDENTITY);
-  const { transform: _old, ...rest } = g;
-  return t.every((v, i) => Math.abs(v - IDENTITY[i]!) <= NEAR) ? rest : { ...rest, transform: t };
 }
 
 /** A shape on its solved outline, its own gradients moved by m, the map of its visible outline's box. */
@@ -136,8 +127,9 @@ export interface SolveAndStack {
 
 /**
  * The document with its shapes' outlines solved with `set` in place of the
- * accepted suggestions it has (see the top of this file), with its stacking
- * laid open. Throws a SolveError where the set can't be held.
+ * accepted suggestions it has, and painted as its mirrored paints say (see
+ * the top of this file), with its stacking laid open. Throws a SolveError
+ * where the set can't be held.
  */
 export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestion[]): SolveAndStack {
   const layer = tracedLabels(doc);
@@ -168,13 +160,29 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
       return to ? [[s.id, boxMap(boxOf(before.cut.get(l!) ?? s.geometry), boxOf(to))] as const] : [];
     }),
   );
-  const on = (outlines: Map<number, Geometry>) => doc.shapes.map((s) => (maps.has(s.id) ? follow(s, outlines.get(s.labelId!)!, maps.get(s.id)!) : s));
-  const shapes = on(after.stacked);
   const newGlows = glows.map((g, i) => ({ ...g, geometry: after.groups[i] ?? g.geometry }));
-  // Each shared gradient with the visible outlines of the shapes and glows it paints.
+  // But the mirrored paints in the set, and those it reverts: their paint in the boxes of the visible outlines, as they were and as they are.
+  const boxesBefore: PaintBoxes = { shape: (l) => boxOf(before.cut.get(l) ?? doc.shapes.find((s) => s.labelId === l)!.geometry), glow: (i) => boxOf(glows[i]!.geometry) };
+  const mirrored = mirrorPaints(doc, accepted, layer, lettering, boxesBefore);
+  const placed = (box: Bounds | null, g: Gradient) => (box ? moveGradient(g, fromBox(box)) : null);
+  /** A shape on an outline, painted as a mirrored paint says, or following its outline. */
+  const paintedOn = (s: Shape, geometry: Geometry): Shape => {
+    const moved = follow(s, geometry, maps.get(s.id)!);
+    const v: ShapePaint | undefined = mirrored.paint.shapes.get(s.labelId!);
+    if (!v) return moved;
+    if (v.paint.kind === 'solid') return { ...moved, paint: v.paint, flat: v.flat };
+    const logo = placed(boxOf(after.cut.get(s.labelId!)!), v.paint.gradient);
+    return logo ? { ...moved, paint: { kind: 'gradient', gradient: ownGradientFromLogoSpace(geometry, logo) }, flat: v.flat } : moved;
+  };
+  const on = (outlines: Map<number, Geometry>) => doc.shapes.map((s) => (maps.has(s.id) ? paintedOn(s, outlines.get(s.labelId!)!) : s));
+  const shapes = on(after.stacked);
+  // Each shared gradient with the visible outlines of the shapes and glows it paints; a mirrored glow's as mirrored, in its glow's box.
   const gradients = doc.gradients.map((sg) => {
     const users = doc.shapes.filter((s) => s.paint.kind === 'shared' && s.paint.gradientId === sg.id && s.labelId !== undefined);
     const glowUsers = glows.map((g, i) => ({ g, i })).filter(({ g }) => g.gradientIds.includes(sg.id));
+    const v = mirrored.paint.gradients.get(sg.id);
+    const own = v && glowUsers.length ? placed(boxOf(newGlows[glowUsers[0]!.i]!.geometry), v) : null;
+    if (own) return { ...sg, gradient: own };
     const from = union([...users.map((s) => boxOf(before.cut.get(s.labelId!) ?? s.geometry)), ...glowUsers.map(({ g }) => boxOf(g.geometry))]);
     const to = union([...users.map((s) => boxOf(after.cut.get(s.labelId!) ?? s.geometry)), ...glowUsers.map(({ i }) => boxOf(newGlows[i]!.geometry))]);
     return from && to ? { ...sg, gradient: moveGradient(sg.gradient, boxMap(from, to)) } : sg;
@@ -186,7 +194,7 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
     gradients,
     shapes,
     ...(doc.glows ? { glows: newGlows } : {}),
-    ...(accepted.length ? { accepted } : {}),
+    ...(mirrored.set.length ? { accepted: mirrored.set } : {}),
   };
   const cut: LogoDocument = { ...stacked, shapes: on(after.cut) };
   const pieces: LogoDocument = {
@@ -194,7 +202,7 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
     shapes: cut.shapes.flatMap((s) => {
       const c = s.labelId === undefined ? undefined : after.continuations.get(s.labelId);
       const original = doc.shapes.find((o) => o.id === s.id)!;
-      return c ? [s, { ...follow(original, c, maps.get(s.id)!), id: `${s.id}-continuations`, order: s.order + 0.5 }] : [s];
+      return c ? [s, { ...paintedOn(original, c), id: `${s.id}-continuations`, order: s.order + 0.5 }] : [s];
     }),
   };
   return { stacked, cut, pieces, labels: { ...layer, data: after.map }, own: after.own, held: after.held };

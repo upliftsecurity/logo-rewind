@@ -10,7 +10,9 @@ import type {
   LabelPaint,
   LogoDocument,
   Matrix,
+  MirrorAxis,
   Paint,
+  PaintConstraint,
   PieceConstraintKind,
   PieceRef,
   RasterLayer,
@@ -367,8 +369,8 @@ class Reader {
         for (const c of el.children) {
           if (c.type !== 'element' || !this.isLr(c, 'constraint')) continue;
           const kind = c.attributes.get('kind') ?? '';
-          if (kind === 'mirror' || kind === 'turn') {
-            const s = readSymmetry(kind, c.attributes);
+          if (kind === 'paint' || kind === 'mirror' || kind === 'turn') {
+            const s = kind === 'paint' ? this.readPaintConstraint(c) : readSymmetry(kind, c.attributes);
             if (s) constraints.push(s);
             else ok = false;
             continue;
@@ -410,6 +412,47 @@ class Reader {
       }
     }
     return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  /**
+   * A mirrored paint (an lr:constraint of kind paint): its `axes` and
+   * `shapes`, `glow` where it is a glow's, and what they were painted with
+   * before, where it is kept: an lr:was for each shape, its flat colour and
+   * its paint (a colour, or a gradient element inside it), or the glow's
+   * gradient elements, in box units. Null where any is missing or malformed.
+   */
+  private readPaintConstraint(c: XmlElement): PaintConstraint | null {
+    const a = c.attributes;
+    const words = (v: string | undefined) => (v ?? '').trim().split(/\s+/).filter(Boolean);
+    const axes = words(a.get('axes'));
+    const shapes = words(a.get('shapes')).map(Number);
+    if (!axes.length || axes.some((x) => x !== 'vertical' && x !== 'horizontal') || !shapes.length || shapes.some((l) => !Number.isInteger(l))) return null;
+    const glow = a.get('glow') === 'true';
+    const out: PaintConstraint = { kind: 'paint', axes: axes as MirrorAxis[], shapes, ...(glow ? { glow: true as const } : {}) };
+    const kids = c.children.filter((k): k is XmlElement => k.type === 'element');
+    if (!kids.length) return out;
+    const isGradient = (k: XmlElement) => localName(k.name) === 'linearGradient' || localName(k.name) === 'radialGradient';
+    const gradientOf = (k: XmlElement | undefined): Gradient | null => {
+      const r = k ? this.resolveGradient(k) : null;
+      return r?.kind === 'gradient' ? r.gradient : null;
+    };
+    const solid = (hex: string | undefined, opacity: string | undefined): SolidPaint | null => {
+      const col = hex === undefined ? null : parseCssColor(hex);
+      return col ? { kind: 'solid', color: col.color, opacity: opacity === undefined ? 1 : Number(opacity) } : null;
+    };
+    if (glow) {
+      const gradients = kids.filter(isGradient).map(gradientOf);
+      return gradients.length && gradients.every((g) => g) ? { ...out, was: { gradients: gradients as Gradient[] } } : null;
+    }
+    const was = kids
+      .filter((k) => this.isLr(k, 'was'))
+      .map((w) => {
+        const flat = solid(w.attributes.get('flat'), w.attributes.get('flat-opacity'));
+        const gradient = w.attributes.has('paint') ? null : gradientOf(w.children.find((k): k is XmlElement => k.type === 'element' && isGradient(k)));
+        const paint = gradient ? ({ kind: 'gradient', gradient } as const) : solid(w.attributes.get('paint'), w.attributes.get('paint-opacity'));
+        return flat && paint ? { paint, flat } : null;
+      });
+    return was.length === shapes.length && was.every((w) => w) ? { ...out, was: { shapes: was as NonNullable<(typeof was)[number]>[] } } : null;
   }
 
   private readRegions(metadata: XmlElement): Region[] {

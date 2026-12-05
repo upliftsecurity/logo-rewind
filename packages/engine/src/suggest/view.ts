@@ -12,7 +12,7 @@ import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
 
 /** What a suggestion does, as the Suggestions panel groups them. */
-export type SuggestionKind = 'symmetry' | 'sizes' | 'lines' | 'round' | 'placement' | 'missing-gap';
+export type SuggestionKind = 'symmetry' | 'sizes' | 'lines' | 'round' | 'placement' | 'missing-gap' | 'paint';
 
 /**
  * A suggestion: the constraints accepting it holds the outlines to, what it
@@ -135,6 +135,9 @@ export function px(d: number): string {
 
 /** "1 line", "2 lines". */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** A place in a found suggestion's id: x and y rounded, joined with "_", since an id can't hold a comma (ID_PATTERN). */
+export const placeKey = (at: Point) => `${Math.round(at.x)}_${Math.round(at.y)}`;
 
 /** A candidate suggestion before ids and conflicts are given. */
 export type Found = Omit<Suggestion, 'id' | 'conflicts'> & { key: string };

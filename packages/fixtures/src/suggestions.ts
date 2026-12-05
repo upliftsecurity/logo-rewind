@@ -14,6 +14,8 @@ export interface FoundAs {
   shapes: string[];
   /** For centring: the shapes it centres them on, others besides. */
   onto?: string[];
+  /** For mirrored paint: the glow over these shapes, not the shapes' own paint. */
+  glow?: true;
 }
 
 /** One relationship of a manifest (`relationship`, its index in the manifest's list, and a name), or one clause of it, and how it is covered. */
@@ -69,6 +71,12 @@ export const RELATIONSHIPS: Record<string, Relationship[]> = {
     { relationship: 3, name: 'Petal-left’s outer edge, and the wings’ outer edges, straight lines', holds: [{ kind: 'line', pieces: [at(0, 5, 402, 178.5)] }, { kind: 'line', pieces: [at(0, 1, 119, 667.5)] }, { kind: 'line', pieces: [at(0, 1, 207.5, 878)] }, { kind: 'line', pieces: [at(0, 2, 958.5, 673)] }, { kind: 'line', pieces: [at(0, 2, 844.5, 883)] }] },
     { relationship: 4, name: 'The wings’ rounded corners one radius', found: [{ kind: 'corner', shapes: ['wing-left', 'wing-right'] }] },
     { relationship: 5, name: 'The flame’s tip and the wings’ lower point on the line', found: [{ kind: 'mirror', shapes: ['flame'] }, { kind: 'mirror', shapes: ['wing-left', 'wing-right'] }] },
+    // Mirror images painted as such: each shape's description reads "Mirror image of" its partner, painted as it is.
+    { relationship: 1, name: 'The petals painted as mirror images', found: [{ kind: 'paint', shapes: ['petal-left', 'petal-right'] }] },
+    { relationship: 1, name: 'The wings painted as mirror images', found: [{ kind: 'paint', shapes: ['wing-left', 'wing-right'] }] },
+    { relationship: 1, name: 'The flame painted symmetric', found: [{ kind: 'paint', shapes: ['flame'] }] },
+    { relationship: 1, name: 'The keel painted symmetric', found: [{ kind: 'paint', shapes: ['keel'] }] },
+    { relationship: 0, name: 'The centre glow symmetric about the line', found: [{ kind: 'paint', shapes: ['wing-left', 'wing-right', 'flame', 'keel'], glow: true }] },
   ],
   'concept-b-knot': [
     { relationship: 0, name: 'The half turn about the star’s centre', found: [{ kind: 'turn', shapes: ['loop-top-left', 'loop-bottom-right', 'arm-top', 'arm-bottom', 'hook-right', 'loop-bottom-left', 'arm-left', 'star'] }] },
@@ -124,5 +132,6 @@ export interface SuggestionLike {
 /** Whether a suggestion covers what a relationship is found as: a constraint of the kind, and every shape among those it changes. */
 export function covers(s: SuggestionLike, f: FoundAs, labelOf: (shape: string) => number): boolean {
   const onto = (c: Constraint) => !f.onto || (c.kind === 'centred' && f.onto.every((id) => c.onto.includes(labelOf(id))));
-  return s.constraints.some((c) => c.kind === f.kind && onto(c)) && f.shapes.every((id) => s.shapes.includes(labelOf(id)));
+  const glow = (c: Constraint) => c.kind !== 'paint' || !!c.glow === !!f.glow;
+  return s.constraints.some((c) => c.kind === f.kind && onto(c) && glow(c)) && f.shapes.every((id) => s.shapes.includes(labelOf(id)));
 }

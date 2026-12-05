@@ -6,9 +6,11 @@
 // as it is when one is accepted.
 import { describe, expect, it } from 'vitest';
 import {
+  ID_PATTERN,
   SolveError,
   acceptSuggestion,
   arcToCenter,
+  documentToSvg,
   findSuggestions,
   fitShapes,
   shapeBounds,
@@ -148,13 +150,12 @@ describe('lines', { timeout: 120_000 }, () => {
 describe('circles, radii and centres', { timeout: 120_000 }, () => {
   // Two discs of radius 120 and 122; a ring whose hole is 1 px off its centre; a disc of radius 60.
   const inDisc = (x: number, y: number, cx: number, cy: number, r: number) => (x - cx) ** 2 + (y - cy) ** 2 < r * r;
-  const fs = findSuggestions(
-    fitted(
-      labelMap((x, y) =>
-        inDisc(x, y, 250, 250, 120) ? 1 : inDisc(x, y, 600, 250, 122) ? 2 : inDisc(x, y, 300, 750, 200) && !inDisc(x, y, 301, 750, 90) ? 3 : inDisc(x, y, 850, 800, 60) ? 4 : 0,
-      ),
+  const discs = fitted(
+    labelMap((x, y) =>
+      inDisc(x, y, 250, 250, 120) ? 1 : inDisc(x, y, 600, 250, 122) ? 2 : inDisc(x, y, 300, 750, 200) && !inDisc(x, y, 301, 750, 90) ? 3 : inDisc(x, y, 850, 800, 60) ? 4 : 0,
     ),
   );
+  const fs = findSuggestions(discs);
 
   it('finds arcs and circles of nearly one radius', () => {
     const r = withKind(fs, 'radius');
@@ -189,6 +190,16 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
     expect(radii).toHaveLength(2);
     expect(radii[1]! - radii[0]!).toBeGreaterThan(21);
     expect(radii[1]! - radii[0]!).toBeLessThan(23);
+    expect(c[0]!.id).toMatch(ID_PATTERN);
+    expect(c[0]!.id).toMatch(/^circle-\d+_\d+-/);
+  });
+
+  it('gives each an id a document can keep, the places it names joined without commas, so it can be written as SVG accepted', () => {
+    for (const s of fs) expect(s.id).toMatch(ID_PATTERN);
+    const radius = withKind(fs, 'radius')[0]!;
+    expect(radius.id).toMatch(/^radius-\d+_\d+-\d+_\d+$/);
+    expect(withKind(fs, 'centre')[0]!.id).toMatch(/^centre-\d+_\d+-\d+_\d+$/);
+    expect(documentToSvg(acceptSuggestion(discs, radius))).toContain(radius.id);
   });
 });
 
@@ -220,6 +231,12 @@ describe('corners and widths', { timeout: 120_000 }, () => {
     expect(c.map((s) => s.shapes)).toEqual([[3]]);
     expect(c[0]!.constraints[0]!.kind === 'corner' && c[0]!.constraints[0]!.pieces).toHaveLength(4);
     expect(c[0]!.description).toMatch(/^4 rounded corners of shape 3 differ by \d+% in radius: make them arcs of one radius\?$/);
+  });
+
+  it('gives each an id a document can keep, the places it names joined without commas', () => {
+    for (const s of fs) expect(s.id).toMatch(ID_PATTERN);
+    expect(withKind(fs, 'corner')[0]!.id).toMatch(/^corner-\d+_\d+-\d+_\d+-/);
+    expect(fs.find((s) => s.id.startsWith('band-'))!.id).toMatch(/^band-\d+_\d+-/);
   });
 });
 

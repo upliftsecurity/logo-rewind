@@ -31,6 +31,16 @@ export function ownGradientFromLogoSpace(geometry: Geometry, gradient: Gradient)
   return withTransform(gradient, multiply(invert(boxToLogo(geometry)), g));
 }
 
+/** A transform within floating point's reach of the identity, taken as none. */
+const NEAR = 1e-12;
+
+/** A gradient moved by m: its transform m · its own, none where that is the identity to within 1e-12. */
+export function moveGradient(gradient: Gradient, m: Matrix): Gradient {
+  const t = multiply(m, gradient.transform ?? IDENTITY);
+  const { transform: _old, ...rest } = gradient;
+  return t.every((v, i) => Math.abs(v - IDENTITY[i]!) <= NEAR) ? rest : { ...rest, transform: t };
+}
+
 /** The inverse of ownGradientFromLogoSpace(): a shape's own gradient in logo coordinates. */
 export function ownGradientToLogoSpace(geometry: Geometry, gradient: Gradient): Gradient {
   const t = gradient.transform ?? IDENTITY;

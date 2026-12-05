@@ -6,7 +6,7 @@
 import type { Constraint, Point } from '../model/types.ts';
 import type { BrokenCircle } from './round.ts';
 import type { FoundBand } from './sizes.ts';
-import { cap, count, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
+import { cap, count, placeKey, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
 
 export const PLACE = {
   /** A mark whose centre lies within this share of the logo's longer side of a line of lettering's centre line is suggested centred on it. */
@@ -166,7 +166,7 @@ export function findMissingGaps(view: FitView, bands: readonly FoundBand[]): Fou
     if (c.opposite !== 'touch' || !crossings.some((d) => d.front === c.front && d.behind === c.behind && d.opposite === 'gap')) continue;
     const shapes = uniq([c.front, c.behind]);
     out.push({
-      key: `missing-gap-${c.front}-${c.behind}-${Math.round(c.edgeFront.at.x)},${Math.round(c.edgeFront.at.y)}`,
+      key: `missing-gap-${c.front}-${c.behind}-${placeKey(c.edgeFront.at)}`,
       kind: 'missing-gap',
       constraints: [{ kind: 'missing-gap', front: c.front, behind: c.behind, pieces: [c.edgeBehind, c.edgeFront] }],
       shapes,

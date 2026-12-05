@@ -7,19 +7,36 @@
 // into the background and every boundary of lettering. Each names the pieces
 // it holds as solving names them (PieceRef), says which shapes it changes and
 // how far off they are, and is marked with the suggestions it conflicts with.
-import type { LogoDocument } from '../model/types.ts';
+// Mirrored paint is found from the fit's symmetries, on the paint as it was
+// before any mirrored paint accepted (paint.ts).
+import type { EdgesLayer, LogoDocument } from '../model/types.ts';
+import { fitOutlines } from '../fit/fit.ts';
+import { SEPARATION_LAYERS } from '../separate/separate.ts';
+import { tracedLabels } from '../trace/trace.ts';
+import { boxOf, solveInput } from './accept.ts';
 import { cannotHold, markConflicts } from './conflicts.ts';
 import { findLines } from './lines.ts';
+import { findPaint, type PaintBoxes } from './paint.ts';
 import { findCentredIn, findCentring, findMissingGaps } from './placement.ts';
 import { findRound } from './round.ts';
 import { bandsOf, cornersOf, findCorners, findWidths, type FoundBand } from './sizes.ts';
-import { findSymmetry } from './symmetry.ts';
+import { findSymmetry, symmetriesOf } from './symmetry.ts';
 import { fitView, roundShapes, type FitView, type Found, type FoundPiece, type Suggestion, type SuggestionKind } from './view.ts';
 
 export { FIND, type Suggestion, type SuggestionKind } from './view.ts';
 
 /** The order the Suggestions panel lists the kinds in. */
-const KINDS: SuggestionKind[] = ['symmetry', 'sizes', 'lines', 'round', 'placement', 'missing-gap'];
+const KINDS: SuggestionKind[] = ['symmetry', 'sizes', 'lines', 'round', 'placement', 'missing-gap', 'paint'];
+
+/** The boxes of a document's visible outlines, as solving it with its own set draws them (accept.ts), and of its glows. */
+function visibleBoxes(doc: LogoDocument): PaintBoxes {
+  const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
+  const { cut } = fitOutlines(tracedLabels(doc)!, edges, undefined, undefined, { solve: solveInput(doc) });
+  return {
+    shape: (l) => boxOf(cut.get(l) ?? doc.shapes.find((s) => s.labelId === l)!.geometry),
+    glow: (i) => boxOf(doc.glows![i]!.geometry),
+  };
+}
 
 /**
  * The suggestions for a document: found on the fit of its shape-label map
@@ -45,8 +62,9 @@ export function findSuggestions(doc: LogoDocument): Suggestion[] {
   const widths = (held: ReadonlySet<FoundBand>) => findWidths(rest, bands.filter((b) => !held.has(b)));
   // A side made an ellipse keeps every band it is a side of, a missing gap's edge too.
   const round = findRound(rest, new Set(corners.map((c) => c.p)), bands, widths, all.filter((b) => kept(b.a) && kept(b.b)));
+  const syms = symmetriesOf(view);
   const found: Found[] = [
-    ...findSymmetry(view),
+    ...findSymmetry(view, syms),
     ...findCorners(corners),
     ...widths(round.held).map((w) => w.found),
     ...findLines(rest),
@@ -54,6 +72,7 @@ export function findSuggestions(doc: LogoDocument): Suggestion[] {
     ...findCentring(rest, roundShapes(rest), round.circles),
     ...findCentredIn(rest, roundShapes(rest)),
     ...gaps,
+    ...findPaint(doc, tracedLabels(doc)!, syms, () => visibleBoxes(doc)),
   ].filter((f) => !cannotHold(view, f.constraints));
   // Ids from what each holds, so they stay as they are when others are accepted; a repeat numbered.
   const seen = new Map<string, number>();

@@ -4,7 +4,7 @@
 import type { Constraint, Point } from '../model/types.ts';
 import { ellipseNearest, fitCircle, fitEllipse, type Circle, type Ellipse } from '../fit/curves.ts';
 import type { FoundBand, WidthGroup } from './sizes.ts';
-import { FIND, cap, count, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
+import { FIND, cap, count, placeKey, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
 
 export const ROUND = {
   /** Arcs and circles whose radii differ by at most this share of the larger are suggested as one radius. */
@@ -101,7 +101,7 @@ function joinNearest<T>(items: T[], apart: (a: T, b: T) => number, fits: (g: T[]
 }
 
 const centreApart = (a: Circle, b: Circle) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
-const keyOf = (prefix: string, ps: FoundPiece[]) => `${prefix}-${ps.map((p) => `${Math.round(p.ref.at.x)},${Math.round(p.ref.at.y)}`).join('-')}`;
+const keyOf = (prefix: string, ps: FoundPiece[]) => `${prefix}-${ps.map((p) => placeKey(p.ref.at)).join('-')}`;
 
 /** Arcs and circles of nearly one radius made one; circles of nearly one centre given one; curves nearly arcs made arcs. */
 export function findRound(view: FitView, corners: ReadonlySet<FoundPiece>, bands: readonly FoundBand[], widths: (held: ReadonlySet<FoundBand>) => WidthGroup[], sides: readonly FoundBand[] = bands): { found: Found[]; held: Set<FoundBand>; circles: BrokenCircle[] } {
