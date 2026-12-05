@@ -14,7 +14,7 @@
   "scripts": {
     "check:engine-imports": "node scripts/check-engine-imports.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/engine/tsconfig.test.json && tsc -p packages/raster-node && tsc -p packages/fixtures && tsc -p apps/web && tsc -p apps/web/tsconfig.worker.json && tsc -p apps/web/tsconfig.worker-test.json && tsc -p apps/web/tsconfig.node.json",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/engine/tsconfig.test.json && tsc -p packages/raster-node && tsc -p packages/fixtures && tsc -p apps/web && tsc -p apps/web/tsconfig.worker.json && tsc -p apps/web/tsconfig.worker-test.json && tsc -p apps/web/tsconfig.node.json && tsc -p packages/evaluate",
     "test": "vitest run",
     "test:e2e": "npm run test:e2e -w @logo-rewind/web",
     "build": "npm run check:engine-imports && npm run typecheck && npm run build --workspaces --if-present",

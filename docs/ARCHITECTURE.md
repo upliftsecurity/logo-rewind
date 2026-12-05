@@ -12,11 +12,12 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 | `packages/engine` | `@logo-rewind/engine`: the document model, SVG reading and writing, image input, the measuring tools, separation (splitting an image into shapes and their paint), tracing (the shapes as rough outlines), and the timeline of versions. No UI, no DOM, no Canvas: it takes RGBA pixel buffers and returns the document model or SVG. |
 | `packages/raster-node` | `@logo-rewind/raster-node`: the engine's rasterizer and tracer for Node, used by tests and, later, command-line tools. |
 | `packages/fixtures` | `@logo-rewind/fixtures`: the test logos' manifest format and its checks, the corrections each needs after separation, and a Node reader for them. |
+| `packages/evaluate` | `@logo-rewind/evaluate`: phase 9's evaluation, which runs v1 on logos held out of development and scores each result against the umbrella's targets ([EVALUATION.md](EVALUATION.md)). |
 | `apps/web` | `@logo-rewind/web`: the browser app, with its browser tests in `e2e/`. |
 | `fixtures/logos/` | The test logos: each logo's image and manifest ([README](../fixtures/logos/README.md)). |
 | `fixtures/exports/` | The clean SVGs and favicon sets exported from the model fixtures, for the owner's check in Figma, Inkscape and browser tabs ([README](../fixtures/exports/README.md)). |
 | `scripts/` | Repository checks: the engine's import boundary and the license allowlist, with their own tests. |
-| `docs/` | This page, the document model, how results are measured, exporting, and the small-size check. |
+| `docs/` | This page, the document model, how results are measured, exporting, the small-size check, and the evaluation and its scorecard. |
 | `experiments/` | Experiments (phase 0). Each has its own `package.json` and CI workflow and is not part of the product's build. |
 
 ## Tools
