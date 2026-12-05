@@ -133,6 +133,91 @@ function lineNear(doc: LogoDocument, label: number, p: Point): { a: Point; b: Po
   return lines.sort((u, v) => dist(u.a, u.b) - dist(v.a, v.b))[0]!;
 }
 
+/**
+ * Degrees: fitted again, the outline near a line's moved end may turn more
+ * sharply than it did on the fit by up to this much, as fitting the curve
+ * beyond within the 2 px a straight run's end lets it keep to (draw.ts)
+ * leaves it free to.
+ */
+const REFIT_TURN = 1;
+
+/** A closed contour as points along it, and where each segment starts among them. */
+function flatten(start: Point, segs: readonly Segment[]): { pts: Point[]; starts: number[] } {
+  const pts: Point[] = [start];
+  const starts: number[] = [];
+  let from = start;
+  for (const seg of segs) {
+    starts.push(pts.length - 1);
+    const arc = seg.kind === 'arc' ? arcToCenter(from, seg) : null;
+    for (let k = 1; k <= 400; k++) {
+      const t = k / 400;
+      const u = 1 - t;
+      if (seg.kind === 'cubic') pts.push({ x: u * u * u * from.x + 3 * u * u * t * seg.c1.x + 3 * u * t * t * seg.c2.x + t * t * t * seg.to.x, y: u * u * u * from.y + 3 * u * u * t * seg.c1.y + 3 * u * t * t * seg.c2.y + t * t * t * seg.to.y });
+      else if (arc) {
+        const a = arc.startAngle + arc.sweepAngle * t;
+        const r = (arc.rotation * Math.PI) / 180;
+        const [x, y] = [arc.rx * Math.cos(a), arc.ry * Math.sin(a)];
+        pts.push({ x: arc.cx + x * Math.cos(r) - y * Math.sin(r), y: arc.cy + x * Math.sin(r) + y * Math.cos(r) });
+      } else pts.push({ x: from.x + (seg.to.x - from.x) * t, y: from.y + (seg.to.y - from.y) * t });
+    }
+    from = seg.to;
+  }
+  return { pts, starts };
+}
+
+/** The point `s` px along a closed contour's points from point i, back where s is negative. */
+function alongContour(pts: Point[], i: number, s: number): Point {
+  const n = pts.length - 1;
+  const way = s < 0 ? -1 : 1;
+  let left = Math.abs(s);
+  for (let j = i; ; ) {
+    const k = (j + way + n) % n;
+    const d = Math.hypot(pts[k]!.x - pts[j]!.x, pts[k]!.y - pts[j]!.y);
+    if (d >= left) return { x: pts[j]!.x + ((pts[k]!.x - pts[j]!.x) * left) / d, y: pts[j]!.y + ((pts[k]!.y - pts[j]!.y) * left) / d };
+    left -= d;
+    j = k;
+  }
+}
+
+/**
+ * Where a shape's outline runs from a line 300 px or more long into a cubic,
+ * or from a cubic into one, from top to bottom: the line's end, and the
+ * sharpest turn the outline makes there, in degrees, between successive
+ * 2 px stretches within 12 px of it either way.
+ */
+function turnsIntoCurves(doc: LogoDocument, label: number): { at: Point; turn: number }[] {
+  const g = typedToPath(doc.shapes.find((s) => s.labelId === label)!.geometry);
+  if (g.kind !== 'path') return [];
+  const out: { at: Point; turn: number }[] = [];
+  for (const c of g.contours) {
+    const segs: Segment[] = [...c.segments];
+    const last = segs[segs.length - 1]!.to;
+    if (last.x !== c.start.x || last.y !== c.start.y) segs.push({ kind: 'line', to: c.start });
+    const { pts, starts } = flatten(c.start, segs);
+    segs.forEach((seg, i) => {
+      const from = pts[starts[i]!]!;
+      if (seg.kind !== 'line' || Math.hypot(seg.to.x - from.x, seg.to.y - from.y) < 300) return;
+      const ends: [number, Segment][] = [
+        [starts[(i + 1) % segs.length]!, segs[(i + 1) % segs.length]!],
+        [starts[i]!, segs[(i - 1 + segs.length) % segs.length]!],
+      ];
+      for (const [k, other] of ends) {
+        if (other.kind !== 'cubic') continue;
+        const ps: Point[] = [];
+        for (let s = -12; s <= 12; s += 2) ps.push(alongContour(pts, k, s));
+        let turn = 0;
+        for (let j = 0; j + 2 < ps.length; j++) {
+          const a = Math.atan2(ps[j + 1]!.y - ps[j]!.y, ps[j + 1]!.x - ps[j]!.x);
+          const b = Math.atan2(ps[j + 2]!.y - ps[j + 1]!.y, ps[j + 2]!.x - ps[j + 1]!.x);
+          turn = Math.max(turn, Math.abs(((((b - a) * 180) / Math.PI + 540) % 360) - 180));
+        }
+        out.push({ at: pts[k]!, turn });
+      }
+    });
+  }
+  return out.sort((a, b) => a.at.y - b.at.y);
+}
+
 /** Every number in two values, side by side: the largest difference, and whether they have the same shape. */
 function maxDiff(a: unknown, b: unknown): number {
   if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b);
@@ -299,6 +384,25 @@ describe('solving the accepted suggestions', { timeout: 120_000 }, () => {
       const { a, b } = lineNear(square, 1, r.at);
       expect(Math.abs(a.y - b.y)).toBeLessThan(1e-9);
     }
+  });
+
+  it('draws the curve beyond a line held one width through the line’s moved end without a turn the fit didn’t have (#66)', () => {
+    // A band whose straight sides lie 1° off parallel, each running on into a curve that bends more and more as it goes:
+    // held one width, each side turns about half a degree and its end moves 2 to 3 px.
+    const bend = (u: number) => (u <= 0 ? 0 : (u * u) / 1000 + (u * u * u) / 750_000);
+    const top = (x: number) => 520 + (10 * (x - 40)) / 600 - bend(x - 640);
+    const bottom = (x: number) => 600 - bend(x - 640);
+    const band = fitted(labelMap((x, y) => (x >= 40 && x <= 1060 && y >= top(x) && y <= bottom(x) ? 1 : 0)));
+    const width = suggestion('w', 'Gave a band one width', { kind: 'width', pieces: [ref([0, 1], 350, top(350)), ref([0, 1], 350, 600)] });
+    const held = solveShapes(band, [width]);
+    const before = turnsIntoCurves(band, 1);
+    const after = turnsIntoCurves(held, 1);
+    expect(before.map((t) => Math.round(t.at.y))).toEqual([531, 600]);
+    expect(after).toHaveLength(2);
+    after.forEach((t, i) => {
+      expect(Math.hypot(t.at.x - before[i]!.at.x, t.at.y - before[i]!.at.y)).toBeGreaterThan(2);
+      expect(t.turn).toBeLessThanOrEqual(before[i]!.turn + REFIT_TURN);
+    });
   });
 
   it('moves each shape’s own gradient with its outline’s box, and back', () => {
