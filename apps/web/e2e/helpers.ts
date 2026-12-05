@@ -98,6 +98,17 @@ export function canvasPixel(page: Page, testId: string, x: number, y: number): P
   );
 }
 
+/** Every pixel of a canvas on the page, moved out as base64: quicker than canvasPixels for a large canvas. */
+export async function canvasImage(page: Page, testId: string): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
+  const { width, height, base64 } = await page.getByTestId(testId).evaluate((c: HTMLCanvasElement) => {
+    const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let text = '';
+    for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
+    return { width: c.width, height: c.height, base64: btoa(text) };
+  });
+  return { width, height, data: new Uint8ClampedArray(Buffer.from(base64, 'base64')) };
+}
+
 /** Every pixel of a canvas on the page. */
 export async function canvasPixels(page: Page, testId: string): Promise<{ width: number; height: number; data: number[] }> {
   return page.evaluate((testId) => {

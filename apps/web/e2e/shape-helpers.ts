@@ -26,8 +26,13 @@ export async function openDocument(page: Page): Promise<LogoDocument> {
  * current version whose label matches: what the visitor waits for.
  */
 export function timedStep(page: Page, button: string, label: RegExp): Promise<number> {
+  return timedClick(page, `[data-testid=${button}]`, label);
+}
+
+/** timedStep, the button found by a CSS selector. */
+export function timedClick(page: Page, selector: string, label: RegExp): Promise<number> {
   return page.evaluate(
-    ({ button, source, flags }) =>
+    ({ selector, source, flags }) =>
       new Promise<number>((resolve) => {
         const pattern = new RegExp(source, flags);
         const before = document.querySelector('[data-testid=version][data-current=true]')?.getAttribute('data-version');
@@ -42,9 +47,9 @@ export function timedStep(page: Page, button: string, label: RegExp): Promise<nu
           resolve(performance.now() - t0);
         });
         observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-        document.querySelector<HTMLButtonElement>(`[data-testid=${button}]`)!.click();
+        document.querySelector<HTMLButtonElement>(selector)!.click();
       }),
-    { button, source: label.source, flags: label.flags },
+    { selector, source: label.source, flags: label.flags },
   );
 }
 

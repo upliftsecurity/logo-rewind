@@ -319,6 +319,94 @@ header p {
   color: #6b6b7b;
 }
 
+.preview-buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.suggestions {
+  margin-bottom: 1.5rem;
+}
+
+.suggestions h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.suggestions h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.suggestions .hint {
+  margin: 0 0 0.5rem;
+  color: #6b6b7b;
+  font-size: 0.9rem;
+}
+
+.suggestion-group ol,
+.suggestion-group ul {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.suggestion {
+  margin-bottom: 0.5rem;
+}
+
+.suggestion > * {
+  margin: 0 0 0.25rem;
+}
+
+/* The description is the button that previews it. */
+button.suggestion-text {
+  display: block;
+  width: 100%;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.suggestion-text:hover {
+  background: #e8e9f6;
+}
+
+button.suggestion-text[aria-pressed='true'] {
+  border-color: #4f5bd5;
+  background: #eef0ff;
+}
+
+.suggestion.accepted .suggestion-text {
+  padding: 0 0.5rem;
+}
+
+.accepted-mark {
+  padding: 0 0.375rem;
+  border-radius: 0.25rem;
+  background: #dcefe0;
+  color: #1f5a2c;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.suggestion .conflicts {
+  padding: 0 0.5rem;
+  color: #6b6b7b;
+  font-size: 0.9rem;
+}
+
+.suggestion .conflicts.blocked {
+  color: #b00020;
+}
+
+.suggestion > button:not(.suggestion-text) {
+  margin-inline-start: 0.5rem;
+}
+
 .logos {
   margin-top: 2rem;
   padding-top: 1rem;

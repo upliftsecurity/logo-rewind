@@ -53,6 +53,7 @@ import { MAX_PIXELS, MIME, pngSize, sniffFormat } from './formats.ts';
 import { IdbStore } from './idb-store.ts';
 import { SmallSizeError, smallSizes } from './small-sizes.ts';
 import { createRegistry, prepareStep } from './steps.ts';
+import { SuggestionError, suggestionList, suggestionPreview } from './suggestions.ts';
 
 /** A message written for the visitor, shown as it is. */
 class UserError extends Error {}
@@ -357,6 +358,14 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
       const doc = await exportDocument(req);
       return { id: req.id, type: 'favicon', favicon: await exporting(() => favicon(req.id, doc, req.version, req.choices)) };
     }
+    case 'suggestions': {
+      const doc = await (await timelineFor(req.timeline)).document(req.version);
+      return { id: req.id, type: 'suggestions', suggestions: suggesting(() => suggestionList(doc)) };
+    }
+    case 'preview': {
+      const doc = await (await timelineFor(req.timeline)).document(req.version);
+      return { id: req.id, type: 'preview', preview: suggesting(() => suggestionPreview(doc, req.suggestion)) };
+    }
   }
   return { id: req.id, type: 'history', history: await historyOf(timeline!) };
 }
@@ -378,6 +387,16 @@ function exportDocument(req: ExportRequest): Promise<LogoDocument> {
 
 /** The latest favicon request. A set asked for before it stops at its next drawing. */
 let latestFavicon = 0;
+
+/** Works out suggestions; its errors about the request are written for the visitor. */
+function suggesting<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (e) {
+    if (e instanceof SuggestionError) throw new UserError(e.message);
+    throw e;
+  }
+}
 
 /** Runs export work; its errors about the document are written for the visitor. */
 async function exporting<T>(work: () => Promise<T>): Promise<T> {
@@ -493,7 +512,11 @@ async function answer(req: WorkerRequest): Promise<void> {
             ? 'Something went wrong while making this SVG.'
             : req.type === 'favicon'
               ? 'Something went wrong while making the favicon set.'
-              : 'Something went wrong with this logo’s history.';
+              : req.type === 'suggestions'
+                ? 'Something went wrong while looking for suggestions.'
+                : req.type === 'preview'
+                  ? 'Something went wrong while previewing this suggestion.'
+                  : 'Something went wrong with this logo’s history.';
     res = { id: req.id, type: 'error', message };
   }
   const transfer: Transferable[] = [];

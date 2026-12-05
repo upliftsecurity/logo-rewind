@@ -483,6 +483,35 @@ no DOM or canvas globals exist while the engine works.
   offered only when it would change something; painting with gradients
   waits until every shape selected has one, and the panel names those
   without one.
+- **Suggestions.** On a repainted version, the Suggestions panel, below
+  the Shapes panel, offers to find suggestions (`findSuggestions()`, see
+  Finding suggestions), then lists them by kind, numbered in the order
+  found, each open or accepted, with the numbers of those it conflicts with.
+  What is found doesn't depend on what is accepted, so the numbers stay as
+  they are when one is accepted or reverted. Once asked, the panel finds
+  them for each repainted version of the logo it shows. The worker finds
+  them in turn with the other requests, so a move through history waits
+  for a find under way: that is why it waits to be asked. It keeps them,
+  and each preview, with the version's document
+  (`apps/web/src/worker/suggestions.ts`), so going back to a version doesn't
+  find them again. Choosing an open suggestion previews it in the main
+  view: the worker solves the version with it accepted too
+  (`solveAndStack()`), and the page draws the shapes
+  it changes as they are now beside as accepting it would make them, each
+  over the original image on the opened image's frame, as comparing
+  versions draws it: the logo within their visible outlines, at an
+  adjustable opacity, and the outlines. Where accepting it would stop, the
+  preview says why. Accept and Revert run the `accept-suggestion` and
+  `revert-suggestion` steps, so each makes a version; Accept is offered
+  only while no suggestion it conflicts with is accepted. The browser tests
+  (`apps/web/e2e/suggestions.spec.ts`) check on every test logo that the
+  panel lists what Node finds on the same version, that the preview draws
+  the outlines Node's solve gives over the original image's pixels, that
+  accepting and then reverting each make a version drawn as Node's steps
+  draw it, the reverted one the version before accepting and drawn as it,
+  and that finding, accepting and reverting each take no longer than
+  separating. Node solves the browser's version with its outlines as Node
+  fits them, since the two fits differ in their last digits (#75).
 - **Comparing versions.** Marking two versions in the history panel shows
   them side by side, or one over the other at an adjustable opacity or as
   differences only. Both are drawn on the opened image's frame: each

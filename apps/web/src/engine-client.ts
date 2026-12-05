@@ -11,6 +11,8 @@ import {
   type Saving,
   type SmallSizeRequest,
   type SmallSizeResponse,
+  type SuggestionList,
+  type SuggestionPreview,
   type WorkerNotice,
   type WorkerRequest,
   type WorkerResponse,
@@ -157,6 +159,22 @@ export class EngineClient {
     const res = await this.ask({ type: 'favicon', timeline, version, choices }, [], failure);
     if (res.type !== 'favicon') throw new Error(failure);
     return res.favicon;
+  }
+
+  /** A version's suggestions: those found on it and those it has accepted. */
+  async suggestions(timeline: string, version: VersionId): Promise<SuggestionList> {
+    const failure = 'Something went wrong while looking for suggestions.';
+    const res = await this.ask({ type: 'suggestions', timeline, version }, [], failure);
+    if (res.type !== 'suggestions') throw new Error(failure);
+    return res.suggestions;
+  }
+
+  /** What accepting one of a version's suggestions, by id, would make of it. */
+  async preview(timeline: string, version: VersionId, suggestion: string): Promise<SuggestionPreview> {
+    const failure = 'Something went wrong while previewing this suggestion.';
+    const res = await this.ask({ type: 'preview', timeline, version, suggestion }, [], failure);
+    if (res.type !== 'preview') throw new Error(failure);
+    return res.preview;
   }
 
   /** Removes a logo's history from the browser, closing it if it is open; the logos left. */
