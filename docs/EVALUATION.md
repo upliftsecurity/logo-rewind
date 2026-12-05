@@ -31,13 +31,16 @@ evaluation finds is an issue of its own.
 ## Running it
 
 ```sh
-node packages/evaluate/scripts/evaluate.ts <held-out folder> <out folder> [--only id,id] [--other name=folder] [--no-material]
+node packages/evaluate/scripts/evaluate.ts <held-out folder> <out folder> [--only id,id] [--other name=folder] [--watermark name=#rrggbb] [--no-material]
 ```
 
 The held-out folder holds each `<id>.png` and its manifest in
 `manifests/<id>.json`. For each logo the script runs v1, scores the result,
 writes the owner's material under `<out>/<id>/`, and scores each other
-tool's `<folder>/<id>.svg` where there is one. The scorecard goes to
+tool's `<folder>/<id>.svg` where there is one. `--watermark` names the
+colour of the letters in a tool's test watermark. That tool's measures are
+then reported as spoiled, as "Compared with Vectorizer.AI" below sets
+out. The scorecard goes to
 `<out>/scorecard.md`, and every number to `<out>/<id>/score-<tool>.json`.
 Both folders must be outside the repository; the script refuses otherwise.
 
@@ -145,5 +148,28 @@ its free test mode only, whose results carry a watermark. Its SVG for each
 logo is placed over the original (`placeResult`) and scored with the same
 tools against the same reference: v1's separation and the same plain trace.
 Like the plain trace, its point count leaves out shapes painted within
-5 ΔE2000 of the background, such as a backdrop. Where the watermark spoils a
-measure, the scorecard says so and why, instead of a score.
+5 ΔE2000 of the background, such as a backdrop.
+
+The test mode's watermark is rows of "VECTORIZER.AI TEST IMAGE" across the
+whole image: on each of the six logos, 956 to 958 letters, all painted
+#7f7f7f. They cross every logo, so they spoil every measure:
+
+- **Points**: the letters' own points count, and so do the notches the
+  letters cut into the logo's shapes.
+- **Real geometry**: a letter crossing a straight run or circle breaks it.
+- **Shapes**: the letters cut holes in the logo's shapes and add shapes the
+  original lacks.
+- **Edges**: where a letter crosses the logo's outline, the letter's edge
+  stands in for it.
+- **False edges**: the letters' outlines are edges the original lacks.
+- **Colour**: the letters' grey sits on the logo's paint.
+
+So the scorecard gives every Vectorizer.AI measure as spoiled, with its
+numbers and why, instead of a verdict. The script's `--watermark
+vectorizer=#7f7f7f` names the letters' colour. Real geometry is judged
+only on the straight runs and circles that no letter comes within 4 px of
+(`watermarkEffect`).
+
+A real comparison would need Vectorizer.AI results without the watermark,
+which only a paid plan gives. On 2026-12-05 the owner chose not to buy one,
+so the real comparison wasn't run.

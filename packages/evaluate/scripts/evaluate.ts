@@ -1,23 +1,25 @@
 // Runs phase 9's evaluation (#11) on a folder of held-out logos:
 //
-//   node packages/evaluate/scripts/evaluate.ts <held-out dir> <out dir> [--only id,id] [--other name=dir] [--no-material]
+//   node packages/evaluate/scripts/evaluate.ts <held-out dir> <out dir> [--only id,id] [--other name=dir] [--watermark name=#rrggbb] [--no-material]
 //
 // Each <id>.png in the folder needs its manifest in manifests/<id>.json. For
 // each logo it runs v1 with no help, scores the result, writes the small-size
 // material under <out>/<id>/, and scores each other tool's <dir>/<id>.svg
-// where there is one. The scorecard goes to <out>/scorecard.md
+// where there is one. --watermark names the colour a tool's test watermark
+// paints its letters: that tool's targets are reported as spoiled, with why,
+// and only the runs and circles clear of it are judged. The scorecard goes to <out>/scorecard.md
 // and every number to <out>/<id>/score-<tool>.json. Keep both folders outside
 // the repository: the logos and anything drawn from them stay out of it.
 import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
-import { detail, loadHeldOut, ownerGuide, placeResult, prepare, runV1, score, smallSizeMaterial, summaryTable, type Scored } from '../src/index.ts';
+import { detail, loadHeldOut, ownerGuide, placeResult, prepare, runV1, score, smallSizeMaterial, summaryTable, watermarkEffect, watermarkShapes, type Scored } from '../src/index.ts';
 
 const args = process.argv.slice(2);
-const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--only', '--other'].includes(args[i - 1]!)));
+const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--only', '--other', '--watermark'].includes(args[i - 1]!)));
 const flag = (name: string) => args.flatMap((a, i) => (a === name && args[i + 1] ? [args[i + 1]!] : []));
 if (positional.length !== 2) {
-  console.error('Usage: evaluate.ts <held-out dir> <out dir> [--only id,id] [--other name=dir] [--no-material]');
+  console.error('Usage: evaluate.ts <held-out dir> <out dir> [--only id,id] [--other name=dir] [--watermark name=#rrggbb] [--no-material]');
   process.exit(2);
 }
 const [heldOut, out] = positional.map((p) => resolve(p)) as [string, string];
@@ -31,6 +33,17 @@ const others = flag('--other').map((s) => {
   const [name, dir] = s.split('=');
   return { name: name!, dir: resolve(dir!) };
 });
+const watermarks = new Map(
+  flag('--watermark').map((s) => {
+    const [name, colour] = s.split('=');
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(colour ?? '');
+    if (!m) {
+      console.error(`--watermark wants name=#rrggbb, not ${s}`);
+      process.exit(2);
+    }
+    return [name!, { r: parseInt(m[1]!, 16), g: parseInt(m[2]!, 16), b: parseInt(m[3]!, 16) }] as const;
+  }),
+);
 const material = !args.includes('--no-material');
 
 const rasterizer = new NodeRasterizer();
@@ -67,9 +80,11 @@ for (const logo of logos) {
     if (!existsSync(file)) continue;
     const placed = placeResult(readFileSync(file, 'utf8'), run.after.separate);
     const s = await score(placed.document, prepared, rasterizer, tracer, placed.backgroundShapes);
-    writeFileSync(join(dir, `score-${other.name}.json`), asJson({ readerWarnings: placed.warnings, backgroundShapes: placed.backgroundShapes, ...s }));
-    scored.push({ id: logo.id, tool: other.name, score: s });
-    log(`${logo.id}: ${other.name} scored ${JSON.stringify(s.verdicts)}`);
+    const colour = watermarks.get(other.name);
+    const watermark = colour && (await watermarkEffect(placed.document, watermarkShapes(placed.document, colour), colour, s, rasterizer));
+    writeFileSync(join(dir, `score-${other.name}.json`), asJson({ readerWarnings: placed.warnings, backgroundShapes: placed.backgroundShapes, watermark, ...s }));
+    scored.push({ id: logo.id, tool: other.name, score: s, ...(watermark ? { watermark } : {}) });
+    log(`${logo.id}: ${other.name} scored ${watermark ? `spoiled by its watermark; clear of it: ${watermark.runs.filter((x) => !x.crossed).length} runs, ${watermark.circles.filter((x) => !x.crossed).length} circles` : JSON.stringify(s.verdicts)}`);
   }
 }
 
