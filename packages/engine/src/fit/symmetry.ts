@@ -1792,6 +1792,8 @@ function finishSymmetry(
   // The atoms as drawn before the constraints besides the symmetries moved them, where there are any.
   const unsolved = problem.constraints.length ? new Map(atoms.map((a) => [a, drawChain(G, ext[a.chain]!, a.chain)])) : null;
   const { dirty, held } = solveProblem(G, ext, features, smooth, problem);
+  // Checking only (SolveInput's checkOnly): the symmetries and the constraints held with them are read and tied, nothing drawn.
+  if (input.checkOnly) return { drawn: new Map(), dirty: new Set(), own: { parts: [], chains: new Set() }, held: [] };
   // A crossing's two ends are one point: where solving moved one onto a solved line or arc and the other's piece is a curve, the curve's end goes with it, leaving in its direction.
   for (const a of atoms) {
     a.ends.forEach((e, i) => {

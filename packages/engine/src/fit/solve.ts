@@ -29,7 +29,7 @@ export const SOLVE = {
   REF_REACH: 3,
   /** Samples next to a corner left out of a constrained piece's fit: the pixels the corner rounds. */
   CORNER_SKIP: FIT.ARC_CORNER_SKIP,
-  /** Label px: a knot slides at most this far along a line or arc the fit drew itself to stay on it. */
+  /** Label px: a knot slides this far along a line or arc the fit drew itself to stay on it, and twice as far as its solved curve moved from it besides. */
   SLIDE: 4 * FIT.CORNER_MOVE,
   /** The sine of the least angle at which a knot is moved to where a solved line crosses another line through it (20°). */
   CROSS: Math.sin((20 * Math.PI) / 180),
@@ -64,6 +64,8 @@ export interface SolveInput {
   follows?: ReadonlyMap<Constraint, ReadonlySet<number>>;
   /** Pieces drawn otherwise than their chain's work draws them, as the solved drawing will draw them: where missing gaps were cut, the pieces drawn as the map uncut fits them (keptPieces in gaps.ts). */
   drawnPieces?: DrawnPieces;
+  /** Only check that the constraints on pieces can hold together, as solving would before it fits anything: throw its SolveError, or return with the fit unchanged (finding conflicts, suggest/conflicts.ts). */
+  checkOnly?: boolean;
 }
 
 /** The piece of a chain that holds sample `k`. */
@@ -615,6 +617,8 @@ export interface SolveProblem {
   rails?: Map<number, Line>;
   /** SolveInput's `drawnPieces`. */
   drawnPieces?: DrawnPieces;
+  /** SolveInput's `checkOnly`. */
+  checkOnly?: boolean;
 }
 
 /**
@@ -636,6 +640,7 @@ export function applyConstraints(g: BoundaryGraph, work: ChainWork[], features: 
       ...(input.follows?.has(constraint) ? { follow: input.follows.get(constraint)! } : {}),
     })),
     ...(input.drawnPieces ? { drawnPieces: input.drawnPieces } : {}),
+    ...(input.checkOnly ? { checkOnly: true } : {}),
   };
   checkLettering(g, problem, input, name);
   return solveProblem(g, work, features, smooth, problem);
@@ -687,7 +692,25 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
   const shaped = new Set(problem.constraints.filter(({ constraint: c }) => c.kind === 'line' || c.kind === 'circle' || c.kind === 'ellipse').flatMap((c) => c.pieces.map((p) => p.key)));
   // A width's side drawn as curves keeps to the other side (widths.ts), and a corner is drawn after (corners.ts): neither is a curve of its own here.
   const own = (k: string) => shaped.has(k) || drawnShape(pieceOf(k)) !== null;
-  const widths = measureWidths(g, work, problem);
+  // A width's side paired with an ellipse, drawn as a line or an arc that no constraint makes one, follows the ellipse,
+  // drawn as curves (widths.ts): no line or arc is one width from an ellipse all along.
+  const ellipsed = new Set(problem.constraints.flatMap(({ constraint: c, pieces }) => (c.kind === 'ellipse' ? pieces.map((p) => p.key) : [])));
+  if (ellipsed.size) {
+    problem = {
+      ...problem,
+      constraints: problem.constraints.map((c) => {
+        if (c.constraint.kind !== 'width') return c;
+        const follow = new Set(c.follow ?? []);
+        c.pieces.forEach((p, j) => {
+          const other = c.pieces[j % 2 ? j - 1 : j + 1];
+          if (other && ellipsed.has(other.key) && !shaped.has(p.key) && drawnShape(pieceOf(p.key)) !== null) follow.add(j);
+        });
+        return follow.size ? { ...c, follow } : c;
+      }),
+    };
+  }
+  // Checking only, the widths are left unmeasured: one apart for every band.
+  const widths = problem.checkOnly ? problem.constraints.map(() => 1) : measureWidths(g, work, problem);
   const named = [
     ...problem.constraints.flatMap(({ constraint: c, pieces, onto, follow }) => {
       if (c.kind === 'corner') return [];
@@ -837,6 +860,8 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
     }
   });
 
+  // Checking only: every constraint has been read and tied as solving holds it, nothing fitted yet.
+  if (problem.checkOnly) return { dirty: new Set(), held: [] };
   solveLines(curves, directions);
   holdLineWidths(curves, linePairs);
   solveRound(
@@ -1564,9 +1589,10 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
       const along = e.through ? [{ kind: 'line' as const, line: { cx: e.at.x, cy: e.at.y, dx: e.through.x, dy: e.through.y } }] : [];
       // Two lines that run nearly one way cross anywhere along them: not there. (A line and an arc that meet nearly so touch, where they cross.)
       const across = (F: Prim) => P.kind !== 'line' || F.kind !== 'line' || Math.abs(cross(tangentOf(P, e.at), tangentOf(F, e.at))) >= SOLVE.CROSS;
+      // As far as two solved ones may: a curve moved far from the knot crosses what it meets there that much further off.
       for (const F of [...e.free, ...along]) {
         if (!across(F)) continue;
-        to = cross2(P, F, e.at, SOLVE.SLIDE);
+        to = cross2(P, F, e.at, reach);
         if (to) break;
       }
       to ??= project(P, e.at);

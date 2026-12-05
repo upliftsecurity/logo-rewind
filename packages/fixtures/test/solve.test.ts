@@ -50,7 +50,7 @@ import {
 } from '@logo-rewind/engine';
 import { fixtureIds, loadManifest } from '../src/node.ts';
 import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src/repaint.ts';
-import { HAND_CONFLICTS, HAND_SUGGESTIONS, SEAM_JUDGED_LENGTH, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, seamJudgedBy, sharedBoundaryLength, solvedPixelsChange, withoutParted, solvedSeamCeiling, solvedSeamPasses, handTogether, touchingShapes, type SeamSides } from '../src/solve.ts';
+import { HAND_CONFLICTS, PARTED_NEAR, HAND_SUGGESTIONS, SEAM_JUDGED_LENGTH, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, seamJudgedBy, sharedBoundaryLength, solvedPixelsChange, withoutParted, solvedSeamCeiling, solvedSeamPasses, handTogether, touchingShapes, type SeamSides } from '../src/solve.ts';
 import { EYE, K, handSymmetryMiss, keptAtMost } from '../src/symmetry.ts';
 import { placementMiss } from '../src/placement.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
@@ -451,9 +451,17 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(dropped.length).toBeGreaterThan(0);
     expect(new Set(dropped.map((p) => pairAt(unsolved, p)))).toEqual(new Set(['1:3']));
     expect(sharedBoundarySites(frame).every((p) => pairAt(frame, p) === pairAt(unsolved, p))).toBe(true);
-    // Centred, the K and the orbit lie side by side a pixel or two from where they did, so where they still touch is still judged.
+    // With all its suggestions the K and the orbit lie side by side a few pixels from where they did (centring moves both 2 px,
+    // and the orbit's inner edge, held one width from its ellipse up to the K, meets it about 5 px higher): each of their
+    // boundaries the gap alone leaves is judged where the solved map still has them side by side within PARTED_NEAR, and only there.
     const every = solved(id, handTogether(id)).s.labels;
-    expect(sharedBoundarySites(withoutParted(framedTogether(unsolved, every), every, parted)).map(key)).toEqual([...kept]);
+    const judged = new Set(sharedBoundarySites(withoutParted(framedTogether(unsolved, every), every, parted)).map(key));
+    const touch = sharedBoundarySites(every).filter((p) => pairAt(every, p) === '1:3');
+    const still = (p: Point) => touch.some((q) => Math.abs(q.x - p.x) <= PARTED_NEAR && Math.abs(q.y - p.y) <= PARTED_NEAR);
+    const sites = sharedBoundarySites(frame);
+    expect(sites.filter(still).length).toBeGreaterThan(0);
+    for (const p of sites) expect(judged.has(key(p)), key(p)).toBe(still(p));
+    expect([...judged].every((k) => kept.has(k))).toBe(true);
   });
 
   test.each(ids)(`%s: each suggestion on its own and all together, the continuations stay hidden at ${SEAM_SIZES.join(', ')} px`, async (id) => {

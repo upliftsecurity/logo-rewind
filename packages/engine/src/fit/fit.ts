@@ -21,7 +21,7 @@ import { withoutSpecks } from './clean.ts';
 import { assemble, drawChain, type ChainDrawing } from './draw.ts';
 import { findFeatures } from './features.ts';
 import { boundaryGraph, edgeMidpoints, groupLoops, type BoundaryGraph } from './graph.ts';
-import { alignSmoothPairs, classifyPieces, concentricArcs, placeKnots, positionKnots, smoothJunctions } from './knots.ts';
+import { alignSmoothPairs, classifyPieces, concentricArcs, placeKnots, positionKnots, smoothJunctions, type SmoothEnds } from './knots.ts';
 import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
 import { balanceDepths } from './balance.ts';
@@ -241,7 +241,7 @@ export function fitBoundaries(
   layer: LabelLayer,
   edges?: EdgesLayer,
   solve?: SolveInput,
-): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; base?: ChainDrawing[]; own?: ChainDrawing[]; held?: HeldStretch[]; moved?: boolean; asFitted?: ChainDrawing[]; uncut?: { data: Uint16Array; g: BoundaryGraph; drawn: ChainDrawing[] } } {
+): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; smooth?: SmoothEnds; base?: ChainDrawing[]; own?: ChainDrawing[]; held?: HeldStretch[]; moved?: boolean; asFitted?: ChainDrawing[]; uncut?: { data: Uint16Array; g: BoundaryGraph; drawn: ChainDrawing[] } } {
   const { width: w, height: h } = layer;
   const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
   let data = withoutSpecks(layer.data, w, h, FIT.SPECK);
@@ -264,7 +264,7 @@ export function fitBoundaries(
   }
   const draw = (c: number) => drawChain(g, work[c]!, c, kept?.given(c));
   const drawn = work.map((_, c) => draw(c));
-  if (!solve?.constraints.length) return { data, g, work, features, drawn, m };
+  if (!solve?.constraints.length) return { data, g, work, features, drawn, m, smooth };
   // Last, shapes centred on others move as solving left them, with the stretches it reports on them.
   const centre = (solved: ChainDrawing[], ownParts: ChainDrawing[] | undefined, held: HeldStretch[]) => {
     // Each shape's outline as cutOutlines draws it: moved, as solved.

@@ -68,14 +68,20 @@ export function centreShapes(g: BoundaryGraph, drawn: ChainDrawing[], m: Matrix,
       }
     }
   }
-  // Along one axis, no shape is moved twice, or moved by one centring and centred on by another.
+  // Along one axis, no shape is moved twice, or moved by one centring and centred on by another, but where one centring
+  // lies inside another: its shapes and those it centres them on all move with the other's (the eye's iris centred in the
+  // eye, and the mark with them centred on the lettering). The inner ones are done first.
+  const inside = (a: CentredConstraint, b: CentredConstraint) => a.axis === b.axis && [...a.shapes, ...a.onto].every((l) => b.shapes.includes(l));
   for (const a of cons) {
     for (const b of cons) {
-      if (a === b || a.axis !== b.axis) continue;
+      if (a === b || a.axis !== b.axis || inside(a, b) || inside(b, a)) continue;
       if (a.shapes.some((l) => b.shapes.includes(l) || b.onto.includes(l))) throw new SolveError('These shapes can’t be centred two ways at once along one line.');
     }
   }
+  const order = [...cons].sort((a, b) => cons.filter((x) => inside(x, a)).length - cons.filter((x) => inside(x, b)).length);
   // The middle of the box of shapes' outlines as the document draws them (`outline`, its rotation applied), in label pixels, before anything moves.
+  // How far each moved label goes, and each chain with it.
+  const byLabel = new Map<number, Point>();
   const boxOf = (labels: number[], moving: boolean) => {
     let x0 = Infinity;
     let y0 = Infinity;
@@ -84,7 +90,9 @@ export function centreShapes(g: BoundaryGraph, drawn: ChainDrawing[], m: Matrix,
     for (const l of labels) {
       const b = shapeBounds(outline(l, moving));
       if (!b) continue;
-      [x0, y0, x1, y1] = [Math.min(x0, b.x), Math.min(y0, b.y), Math.max(x1, b.x + b.width), Math.max(y1, b.y + b.height)];
+      // Where a centring inside this one moved it already.
+      const d = byLabel.get(l) ?? { x: 0, y: 0 };
+      [x0, y0, x1, y1] = [Math.min(x0, b.x + d.x), Math.min(y0, b.y + d.y), Math.max(x1, b.x + b.width + d.x), Math.max(y1, b.y + b.height + d.y)];
     }
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
   };
@@ -114,11 +122,11 @@ export function centreShapes(g: BoundaryGraph, drawn: ChainDrawing[], m: Matrix,
       return (best as { c: Point }).c;
     });
     if (centres.some((p) => dist(p, centres[0]!) > CENTRED.ONE_CENTRE)) throw new SolveError('These arcs don’t have one centre to centre the shapes on: give them one centre first.');
-    return centres[0]!;
+    // Where a centring inside this one moved the arcs' shape already.
+    const d = byLabel.get(c.pieces.flatMap((r) => r.labels).find((l) => c.shapes.includes(l))!) ?? { x: 0, y: 0 };
+    return { x: centres[0]!.x + d.x, y: centres[0]!.y + d.y };
   };
-  // How far each moved label goes, and each chain with it.
-  const byLabel = new Map<number, Point>();
-  for (const c of cons) {
+  for (const c of order) {
     const own = centreOf(c);
     const onto = boxOf(c.onto, false);
     const d = c.axis === 'vertical' ? { x: onto.x - own.x, y: 0 } : { x: 0, y: onto.y - own.y };

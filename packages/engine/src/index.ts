@@ -120,6 +120,7 @@ export {
   type SolveAndStack,
   type RevertSuggestionParams,
 } from './suggest/accept.ts';
+export { FIND, findSuggestions, type Suggestion, type SuggestionKind } from './suggest/find.ts';
 export { REPAINT, RepaintError, chooseFill, chooseGradient, repaintAndReport, repaintShapes, repaintStep, type GlowRepaint, type PaintReading, type Repainted, type ShapeRepaint } from './repaint/repaint.ts';
 export {
   PaintByHandError,

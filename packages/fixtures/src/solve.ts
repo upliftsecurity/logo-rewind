@@ -4,6 +4,7 @@
 // document holds each, measured on its own outlines (symmetries' in
 // symmetry.ts). The Node tests and the browser tests share them.
 import { SEAMS, arcToCenter, placement, seamView, sharedBoundarySites, typedToPath, viewSvg, type AcceptedSuggestion, type BoundarySeam, type CentredConstraint, type Constraint, type MissingGapConstraint, type OnConstraint, type LabelLayer, type LogoDocument, type PieceRef, type Point, type Rasterizer, type Segment, type SymmetryConstraint } from '@logo-rewind/engine';
+import { movedRef } from './placement.ts';
 import { TINT } from './stack.ts';
 
 /** Logo px: an accepted relationship holds within this on every boundary it constrains. */
@@ -377,7 +378,8 @@ function distance(p: Point, s: Placed): number {
 }
 
 /** The segment of the kind given nearest a piece's point, on the shapes either side of it. */
-function nearest(doc: LogoDocument, ref: PieceRef, kind: 'line' | 'arc'): Placed {
+function nearest(doc: LogoDocument, given: PieceRef, kind: 'line' | 'arc'): Placed {
+  const ref = movedRef(doc, given);
   const segs = ref.labels.filter((l) => l !== 0).flatMap((l) => segmentsOf(doc, l)).filter((s) => s.seg.kind === kind);
   const best = segs.map((s) => ({ s, d: distance(ref.at, s) })).sort((a, b) => a.d - b.d)[0];
   if (!best) throw new Error(`No ${kind} near (${ref.at.x}, ${ref.at.y})`);
@@ -459,7 +461,10 @@ export function framedTogether(unsolved: LabelLayer, solved: LabelLayer): LabelL
  * Label px: where the solved map has two shapes side by side within this of
  * a boundary between them on the frame, they still share it, moved: centring
  * moves shapes by whole pixels (the orbit's K and orbit 2 px, with all its
- * suggestions), and other suggestions move outlines by less.
+ * suggestions), and most other suggestions move outlines by less. Where one
+ * moves a contact further, the frame's boundary there isn't judged: the
+ * orbit's inner edge, held one width from its outer ellipse up to the K,
+ * meets it about 5 px higher, and the lowest pixel they shared is the K's.
  */
 export const PARTED_NEAR = 4;
 

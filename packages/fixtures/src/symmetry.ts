@@ -41,3 +41,18 @@ export function keptAtMost(id: string, suggestion: string): number {
 export function handSymmetryMiss(id: string, suggestion: string, index: number, cut: LogoDocument, own: Geometry | null, c: SymmetryConstraint, within: number): SymmetryMiss {
   return symmetryMiss(cut, c, within, noPartner(id, suggestion, index, cut), own);
 }
+
+/**
+ * The points a found symmetry pairs with nothing that solving draws as a
+ * copy, as noPartner has them for the hand-written ones: the eye's mirror
+ * across its vertical line, on both eye logos.
+ */
+export function foundNoPartner(id: string, c: SymmetryConstraint, cut: LogoDocument): (p: Point, image: Point, other: number) => boolean {
+  const eye = id.startsWith('concept-d-kansei-eye') && c.kind === 'mirror' && c.axis === 'vertical' && c.shapes.flat(2).includes(EYE);
+  return eye ? noPartner(id, 'eye-sym', 0, cut) : () => false;
+}
+
+/** Logo px of outline a found symmetry pairs with nothing where solving keeps its own fit, at most: the knot's half turn's, as keptAtMost has it. */
+export function foundKeptAtMost(id: string, c: SymmetryConstraint): number {
+  return id === 'concept-b-knot' && c.kind === 'turn' && c.angle === 180 ? keptAtMost(id, 'knot-sym-1') : 0;
+}

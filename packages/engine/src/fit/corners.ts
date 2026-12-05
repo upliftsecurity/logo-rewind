@@ -116,6 +116,34 @@ export function holdCorners(g: BoundaryGraph, work: ChainWork[], sets: SolvePiec
   return dirty;
 }
 
+/**
+ * Piece `i` of chain `c` as a rounded corner, measured as holdCorners would
+ * make it on its own, without changing the fit: its radius, how far it turns
+ * (degrees), and how far its own samples lie at most off its arc (`off`) and
+ * its tails off their lines. Null where it isn't a rounded corner holdCorners
+ * can make an arc.
+ */
+export function measureCorner(g: BoundaryGraph, work: ChainWork[], c: number, i: number): { r: number; turn: number; off: number } | null {
+  try {
+    const cn = cornerAt(g, work, c, i);
+    solveCorners(work, [cn]);
+    const r = cn.r!;
+    const centre = { x: cn.V!.x + cn.d!.x * r, y: cn.V!.y + cn.d!.y * r };
+    const turn = 180 - (2 * Math.asin(1 / Math.hypot(cn.d!.x, cn.d!.y)) * 180) / Math.PI;
+    const cw = work[c]!;
+    let off = 0;
+    for (const p of cn.arc) off = Math.max(off, Math.abs(dist(p, centre) - r));
+    for (const sd of cn.sides) for (const k of sd.tail ?? []) off = Math.max(off, (() => {
+      const p = cw.samples[k]!;
+      return Math.abs(-(p.x - sd.line.cx) * sd.line.dy + (p.y - sd.line.cy) * sd.line.dx);
+    })());
+    return { r, turn, off };
+  } catch (e) {
+    if (e instanceof SolveError) return null;
+    throw e;
+  }
+}
+
 /** Corner piece `i` of chain `c`, the straight stretches either side found. */
 function cornerAt(g: BoundaryGraph, work: ChainWork[], c: number, i: number): Corner {
   const cw = work[c]!;
