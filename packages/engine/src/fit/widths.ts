@@ -8,7 +8,8 @@
 // carried out by the width, or, where both are curves, onto their middle
 // line carried out by half the width either way, and the curves are fitted
 // again through them closely: the two keep the width within a tenth of a
-// pixel.
+// pixel. Toward an ellipse a side is held all along: the band one of whose
+// sides is made an ellipse keeps its width, where the fit had it narrower too.
 import { applyToPoint, invert, multiply } from '../model/matrix.ts';
 import type { Constraint, Matrix, Point } from '../model/types.ts';
 import { cross, dist, dot, unit, type Line } from './curves.ts';
@@ -237,7 +238,7 @@ export interface HeldStretch {
 }
 
 /** Where a sample of one side goes to lie the width from the other: its target, how far from the width it lies now, and the other side's direction there. */
-type Toward = (p: Point) => { to: Point; off: number; d: number; along: Point } | null;
+type Toward = (p: Point) => { to: Point; off: number; d: number; along: Point; past?: boolean } | null;
 
 /**
  * Holds the pairs with a side drawn as curves one width `w` apart (see the
@@ -248,9 +249,13 @@ type Toward = (p: Point) => { to: Point; off: number; d: number; along: Point } 
  * width from. Facing samples move onto that side's line, circle or ellipse
  * carried out by the width, or, where both sides are curves, onto their
  * middle line carried out by half of it, and are held closely; a few beyond
- * move part of the way, less the further they are. The knots at a side's ends
- * move where its held stretch reaches them, along the boundary that meets the
- * side there, or a symmetry's line (`rails`, by junction) they stay on.
+ * move part of the way, less the further they are. Toward an ellipse a sample
+ * faces it however far it lies from the width, past the end of the stretch
+ * it is paired with too (a stretch it faces before one it faces past its
+ * end), and keeps to the side of it most of its side lies on. The knots at a
+ * side's ends move where its held stretch reaches them, along the boundary
+ * that meets the side there, or a symmetry's line (`rails`, by junction)
+ * they stay on: a width's worth at most, twice that toward an ellipse.
  * Returns the chains to draw again, and the stretches held.
  */
 export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a: Side; b: Side; follow?: 'a' | 'b'; pair: number }[], w: number, of: Constraint, rails?: ReadonlyMap<number, Line>): { dirty: Set<number>; held: HeldStretch[] } {
@@ -260,36 +265,41 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
   const blend = Math.max(10, Math.round(w / 2));
   const turn = Math.sin(WIDTH.TURN);
   // Each side drawn as curves, by its piece, with a way toward each side it is paired with.
-  const sides = new Map<string, { side: Side; toward: { other: Side; toward: Toward; middle: Point[] | null }[] }>();
+  const sides = new Map<string, { side: Side; toward: { other: Side; toward: Toward; middle: Point[] | null; whole: boolean }[] }>();
   const keyOf = (s: Side) => `${s.piece.key}|${s.piece.T.join(',')}`;
   // The pair each side and the side it faces make.
   const pairOf = new Map<Side, Map<Side, number>>();
   let pair = 0;
-  const add = (side: Side, other: Side, toward: Toward, middle: Point[] | null) => {
+  // `whole`: held wherever it faces the other side, however far from the width it lies (toward an ellipse).
+  const add = (side: Side, other: Side, toward: Toward, middle: Point[] | null, whole = false) => {
     const k = keyOf(side);
     const e = sides.get(k) ?? sides.set(k, { side, toward: [] }).get(k)!;
-    e.toward.push({ other, toward, middle });
+    e.toward.push({ other, toward, middle, whole });
     (pairOf.get(e.side) ?? pairOf.set(e.side, new Map()).get(e.side)!).set(other, pair);
   };
   const base = Math.max(1, Math.round(WIDTH.BASELINE / WIDTH.STEP));
   // Toward a side's line, circle or ellipse carried out by the width: its nearest point on the curve that far out (an ellipse's isn't its nearest point on the ellipse carried out, where it turns tightly).
-  const towardPrim = (P: Side): Toward => {
+  // Toward an ellipse, the side `from` keeps to one side of it all along, the one most of its points lie on: an ellipse can move
+  // past where a few of them lay.
+  const towardPrim = (P: Side, from?: Side): Toward => {
     const line = new Polyline(P.pts);
     const out = new Map<number, Target>();
+    const keep = from && P.prim!.kind === 'ellipse' ? Math.sign(from.pts.reduce((t, p) => t + Math.sign(signedOffset(P.prim!, p)), 0)) || 1 : 0;
     return (p) => {
+      // Toward an ellipse, wherever it faces it: past the end of the stretch it is paired with, the ellipse runs on.
       const n = line.nearest(p);
-      if (!n?.inside) return null;
+      if (!n?.inside && !keep) return null;
       const q = project(P.prim!, p);
       const s = signedOffset(P.prim!, p);
       const N = primNormal(P.prim!, q);
       if (P.prim!.kind !== 'ellipse') return { to: { x: q.x + N.x * Math.sign(s) * w, y: q.y + N.y * Math.sign(s) * w }, off: Math.abs(Math.abs(s) - w), d: Math.abs(s), along: { x: -N.y, y: N.x } };
-      const side = Math.sign(s) || 1;
+      const side = keep || Math.sign(s) || 1;
       const T = out.get(side) ?? out.set(side, targetOf(P.prim!, side * w)).get(side)!;
       const t = nearestOnTarget(T, p);
       const to = T.at(t);
       const a = T.at(t - 1e-4);
       const b = T.at(t + 1e-4);
-      return { to, off: dist(p, to), d: Math.abs(s), along: unit({ x: b.x - a.x, y: b.y - a.y }) };
+      return { to, off: dist(p, to), d: Math.abs(s), along: unit({ x: b.x - a.x, y: b.y - a.y }), ...(n?.inside ? {} : { past: true }) };
     };
   };
   // Toward a side as drawn, carried out by the width.
@@ -329,12 +339,12 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
         delete piece.ellipse;
         delete piece.run;
       }
-      add(C, P, P.prim ? towardPrim(P) : towardDrawn(P), null);
+      add(C, P, P.prim ? towardPrim(P, C) : towardDrawn(P), null, P.prim?.kind === 'ellipse');
       continue;
     }
     if (a.prim || b.prim) {
       const [Q, D] = a.prim ? [a, b] : [b, a];
-      add(D, Q, towardPrim(Q), null);
+      add(D, Q, towardPrim(Q, D), null, Q.prim!.kind === 'ellipse');
       continue;
     }
     // Both curves: the middle line, halfway from each point of a to the nearest of b where they face.
@@ -373,19 +383,22 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
       const dir = n ? own.direction(n.s, look) : null;
       // Toward each side it is paired with, where it lies inside it; the nearest of those it faces.
       const each = new Map<Side, { to: Point; off: number; d: number }>();
-      let best: { to: Point; off: number; d: number; other: Side } | null = null;
+      let best: { to: Point; off: number; d: number; past?: boolean; other: Side } | null = null;
       for (const { other, toward: f } of toward) {
         const o = f(p);
         if (!o) continue;
         each.set(other, o);
         if (dir && Math.abs(cross(dir, o.along)) > turn) continue;
-        if (!best || o.d < best.d) best = { ...o, other };
+        // A side it faces where that lies, before one it faces past its end (on the ellipse it runs on along).
+        if (!best || (best.past && !o.past) || (!best.past === !o.past && o.d < best.d)) best = { ...o, other };
       }
       // Within `look` of the piece's ends, where its direction is read across the knot there.
       const end = !n || n.s < look || n.s + 1 + look > side.pts.length - 1;
       return { k: kk, o: best, each, end };
     });
-    const facing = found.map((x) => !!x.o && x.o.off <= near);
+    // Toward an ellipse, a side is held all along where it faces it: the ellipse made of a band's side, the band keeps its width there.
+    const whole = new Set(toward.filter((t) => t.whole).map((t) => t.other));
+    const facing = found.map((x) => !!x.o && (x.o.off <= near || whole.has(x.o.other)));
     // Next to a knot, the side's direction is read partly beyond it, round any
     // corner there: a sample that faces the side the samples beyond it face
     // but for its direction faces it, so a held stretch that runs up to the
@@ -397,7 +410,7 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
         const other = found[j]!.o!.other;
         for (let i = j - step; i !== from - step; i -= step) {
           const o = found[i]!.each.get(other);
-          if (!o || o.off > near) break;
+          if (!o || (o.off > near && !whole.has(other))) break;
           found[i]!.o = { ...o, other };
           facing[i] = true;
         }
@@ -462,7 +475,8 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
     if (facing[facing.length - 1]) ends.push({ knot: cw.knots[(side.i + 1) % K]!, first: false, other: found[found.length - 1]!.o!.other });
     for (const { knot, first, other } of ends) {
       const at = applyToPoint(T, knot.pos);
-      const to = slideOnto(g, work, side, knot, at, target, other, w, first, knot.junction >= 0 ? rails?.get(knot.junction) : undefined);
+      // Held all along toward an ellipse, a side can move further: its knot slides up to twice the width.
+      const to = slideOnto(g, work, side, knot, at, target, other, w, first, knot.junction >= 0 ? rails?.get(knot.junction) : undefined, whole.has(other) ? 2 * w : w);
       if (!to) continue;
       const pos = applyToPoint(Ti, to);
       moveKnot(work, side.c, knot, pos, dirty);
@@ -533,9 +547,10 @@ function moveKnot(work: ChainWork[], c: number, knot: Knot, pos: Point, dirty: S
  * meets the side there most squarely (the next piece of its chain, or
  * another chain at its junction), to where that crosses the moved side; or,
  * with none that meets it squarely, onto the moved side's nearest point. A
- * knot on a symmetry's line (`rail`) slides along that, and stays on it.
+ * knot on a symmetry's line (`rail`) slides along that, and stays on it. It
+ * slides `reach` at most (the width, by default).
  */
-function slideOnto(g: BoundaryGraph, work: ChainWork[], side: Side, knot: Knot, at: Point, target: Polyline, other: Side, w: number, first: boolean, rail?: Line): Point | null {
+function slideOnto(g: BoundaryGraph, work: ChainWork[], side: Side, knot: Knot, at: Point, target: Polyline, other: Side, w: number, first: boolean, rail?: Line, reach = w): Point | null {
   const tn = target.nearest(at);
   if (!tn) return null;
   const along = target.direction(tn.s, 4);
@@ -599,7 +614,7 @@ function slideOnto(g: BoundaryGraph, work: ChainWork[], side: Side, knot: Knot, 
     if (u < 0 || u > 1) continue;
     if (Math.abs(t) < Math.abs(hitT)) [hit, hitT] = [{ x: at.x + best.x * t, y: at.y + best.y * t }, t];
   }
-  return hit && Math.abs(hitT) <= w ? hit : fallback;
+  return hit && Math.abs(hitT) <= reach ? hit : fallback;
 }
 
 const extend = (from: Point, to: Point, by: number): Point => {

@@ -177,15 +177,20 @@ connector) gets the same results.
   closed form, each set of tied directions from all their samples at once;
   circles and ellipses by least squares (Levenberg–Marquardt), tied radii
   and centres one value among them. The knots at their ends move onto them,
-  to where two cross, or onto a line or arc the fit drew itself next to them,
-  and the curves between are fitted again (`draw.ts`); two lines less than
-  20° apart don't move a knot to where they cross, but onto the solved one.
+  to where two cross, or onto a line or arc the fit drew itself next to them
+  (as far off as twice the curves moved from the knot, and a few pixels
+  more), and the curves between are fitted again (`draw.ts`); two lines less
+  than 20° apart don't move a knot to where they cross, but onto the solved
+  one.
   Widths (`fit/widths.ts`) hold two lines parallel and two circles
   concentric in the solve itself; a side drawn as curves keeps the width
   after it, its facing samples moved onto the other side carried out by the
   width (or both sides onto their middle line carried out by half of it) and
-  drawn again through them closely. Each stretch so held is reported, with
-  its width and the constraint and pair holding it (`held` on
+  drawn again through them closely. A side held to an ellipse is held all
+  along it, however far it lay from the width, and is drawn as curves where
+  the fit drew a line or an arc that nothing else holds, so a band one of
+  whose sides is made an ellipse keeps its width. Each stretch so held is
+  reported, with its width and the constraint and pair holding it (`held` on
   `solveAndStack`'s result). A centre moved onto a line or curve is solved
   after the curves it moves onto. Rounded corners (`fit/corners.ts`) are
   made arcs after the rest of the solve, between the lines either side as
@@ -199,7 +204,10 @@ connector) gets the same results.
   from the uncut fit. Centring (`fit/centred.ts`) comes after everything:
   the shapes it moves are drawn as solved, shifted, with the stretches
   solving reports on them, and their pixels move on the label map the
-  whole pixels nearest the shift.
+  whole pixels nearest the shift. Along one line a shape is moved once, but
+  where one centring lies inside another (its shapes and those it centres
+  them on all move with the other's, as the eye's iris centred in the eye
+  and the mark centred on the lettering), the inner one is done first.
   Symmetries (`fit/symmetry.ts`) come first: each one's line or centre is
   the one the boundaries it pairs best fit, shared where two lie close. The
   boundaries it pairs are walked as paths and cut where they cross from one
@@ -240,6 +248,55 @@ connector) gets the same results.
   onto a line or curve, centring and missing gaps are measured on the cut
   outlines (`packages/fixtures/src/placement.ts`), a width along curves on
   the stretches the solve says it holds, but where a symmetry keeps the fit.
+- **Finding suggestions.** `findSuggestions()` (`suggest/find.ts`) finds
+  the fixes a designer would make on the fit as made from the label map
+  alone, the one solving starts from, so what it finds stays as it is when a
+  suggestion is accepted, and each suggestion's id is the same every time.
+  Lettering, and stretches that are mostly fades, are left out; a line of
+  lettering is only something a mark is centred on. Each suggestion names
+  the shapes it changes, how far off they are and what accepting does, and
+  holds constraints that name their pieces as solving does. Symmetries
+  (`suggest/symmetry.ts`) are measured on the fit's boundary samples, each
+  point mapped against the outline it maps onto, about the line or centre
+  they best fit: two shapes as mirror images or under a half turn, whichever
+  holds better; shapes a half turn maps onto each other about one centre, a
+  shape onto two that touch included, as one suggestion; and a shape
+  symmetric with itself, every mirror and turn it has, as one. A shape drawn
+  wholly as circles of one centre is symmetric about any line through it: it
+  is centred in the shape round it instead.
+  Lines (`suggest/lines.ts`) nearly horizontal, vertical or at 45° are one
+  suggestion for each, the ones nearly in line made one line in it.
+  Circles (`suggest/round.ts`): arcs of nearly one radius, circles of
+  nearly one centre, curves a circle fits closely, and stretches of one
+  boundary that lie on one ellipse, found by trying each side of its bands.
+  Where curves made a circle are one side of a band, those on the other
+  side are made a circle of the same centre, the band keeping its width;
+  where the other side isn't one circle, they aren't offered. An ellipse
+  keeps every band it makes a side of one width: as the group of bands made
+  one width that holds them does, where one does, so the two can be
+  accepted together, the rest (a missing gap's edge among them) each at its
+  own width. Rings on its band are centred on it, and a broken circle
+  centred near it is centred on it, made circles as above. Sizes (`suggest/sizes.ts`): rounded corners, measured as
+  `fit/corners.ts` would make them arcs; bands and gaps, found by going
+  straight across from each piece on the label map, on through what is
+  painted over it, to the outline opposite, at a steady width for at least
+  twice it. Placement (`suggest/placement.ts`): a mark centred on its line of
+  lettering, on a round shape's or circle's centre where one is near the
+  line; a round shape centred in the shape round it; and a missing gap, where
+  one shape crosses another with a gap on one side and touches it on the
+  other, and has gaps on both sides where it crosses elsewhere. The edges a
+  missing gap parts are left out of every other suggestion, and the two it
+  names out of every band and gap. Two suggestions conflict where solving
+  them together stops before it fits anything (`SolveInput`'s `checkOnly`,
+  in `suggest/conflicts.ts`, the symmetries read with the rest where there
+  are both), where two symmetries take one shape with different shapes, or
+  where two centrings move a shape two ways along one line; a suggestion that
+  stops on its own isn't offered. On the test logos
+  (`packages/fixtures/test/find.test.ts`) the suggestions cover every
+  relationship the manifests list, by kind and shapes, in the table in
+  `packages/fixtures/src/suggestions.ts`, with at most 3 others a logo; each
+  holds on its own and with the rest; and finding takes no longer than
+  separating.
 - **Export.** `packages/engine/src/export/` frames the logo for the clean
   SVGs and the favicon set, and writes them: the gradient version and the
   flat version, for editors, and the favicon set, with its light and dark

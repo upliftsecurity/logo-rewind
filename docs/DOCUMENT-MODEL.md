@@ -614,7 +614,13 @@ did, less the further they are, over at least five times that distance; the
 knots at its ends slide along the boundary that meets it there, or along
 the symmetry's line they lie on. A line and a circle, or an ellipse and
 anything, can't be one width apart all along, unless one side is drawn as
-curves.
+curves. A side held to an ellipse that is drawn as a line or an arc, and
+that no constraint makes one, is drawn as curves from then on and follows
+the ellipse. A side held to an ellipse is held all along: wherever it runs
+within 30° of the ellipse's way, however far from the width it lay, on the
+side of the ellipse most of it lies on, past the end of the stretch it is
+paired with where the ellipse runs on (a stretch it faces before one it
+faces past its end); and its knots slide up to twice the width.
 
 A rounded corner lies between two straight stretches: the line the outline
 passes smoothly into at each end, or, where the corner's own piece runs on

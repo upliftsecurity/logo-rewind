@@ -1,6 +1,7 @@
 // Widths, gaps, corners and placement (#7, pull request 3) on hand-made
 // label maps: bands and gaps held one width, along lines and circles exactly
-// and along curves within a tenth of a pixel; rounded corners made arcs of
+// and along curves within a tenth of a pixel, and from a side made an ellipse
+// all along the other side (pull request 4); rounded corners made arcs of
 // one radius meeting the outline either side without a bend; a centre moved
 // onto a line or onto a band's middle; shapes centred on others, lettering
 // included; a missing gap cut; each refused where it can't hold; and the set
@@ -29,6 +30,7 @@ import {
   type Shape,
 } from '../src/index.ts';
 import { arcWays, checkArcWays } from '../src/fit/solve.ts';
+import { fitView } from '../src/suggest/view.ts';
 import type { ChainWork, Knot, Piece } from '../src/fit/work.ts';
 
 /** Label maps 1100 px square: the label contract wants at least 1000 px across the logo. */
@@ -242,6 +244,31 @@ describe('widths', { timeout: 120_000 }, () => {
       }
     }
     expect(held).toBeGreaterThan(50);
+  });
+
+  it('holds a band one width from a side made an ellipse all along its other side, a straight stretch of it following too', () => {
+    // An elliptical band about 30 px wide, its hole cut straight along the bottom and 12 px wider at the upper left.
+    const e = (x: number, y: number, rx: number, ry: number) => ((x - 550) / rx) ** 2 + ((y - 480) / ry) ** 2;
+    const wider = (x: number, y: number) => {
+      const a = Math.atan2(y - 480, x - 550);
+      return a < -Math.PI / 2 ? 12 * Math.sin(2 * (a + Math.PI)) : 0;
+    };
+    const inHole = (x: number, y: number) => y < 615 && e(x, y, 390 + wider(x, y), 140 + wider(x, y)) < 1;
+    const doc = fitted(labelMap((x, y) => (e(x, y, 420, 170) < 1 && !inHole(x, y) ? 1 : inBar(x, y) ? 7 : 0)));
+    const v = fitView(doc)!;
+    const outer = v.pieces.filter((p) => p.labels.includes(1) && p.pts.every((q) => e(q.x, q.y, 420, 170) > 0.9));
+    const hole = v.pieces.filter((p) => p.labels.includes(1) && !outer.includes(p));
+    // The fit draws the outer edge as an ellipse, the hole's straight cut as a line and the rest of it as a curve.
+    expect(outer.map((p) => p.piece.kind)).toEqual(['ellipse']);
+    expect(hole.map((p) => p.piece.kind).sort()).toEqual(['curve', 'feature']);
+    const held = suggestion('i', 'Made the band one ellipse', { kind: 'ellipse', pieces: [outer[0]!.ref] }, { kind: 'width', pieces: hole.flatMap((p) => [outer[0]!.ref, p.ref]) });
+    const s = solveAndStack(doc, [held]);
+    // Each of the hole's pieces held from end to end, where it lay off the width on the fit too, and each point held the width
+    // from the ellipse.
+    hole.forEach((p, i) => expect(s.held.filter((h) => h.pair === i).reduce((n, h) => n + h.pts.length, 0)).toBe(Math.round(p.length / v.scale)));
+    for (const h of s.held) for (const p of h.pts) expect(Math.abs(Math.min(...h.other.map((q) => dist(p, q))) - h.width)).toBeLessThan(0.05);
+    // A straight side something else keeps straight can't follow the ellipse.
+    expect(() => solveShapes(doc, [held, suggestion('j', 'Made an edge one straight line', { kind: 'line', pieces: [hole.find((p) => p.piece.kind === 'feature')!.ref] })])).toThrow(/An ellipse and a line or an arc/);
   });
 
   it('refuses sides that can’t be one width apart, or don’t face each other', () => {

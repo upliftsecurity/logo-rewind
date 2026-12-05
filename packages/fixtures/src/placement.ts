@@ -71,8 +71,54 @@ function nearestOn(pts: readonly Point[], p: Point): { p: Point; d: number; insi
   return best;
 }
 
+/**
+ * Where to look for pieces on a solved document, by the document: a ring an
+ * 'on' constraint moved onto a band by about its width would be found by its
+ * hole where its outer edge was (ringMoves).
+ */
+const moves = new WeakMap<LogoDocument, (r: PieceRef) => PieceRef>();
+
+/** Pieces looked for on `doc` where `move` says they went. */
+export function lookMoved(doc: LogoDocument, move: (r: PieceRef) => PieceRef): void {
+  moves.set(doc, move);
+}
+
+/** A piece reference as a solved document has it (lookMoved), or as given. */
+export const movedRef = (doc: LogoDocument, r: PieceRef): PieceRef => moves.get(doc)?.(r) ?? r;
+
+/**
+ * Where an accepted set's 'on' constraints moved rings: a reference to a
+ * piece of the unsolved document that is a circle round a moved ring's
+ * centre, shifted as far as that centre moved; others as they are.
+ */
+export function ringMoves(unsolved: LogoDocument, s: SolveAndStack, set: readonly { constraints: readonly Constraint[] }[]): (r: PieceRef) => PieceRef {
+  const shifts = set.flatMap((a) =>
+    a.constraints.flatMap((c) => {
+      if (c.kind !== 'on') return [];
+      const from = centreOf(nearestSegment(unsolved, c.pieces[0]!, 'arc').s);
+      const to = centreOf(nearestSegment(s.cut, c.pieces[0]!, 'arc').s);
+      return [{ at: { x: from.cx, y: from.cy }, by: { x: to.cx - from.cx, y: to.cy - from.cy } }];
+    }),
+  );
+  const seen = new Map<string, PieceRef>();
+  return (r) => {
+    if (!shifts.length) return r;
+    const key = `${r.labels.join(':')}@${r.at.x},${r.at.y}`;
+    let out = seen.get(key);
+    if (!out) {
+      const { s: seg } = nearestSegment(unsolved, r);
+      const c = seg.seg.kind === 'arc' ? centreOf(seg) : null;
+      const shift = c && Math.abs(c.rx - c.ry) < 1e-6 ? shifts.find((x) => dist(x.at, { x: c.cx, y: c.cy }) < 0.5) : undefined;
+      out = shift ? { ...r, at: { x: r.at.x + shift.by.x, y: r.at.y + shift.by.y } } : r;
+      seen.set(key, out);
+    }
+    return out;
+  };
+}
+
 /** The segment of a shape's outline either side of a piece nearest its point, with its contour and place in it. */
-function nearestSegment(doc: LogoDocument, ref: PieceRef, kind?: Segment['kind']): { s: Placed; contour: Placed[]; k: number } {
+function nearestSegment(doc: LogoDocument, given: PieceRef, kind?: Segment['kind']): { s: Placed; contour: Placed[]; k: number } {
+  const ref = movedRef(doc, given);
   let best: { s: Placed; contour: Placed[]; k: number; d: number } | null = null;
   for (const l of ref.labels.filter((l) => l !== 0)) {
     for (const contour of contoursOf(doc, l)) {
@@ -115,6 +161,113 @@ function offCurve(a: CenterArc, p: Point): number {
 /** Whether two piece references name the same piece. */
 const sameRef = (a: PieceRef, b: PieceRef) => a.labels[0] === b.labels[0] && a.labels[1] === b.labels[1] && a.at.x === b.at.x && a.at.y === b.at.y;
 
+/** Radians: the band's outline opposite a side faces it where it runs within this of the side's way (as widths.ts has it). */
+const FACING = (30 * Math.PI) / 180;
+
+/** Logo px between the points a side made an arc is followed by, to measure its band across. */
+const ACROSS_STEP = 0.5;
+
+/** How closely bands keep their width along sides made arcs or an ellipse: the most they are off it, and the share of those sides measured. */
+export interface BandAlong {
+  miss: number;
+  share: number;
+  /** Points along the sides followed. */
+  n: number;
+}
+
+/**
+ * Along each side of the pairs of a suggestion's widths (`widths`, each with
+ * the width solving holds it to) that the suggestion makes an arc or an
+ * ellipse (`round`: the pieces its circle and ellipse constraints name), but
+ * not both sides of a pair (those are concentric, as widthMiss has it), how
+ * closely the band keeps its width: from each point of the side's cut arcs on
+ * its circle or ellipse, a band's width away from where they meet anything
+ * else, straight across the band to its outline opposite, where that runs
+ * within FACING of the side's way and has past it what the other side has;
+ * off the nearest of the widths. A band that keeps its width only where
+ * solving held it, as the side moved, is off it along the rest.
+ */
+export function bandAlong(s: SolveAndStack, widths: readonly { c: PiecesOnly; width: number }[], round: readonly PieceRef[]): BandAlong {
+  let miss = 0;
+  let measured = 0;
+  let n = 0;
+  const L = s.labels;
+  const sx = L.width / L.bounds.width;
+  const labelAt = (p: Point) => {
+    const i = Math.floor((p.x - L.bounds.x) * sx);
+    const j = Math.floor((p.y - L.bounds.y) * sx);
+    return i < 0 || j < 0 || i >= L.width || j >= L.height ? -1 : L.data[j * L.width + i]!;
+  };
+  const turn = Math.sin(FACING);
+  const ws = widths.map((w) => w.width);
+  const same = (a: CenterArc, b: CenterArc) => Math.abs(a.cx - b.cx) < 1e-4 && Math.abs(a.cy - b.cy) < 1e-4 && Math.abs(a.rx - b.rx) < 1e-4 && Math.abs(a.ry - b.ry) < 1e-4;
+  const followed = (p: Placed, k: number) => along(p, Math.max(1, Math.ceil(dist(p.from, p.seg.to) / ACROSS_STEP))).slice(k ? 1 : 0);
+  const done = new Set<Placed>();
+  for (const { c } of widths) {
+    for (const [a, b] of pairsOf(c.pieces)) {
+      const ia = round.some((r) => sameRef(r, a));
+      const ib = round.some((r) => sameRef(r, b));
+      if (ia === ib) continue;
+      const band = a.labels.find((l) => l !== 0 && b.labels.includes(l));
+      if (band === undefined) continue;
+      const past = (ia ? b : a).labels.find((l) => l !== band) ?? 0;
+      const { s: seg, contour } = nearestSegment(s.cut, ia ? a : b, 'arc');
+      const prim = centreOf(seg);
+      // The side's runs of arcs on its circle or ellipse, round the contour, each followed once.
+      const on = contour.map((x) => x.seg.kind === 'arc' && same(centreOf(x), prim));
+      const start = on.findIndex((x, k) => x && !on[(k - 1 + on.length) % on.length]);
+      const runs: Placed[][] = [];
+      if (on.every(Boolean)) runs.push(contour);
+      else if (start >= 0) {
+        for (let k = 0; k < contour.length; k++) {
+          const at = (start + k) % contour.length;
+          if (!on[at]) continue;
+          if (!on[(at - 1 + contour.length) % contour.length] || !runs.length) runs.push([]);
+          runs[runs.length - 1]!.push(contour[at]!);
+        }
+      }
+      const outlines = contoursOf(s.cut, band).map((ct) => ct.flatMap(followed));
+      const reach = Math.max(...ws);
+      for (const run of runs) {
+        if (done.has(run[0]!)) continue;
+        done.add(run[0]!);
+        const pts = run.flatMap(followed);
+        let walked = 0;
+        const at = pts.map((p, k) => (walked += k ? dist(p, pts[k - 1]!) : 0));
+        for (let k = 1; k + 1 < pts.length; k++) {
+          if (at[k]! < reach || at[pts.length - 1]! - at[k]! < reach) continue;
+          n++;
+          const p = pts[k]!;
+          const t = unit({ x: pts[k + 1]!.x - pts[k - 1]!.x, y: pts[k + 1]!.y - pts[k - 1]!.y });
+          const nrm = { x: -t.y, y: t.x };
+          const into = labelAt({ x: p.x + nrm.x * 2, y: p.y + nrm.y * 2 }) === band ? nrm : { x: -nrm.x, y: -nrm.y };
+          // The nearest crossing of the band's outlines straight across, and the way the outline runs there.
+          let best: { d: number; e: Point } | null = null;
+          for (const o of outlines) {
+            for (let i = 0; i + 1 < o.length; i++) {
+              const q = o[i]!;
+              const e = { x: o[i + 1]!.x - q.x, y: o[i + 1]!.y - q.y };
+              const den = cross(into, e);
+              if (Math.abs(den) < 1e-12) continue;
+              const r = { x: q.x - p.x, y: q.y - p.y };
+              const d = cross(r, e) / den;
+              const u = cross(r, into) / den;
+              if (u < 0 || u > 1 || d < 0.5 || d > 3 * reach) continue;
+              if (!best || d < best.d) best = { d, e };
+            }
+          }
+          if (!best || Math.abs(cross(t, unit(best.e))) > turn) continue;
+          // Its own other side: past it lies what lies past that side (the background, for a band's).
+          if (labelAt({ x: p.x + into.x * (best.d + 1.5), y: p.y + into.y * (best.d + 1.5) }) !== past) continue;
+          measured++;
+          miss = Math.max(miss, Math.min(...ws.map((w) => Math.abs(best!.d - w))));
+        }
+      }
+    }
+  }
+  return { miss, share: n ? measured / n : 1, n };
+}
+
 /** The width a solved document holds a width constraint to, and how far its pairs are from it: exactly where both sides are lines or circles, along curves where they aren't. */
 export interface WidthMiss {
   width: number;
@@ -153,8 +306,15 @@ export function widthMiss(s: SolveAndStack, c: PiecesOnly, held = s.held.filter(
       continue;
     }
     if (A.seg.kind === 'arc' && B.seg.kind === 'arc') {
-      const a = centreOf(A);
-      const b = centreOf(B);
+      let a = centreOf(A);
+      let b = centreOf(B);
+      // Both found on one circle: a ring moved onto a band by about its width lies with its hole where its outer edge
+      // was. Its two sides are the two circles round that centre.
+      if (Math.abs(a.rx - b.rx) < 1e-9 && dist({ x: a.cx, y: a.cy }, { x: b.cx, y: b.cy }) < 1e-9) {
+        const round = c.pieces[j]!.labels.filter((l) => l !== 0).flatMap((l) => contoursOf(s.cut, l).flat()).filter((x) => x.seg.kind === 'arc').map(centreOf).filter((x) => Math.abs(x.rx - x.ry) < 1e-9 && dist({ x: x.cx, y: x.cy }, { x: a.cx, y: a.cy }) < 1e-6);
+        const other = round.find((x) => Math.abs(x.rx - a.rx) > 1e-6);
+        if (other) [a, b] = [a, other];
+      }
       if (Math.abs(a.rx - a.ry) < 1e-9 && Math.abs(b.rx - b.ry) < 1e-9) {
         exact = Math.max(exact, dist({ x: a.cx, y: a.cy }, { x: b.cx, y: b.cy }));
         exactWidths.push(Math.abs(a.rx - b.rx));
