@@ -18,6 +18,7 @@ import {
   revertSuggestionStep,
   solveShapes,
   svgToDocument,
+  transformGeometry,
   typedToPath,
   validateDocument,
   type AcceptedSuggestion,
@@ -238,6 +239,9 @@ function maxDiff(a: unknown, b: unknown): number {
 
 const withoutVersion = (d: LogoDocument) => ({ ...d, version: '' });
 
+/** A document as another JavaScript engine might have fitted it: every outline 1e-11 px off this one's fit (#75). */
+const fittedElsewhere = (d: LogoDocument): LogoDocument => ({ ...d, shapes: d.shapes.map((s) => ({ ...s, geometry: transformGeometry(s.geometry, [1, 0, 0, 1, 1e-11, 1e-11]) })) });
+
 describe('solving the accepted suggestions', { timeout: 120_000 }, () => {
   it('gives the fit itself with none accepted', () => {
     expect(solveShapes(base, [])).toEqual(base);
@@ -346,6 +350,33 @@ describe('solving the accepted suggestions', { timeout: 120_000 }, () => {
     expect(maxDiff(solveShapes(plain, [flat]).shapes[1]!.geometry, plain.shapes[1]!.geometry)).toBeGreaterThan(0.1);
     const lettered = { ...plain, regions: [{ id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-2'], labelIds: [2] }] };
     expect(() => solveShapes(lettered, [flat])).toThrow(/would change shape 2, and suggestions leave lettering as it is/);
+    // So too on the letter as another engine might have fitted it.
+    expect(() => solveShapes(fittedElsewhere(lettered), [flat])).toThrow(/would change shape 2, and suggestions leave lettering as it is/);
+  });
+
+  it('takes suggestions on a version fitted elsewhere, its outlines apart in their last digits, keeping its lettering exactly as it is (#75)', () => {
+    // A letter with a block over its corner, so its stacked outline carries on under the block, and the slab beside them.
+    const inLetter = (x: number, y: number) => x >= 150 && x < 450 && y >= 150 && y < 450;
+    const inBlock = (x: number, y: number) => x >= 380 && x < 600 && y >= 380 && y < 700;
+    const here = fitted(labelMap((x, y) => (inBlock(x, y) ? 2 : inLetter(x, y) ? 1 : inSlab(x - 600, y) ? 3 : 0)));
+    const elsewhere = fittedElsewhere({ ...here, regions: [{ id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-1'], labelIds: [1] }] });
+    const letter = (d: LogoDocument) => d.shapes.find((s) => s.labelId === 1)!.geometry;
+    const apart = maxDiff(letter(elsewhere), letter(here));
+    expect(apart).toBeGreaterThan(0);
+    expect(apart).toBeLessThan(2e-11);
+
+    // Accepting a suggestion on the slab: its sides vertical, and the letter exactly as the version has it.
+    const upright = suggestion('a-upright', 'Made 2 lines vertical', { kind: 'direction', angle: 90, pieces: [ref([0, 3], 703, 300), ref([0, 3], 999, 300)] });
+    const accepted = acceptSuggestion(elsewhere, upright);
+    for (const at of [{ x: 703, y: 300 }, { x: 999, y: 300 }]) {
+      const { a, b } = lineNear(accepted, 3, at);
+      expect(Math.abs(a.x - b.x)).toBeLessThan(1e-9);
+    }
+    expect(letter(accepted)).toEqual(letter(elsewhere));
+    // Reverting it: the other outlines as this engine fits them, and the letter still as the version has it.
+    const reverted = revertSuggestion(accepted, upright.id);
+    expect(reverted.accepted).toBeUndefined();
+    expect(reverted.shapes).toEqual(here.shapes.map((s) => (s.labelId === 1 ? { ...s, geometry: letter(elsewhere) } : s)));
   });
 
   it('keeps constraints exact on a box the fit draws as a rectangle', () => {

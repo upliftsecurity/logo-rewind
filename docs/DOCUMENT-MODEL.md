@@ -710,7 +710,11 @@ gives. With none accepted they are the fit's own. A whole shape solving
 moved stays a `rect` or `roundedRect` only where its solved outline lies on
 one; otherwise it becomes a path, so every constraint still holds. The
 lettering doesn't change: its outlines, stacked and cut, stay exactly as
-they are. The shapes are stacked
+they are. Whether the set would change them is judged on the outlines
+solving draws with the document's own set and with the set, so a version
+fitted by another JavaScript engine, whose outlines differ from this one's
+in their last digits, takes suggestions as one fitted here does (#75). The
+shapes are stacked
 again, on the label map as the solved outlines draw it: the fitted map, with
 the pixels whose centres the solved outlines give to another shape than the
 fitted outlines do drawn afresh, each the solved outlines' shape. So is a

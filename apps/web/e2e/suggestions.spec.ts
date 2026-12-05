@@ -12,16 +12,14 @@
 //
 // Node's fit of the browser's shape-label map isn't the browser's to the
 // last digit: on the eye they differ by up to 7e-12 px, and on the knot one
-// straight edge is split at another point along the line. Solving refuses a
-// document whose lettering its own fit doesn't give exactly (#75), so Node
-// solves the browser's version with its outlines as Node fits them
-// (nodeFitted), and what the browser makes is compared with Node's as drawn.
+// straight edge is split at another point along the line. So Node solves
+// the browser's version as it is, and what the browser makes is compared
+// with Node's as drawn.
 import { expect, test, type Page } from '@playwright/test';
 import { createCanvas, Path2D as NodePath2D, type SKRSContext2D } from '@napi-rs/canvas';
 import {
   acceptSuggestion,
   findSuggestions,
-  fitAndStack,
   localBounds,
   parsePathData,
   prepareImage,
@@ -85,7 +83,6 @@ for (const id of fixtureIds()) {
     await expect(page.getByTestId('suggestions')).toHaveAttribute('data-state', 'idle');
     const finding = [await timedFind(page)];
     const repainted = await openDocument(page);
-    const inNode = nodeFitted(repainted);
     const pictureBefore = await canvasImage(page, 'image');
 
     // The panel lists what Node finds on the same version, numbered, by kind, with their conflicts.
@@ -103,7 +100,7 @@ for (const id of fixtureIds()) {
     await expect(page.locator('[data-testid=preview] figure')).toHaveCount(2);
     await expect(page.getByTestId('preview-description')).toHaveText(s.description);
     await expect(page.getByTestId('image')).toBeHidden();
-    await previewsAsNode(page, id, inNode, s);
+    await previewsAsNode(page, id, repainted, s);
 
     // Accepting it, from the preview: Node's accepted document, the panel marking it accepted and blocking what it conflicts with.
     const accepting = [await timedClick(page, '[data-testid=preview-accept]', exactly(s.label))];
@@ -111,7 +108,7 @@ for (const id of fixtureIds()) {
     await expect(page.getByTestId('preview')).toHaveCount(0);
     const accepted = await openDocument(page);
     expect(accepted.accepted).toEqual([acceptedPart(s)]);
-    const acceptedInNode = acceptSuggestion(inNode, acceptedPart(s));
+    const acceptedInNode = acceptSuggestion(repainted, acceptedPart(s));
     await drawnAsInNode(page, acceptedInNode, 'gradient');
     await listsAsNode(page, accepted);
     const blocked = await page.locator('[data-testid=suggestion]:has([data-testid=suggestion-accept]:disabled)').evaluateAll((li) => li.map((l) => l.getAttribute('data-suggestion')));
@@ -151,12 +148,6 @@ for (const id of fixtureIds()) {
     expect(Math.min(...accepting), runs).toBeLessThanOrEqual(SOLVE_TIME_SHARE * sep);
     expect(Math.min(...reverting), runs).toBeLessThanOrEqual(SOLVE_TIME_SHARE * sep);
   });
-}
-
-/** A version the browser made, its shapes' outlines as Node fits its shape-label map (see the top of this file). */
-function nodeFitted(doc: LogoDocument): LogoDocument {
-  const fitted = new Map(fitAndStack(doc).stacked.shapes.map((sh) => [sh.labelId, sh.geometry]));
-  return { ...doc, shapes: doc.shapes.map((sh) => (sh.labelId !== undefined && fitted.has(sh.labelId) ? { ...sh, geometry: fitted.get(sh.labelId)! } : sh)) };
 }
 
 const exactly = (label: string) => new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
