@@ -141,17 +141,24 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
   const labelOf = new Map(doc.shapes.map((s) => [s.id, s.labelId]));
   const glows = doc.glows ?? [];
   const groups = glows.map((g) => g.shapeIds.map((id) => labelOf.get(id)).filter((l): l is number => l !== undefined));
-  // The visible outlines as they are, and solved with the set.
-  const before = fitOutlines(layer, edges, undefined, undefined, { solve: solveInput(doc) });
-  const after = fitOutlines(layer, edges, solvedStackOrder(doc), undefined, { solve: solveInput(doc, accepted), groups });
-  // Lettering stays exactly as it is: its outline as solving with the
-  // document's own set draws it, and its stacked outline as the document has it.
+  // The outlines solved with the set.
+  const order = solvedStackOrder(doc);
+  const after = fitOutlines(layer, edges, order, undefined, { solve: solveInput(doc, accepted), groups });
+  // Lettering stays exactly as the document has it, and a set that would
+  // change it is refused. Its outlines may have been fitted by another
+  // JavaScript engine, which draws them differently in the last digits
+  // (#75), so they are judged against what this run draws without the set:
+  // its visible outline, and its stacked outline where the document's isn't
+  // this run's exactly, solved with the document's own set and stacking order.
   const lettering = solveInput(doc).fixedLabels!;
   const same = (a: Geometry | undefined, b: Geometry | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  const asStored = doc.shapes.every((s) => s.labelId === undefined || !lettering.has(s.labelId) || same(after.stacked.get(s.labelId), s.geometry));
+  // The outlines as they are: visible, and stacked where lettering needs it.
+  const before = fitOutlines(layer, edges, asStored ? undefined : order, undefined, { solve: solveInput(doc) });
   for (const s of doc.shapes) {
     const l = s.labelId;
     if (l === undefined || !lettering.has(l)) continue;
-    if (!same(after.cut.get(l), before.cut.get(l)) || !same(after.stacked.get(l), s.geometry)) throw new SolveError(`That would change shape ${l}, and suggestions leave lettering as it is.`);
+    if (!same(after.cut.get(l), before.cut.get(l)) || !same(after.stacked.get(l), asStored ? s.geometry : before.stacked.get(l))) throw new SolveError(`That would change shape ${l}, and suggestions leave lettering as it is.`);
   }
 
   // Each shape's paint follows its visible outline's box.
@@ -177,7 +184,10 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
     return logo ? { ...moved, paint: { kind: 'gradient', gradient: ownGradientFromLogoSpace(geometry, logo) }, flat: v.flat } : moved;
   };
   const on = (outlines: Map<number, Geometry>) => doc.shapes.map((s) => (maps.has(s.id) ? paintedOn(s, outlines.get(s.labelId!)!) : s));
-  const shapes = on(after.stacked);
+  // Lettering on the outline the document has.
+  const kept = new Map(after.stacked);
+  for (const s of doc.shapes) if (s.labelId !== undefined && lettering.has(s.labelId)) kept.set(s.labelId, s.geometry);
+  const shapes = on(kept);
   // Each shared gradient with the visible outlines of the shapes and glows it paints; a mirrored glow's as mirrored, in its glow's box.
   const gradients = doc.gradients.map((sg) => {
     const users = doc.shapes.filter((s) => s.paint.kind === 'shared' && s.paint.gradientId === sg.id && s.labelId !== undefined);

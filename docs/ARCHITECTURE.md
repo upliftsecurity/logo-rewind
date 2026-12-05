@@ -264,7 +264,8 @@ connector) gets the same results.
   symmetry is measured on the outlines alone (`measure/symmetry.ts`), the line or centre
   found from them, the stretches the solve kept as fitted left out when
   given. The test logos are solved with hand-written suggestions in Node
-  (`packages/fixtures/test/solve.test.ts`), against the limits in
+  (`packages/fixtures/test/solved.ts`, which the `solve*.test.ts` files
+  next to it run, each on some of the logos), against the limits in
   `packages/fixtures/src/solve.ts` and, for symmetries, the places #7 says
   have no partner and how much the solve may keep as fitted
   (`packages/fixtures/src/symmetry.ts`); widths, corners, centres moved
@@ -510,8 +511,7 @@ no DOM or canvas globals exist while the engine works.
   accepting and then reverting each make a version drawn as Node's steps
   draw it, the reverted one the version before accepting and drawn as it,
   and that finding, accepting and reverting each take no longer than
-  separating. Node solves the browser's version with its outlines as Node
-  fits them, since the two fits differ in their last digits (#75).
+  separating.
 - **Comparing versions.** Marking two versions in the history panel shows
   them side by side, or one over the other at an adjustable opacity or as
   differences only. Both are drawn on the opened image's frame: each
@@ -649,8 +649,13 @@ npm run dev -w @logo-rewind/web   # the app, with the test logos, at http://loca
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
 The tests are split four ways with Vitest's `--shard`, each part a job of its
 own (`tests 1/4` to `tests 4/4`): on GitHub's 2-core runners Vitest runs one
-test file at a time, and the whole suite took over an hour in one job. The
-first part also runs the license check, the engine import check, typechecking
-and the build. A last job, `check`, passes only when all four parts passed, so
-one check stands for them all. The `browser` job installs Chromium and Firefox
-and runs the browser tests.
+test file at a time, and the whole suite took over an hour in one job.
+`--shard` gives each part an equal number of test files, picked by a hash of
+their paths rather than by how long they take, so no one file should take
+much longer than the others: the fixtures' solve tests are three files, each
+on some of the test logos (`SOLVE_FILES` in
+`packages/fixtures/test/solved.ts`). The first part also runs the license
+check, the engine import check, typechecking and the build. A last job,
+`check`, passes only when all four parts passed, so one check stands for them
+all. The `browser` job installs Chromium and Firefox and runs the browser
+tests.
