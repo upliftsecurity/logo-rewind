@@ -5,13 +5,16 @@
 // and file bytes move rather than copy (transferables). Engine work that draws
 // SVG asks the page to draw it (RasterRequest), since a worker can't.
 import type {
+  AcceptedSuggestion,
   AppIconSize,
   Color,
+  FillRule,
   JsonValue,
   RgbaImage,
   SmallSizeVersion,
   SmallSizeWarning,
   SolidPaint,
+  Suggestion,
   SvgVersion,
   TabColor,
   TabMode,
@@ -55,7 +58,43 @@ export type WorkerRequest =
   /** A version as a clean SVG for editors. */
   | { id: number; type: 'export-svg'; timeline: string; version: VersionId; svg: SvgVersion }
   /** A version's favicon set, made with the choices given. */
-  | { id: number; type: 'favicon'; timeline: string; version: VersionId; choices: FaviconChoices };
+  | { id: number; type: 'favicon'; timeline: string; version: VersionId; choices: FaviconChoices }
+  /** A version's suggestions: those found on it and those it has accepted. */
+  | { id: number; type: 'suggestions'; timeline: string; version: VersionId }
+  /** What accepting one of a version's suggestions, by id, would make of it. */
+  | { id: number; type: 'preview'; timeline: string; version: VersionId; suggestion: string };
+
+/**
+ * A version's suggestions (upliftsecurity/logo-rewind#7): those found on it,
+ * in the order the panel lists them, accepted ones among them, and the
+ * suggestions it has accepted.
+ */
+export interface SuggestionList {
+  found: Suggestion[];
+  accepted: AcceptedSuggestion[];
+}
+
+/** A shape a previewed suggestion changes: its number, and its visible outline as it is and as accepting would make it, as SVG path data in logo coordinates. */
+export interface PreviewShape {
+  label: number;
+  fillRule: FillRule;
+  now: string;
+  after: string;
+}
+
+/** A preview as the page drew it, for the browser tests (the fixtures build only): its shapes, and the map from logo coordinates to the canvas's pixels. */
+export interface TestPreview {
+  suggestion: string;
+  matrix: [number, number, number, number, number, number];
+  shapes: PreviewShape[];
+}
+
+/**
+ * What accepting a suggestion would make of a version: the outlines of the
+ * shapes it changes, and the logo's shapes as SVG, as a picture's `svg`; or,
+ * where accepting it stops, why.
+ */
+export type SuggestionPreview = { suggestion: string; shapes: PreviewShape[]; svg: string } | { suggestion: string; stops: string };
 
 /** What the visitor picks for a favicon set; see the engine's FaviconOptions. */
 export interface FaviconChoices {
@@ -166,6 +205,8 @@ export type WorkerResponse =
   | { id: number; type: 'logos'; logos: Logos }
   | { id: number; type: 'svg'; text: string }
   | { id: number; type: 'favicon'; favicon: FaviconExport }
+  | { id: number; type: 'suggestions'; suggestions: SuggestionList }
+  | { id: number; type: 'preview'; preview: SuggestionPreview }
   | { id: number; type: 'error'; message: string };
 
 /**

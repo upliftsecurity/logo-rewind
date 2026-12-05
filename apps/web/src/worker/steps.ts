@@ -2,12 +2,14 @@
 // here; the test steps come in only in the dev server and the fixtures build.
 import {
   StepRegistry,
+  acceptSuggestionStep,
   fitStep,
   flagLetteringStep,
   mergeShapesStep,
   paintGradientStep,
   paintSolidStep,
   repaintStep,
+  revertSuggestionStep,
   separateStep,
   setFlatColorStep,
   splitShapeStep,
@@ -22,8 +24,8 @@ const vtracer = new TracerLoader();
 
 export function createRegistry(): StepRegistry {
   // Separation, the corrections to it the user makes on the shape map, tracing its shapes,
-  // fitting their outlines, flagging lettering by hand, repainting the shapes, and
-  // painting them by hand.
+  // fitting their outlines, flagging lettering by hand, repainting the shapes,
+  // painting them by hand, and accepting and reverting suggestions.
   const registry = new StepRegistry()
     .register(separateStep)
     .register(mergeShapesStep)
@@ -35,7 +37,9 @@ export function createRegistry(): StepRegistry {
     .register(repaintStep)
     .register(paintSolidStep)
     .register(paintGradientStep)
-    .register(setFlatColorStep);
+    .register(setFlatColorStep)
+    .register(acceptSuggestionStep)
+    .register(revertSuggestionStep);
   for (const kind of TEST_STEPS) registry.register(kind);
   return registry;
 }

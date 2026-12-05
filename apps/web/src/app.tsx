@@ -11,10 +11,13 @@ import { IconsView } from './icons-view.tsx';
 import { detectPlatform, historyKey, inTextField } from './keys.ts';
 import { LogoList } from './logo-list.tsx';
 import { drawPicture, pictureLayer } from './picture.ts';
+import { PreviewView } from './preview-view.tsx';
 import { HISTORY_CAP, type FaviconExport, type History, type ImageFormat, type ImageInfo, type Logos } from './protocol.ts';
 import { capSize } from './saving-note.ts';
 import { ShapeMapOverlay, ShapeTools, ShapesOverlay } from './shape-tools.tsx';
 import { SmallSizePanel } from './small-size-panel.tsx';
+import { acceptParams, revertParams, suggestionRows } from './suggestions.ts';
+import { SuggestionsPanel, type SuggestionsState } from './suggestions-panel.tsx';
 import { TestStepsMenu } from './test-steps-menu.tsx';
 
 /** The test logos and test steps are offered in development and the fixtures build, never in production (see vite.config.ts). */
@@ -70,6 +73,15 @@ export function App() {
   /** Whether they are repainted too, so they have a flat version and can be painted by hand; and whether the picture shows it. */
   const repainted = useMemo(() => history !== null && madeBy(history.versions, history.current, 'repaint'), [history]);
   const [flat, setFlat] = useState(false);
+  /**
+   * The current version's suggestions, once it is repainted, and the one
+   * previewed, by id. They are found once the visitor asks, and from then on
+   * for each repainted version of that logo: finding takes seconds, and other
+   * requests wait for it.
+   */
+  const [finding, setFinding] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<{ timeline: string; version: VersionId; state: SuggestionsState } | null>(null);
+  const [previewing, setPreviewing] = useState<string | null>(null);
   // The latest history, for the keyboard listener; how many requests are out.
   const latest = useRef<History | null>(null);
   latest.current = history;
@@ -80,6 +92,34 @@ export function App() {
   }, []);
 
   const refreshLogos = () => engine.logos().then(setLogos, () => undefined);
+
+  // A repainted version's suggestions, found in the worker when it is shown, once the visitor has asked.
+  useEffect(() => {
+    if (!history || !repainted || finding !== history.timeline) return;
+    const { timeline, current: version } = history;
+    let live = true;
+    setSuggestions({ timeline, version, state: { kind: 'finding' } });
+    engine.suggestions(timeline, version).then(
+      (list) => live && setSuggestions({ timeline, version, state: { kind: 'listed', list } }),
+      (e: unknown) => live && setSuggestions({ timeline, version, state: { kind: 'error', message: message(e) } }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [history?.timeline, history?.current, repainted, finding]);
+  /** The current version's suggestions, being found until they are once asked for, and the row of the one previewed. */
+  const suggesting: SuggestionsState | null =
+    history && repainted
+      ? finding !== history.timeline
+        ? { kind: 'idle' }
+        : suggestions?.timeline === history.timeline && suggestions.version === history.current
+          ? suggestions.state
+          : { kind: 'finding' }
+      : null;
+  const previewRow = useMemo(() => {
+    if (suggesting?.kind !== 'listed' || previewing === null) return null;
+    return suggestionRows(suggesting.list).groups.flatMap((g) => g.rows).find((r) => r.suggestion.id === previewing && !r.accepted) ?? null;
+  }, [suggesting, previewing]);
 
   /** Shows a history; another logo's clears the marks for comparing and shows it with its gradients, and another version clears the shapes selected. */
   function showHistory(h: History | null) {
@@ -96,6 +136,7 @@ export function App() {
     setSelected([]);
     setCutting(false);
     setChosen([]);
+    setPreviewing(null);
   }
 
   /** Runs a step on the current version, saying `status` while it runs. */
@@ -278,12 +319,25 @@ export function App() {
               />
             ) : (
               <>
-                {icons && <IconsView favicon={icons} />}
-                {/* Hidden, not removed, while the icons are shown: it keeps its SVG to compare and its small-size check. */}
+                {previewRow ? (
+                  <PreviewView
+                    key={`${history.timeline}/${history.current}/${previewRow.suggestion.id}`}
+                    history={history}
+                    suggestion={previewRow.suggestion}
+                    engine={engine}
+                    rasterizer={rasterizer}
+                    canAccept={busy === null && previewRow.blockedBy.length === 0}
+                    onAccept={() => runStep('Accepting…', 'accept-suggestion', acceptParams(previewRow.suggestion))}
+                    onClose={() => setPreviewing(null)}
+                  />
+                ) : (
+                  icons && <IconsView favicon={icons} />
+                )}
+                {/* Hidden, not removed, while a preview or the icons are shown: it keeps its SVG to compare and its small-size check. */}
                 <ImageView
                   history={history}
                   key={history.timeline}
-                  hidden={icons !== null}
+                  hidden={previewRow !== null || icons !== null}
                   selected={selected}
                   cutting={cutting}
                   chosen={chosen}
@@ -320,6 +374,18 @@ export function App() {
                 onPaint={(gradient) => runStep('Painting…', gradient ? 'paint-gradient' : 'paint-solid', { shapes: chosen })}
                 onFlatColor={(color) => runStep('Painting…', 'set-flat-color', { shapes: chosen, color })}
               />
+              {suggesting && (
+                <SuggestionsPanel
+                  version={history.current}
+                  state={suggesting}
+                  previewing={previewing}
+                  busy={busy !== null}
+                  onFind={() => setFinding(history.timeline)}
+                  onPreview={setPreviewing}
+                  onAccept={(s) => runStep('Accepting…', 'accept-suggestion', acceptParams(s))}
+                  onRevert={(a) => runStep('Reverting…', 'revert-suggestion', revertParams(a))}
+                />
+              )}
               <HistoryPanel
                 history={history}
                 platform={platform}
