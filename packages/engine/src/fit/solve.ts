@@ -11,8 +11,9 @@
 // ellipses by least squares (Levenberg–Marquardt), the shared radii and
 // centres solved with all of them. The knots at their ends move onto them:
 // where two meet, to where they cross; next to a line or arc the fit drew
-// itself, to where it crosses that; otherwise to the nearest point. The
-// curves between are fitted again from the knots that moved (draw.ts).
+// itself, to where it crosses that; otherwise to the nearest point. A curve
+// beside a knot that moved carries the move along its outline, easing back
+// onto its own pixels, and is fitted again from the knot (draw.ts).
 import { IDENTITY, applyToPoint, invert, multiply } from '../model/matrix.ts';
 import type { CentredConstraint, Constraint, Matrix, MissingGapConstraint, PieceRef, Point, SymmetryConstraint } from '../model/types.ts';
 import { holdCorners } from './corners.ts';
@@ -33,6 +34,8 @@ export const SOLVE = {
   SLIDE: 4 * FIT.CORNER_MOVE,
   /** The sine of the least angle at which a knot is moved to where a solved line crosses another line through it (20°). */
   CROSS: Math.sin((20 * Math.PI) / 180),
+  /** A curve beside a knot solving moved carries the move back onto its own pixels over this many times as far as the knot moved (carryMoves). */
+  CARRY: 30,
   /** Least-squares iterations at most. */
   ITERATIONS: 200,
 };
@@ -870,7 +873,17 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
     centres,
     ons.map(({ ci, n }) => ({ n, target: () => ontoTarget(g, work, problem, ci, curveOf, curves, widths) })),
   );
-  const dirty = place(g, work, features, smooth, curves, problem.rails);
+  // A width's sides drawn as curves keep to the other side next (widths.ts): moved knots don't carry them first.
+  const keptToWidth = new Set<Piece>();
+  problem.constraints.forEach(({ constraint: con, pieces }) => {
+    if (con.kind !== 'width') return;
+    for (let j = 0; j + 1 < pieces.length; j += 2) {
+      const pair = [pieces[j]!, pieces[j + 1]!];
+      if (pair.every((p) => curveOf.has(p.key))) continue;
+      for (const p of pair) if (!curveOf.has(p.key)) keptToWidth.add(pieceOf(p.key));
+    }
+  });
+  const dirty = place(g, work, features, smooth, curves, keptToWidth, problem.rails);
   // Sides drawn as curves keep the width to the other side; then corners.
   const held: HeldStretch[] = [];
   problem.constraints.forEach(({ constraint: con, pieces, follow }, ci) => {
@@ -1476,10 +1489,12 @@ function solveRoundSet(curves: Solved[], round: { c: Solved; n: number }[], radi
 /**
  * The constrained pieces on their curves (each mapped as tied), and the knots
  * at their ends moved onto them (see the top of this file), with the
- * directions curves leave them in. A knot at a junction with a rail stays on
- * it. Returns the chains whose drawing changed.
+ * directions curves leave them in, and the curves beside a knot that moved
+ * carried with it, except those a width keeps to the other side
+ * (carryMoves). A knot at a junction with a rail stays on it. Returns the
+ * chains whose drawing changed.
  */
-function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, curves: Solved[], rails?: Map<number, Line>): Set<number> {
+function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, curves: Solved[], keptToWidth: ReadonlySet<Piece>, rails?: Map<number, Line>): Set<number> {
   const dirty = new Set<number>();
   // Each piece's own line, circle or ellipse, and which curve and image it is.
   const primOf = new Map<Piece, { prim: Prim; id: string }>();
@@ -1565,6 +1580,8 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
       e.knots.push({ c, knot, fixed: own });
     });
   });
+  // The knots that moved, by chain: where each was, and the direction it had there.
+  const moved = new Map<number, Map<Knot, { from: Point; tangent: Point | null }>>();
   for (const [id, e] of meetings) {
     const rail = id.startsWith('j') ? rails?.get(Number(id.slice(1))) : undefined;
     if (!e.fixed.size) continue;
@@ -1598,7 +1615,11 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
       to ??= project(P, e.at);
     }
     for (const { c, knot, fixed } of e.knots) {
-      if (knot.pos.x !== to.x || knot.pos.y !== to.y) dirty.add(c);
+      if (knot.pos.x !== to.x || knot.pos.y !== to.y) {
+        dirty.add(c);
+        // Where the outline passes smoothly, the curve beyond goes with it; at a corner it may turn as it will.
+        if (!knot.corner && knot.tangent) (moved.get(c) ?? moved.set(c, new Map()).get(c)!).set(knot, { from: knot.pos, tangent: knot.tangent });
+      }
       knot.pos = to;
       // A curve leaves a constrained piece in its direction.
       if (fixed !== undefined && !knot.corner && knot.tangent) {
@@ -1633,5 +1654,77 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
     to.knot.tangent = flip ? { x: -from.knot.tangent!.x, y: -from.knot.tangent!.y } : from.knot.tangent;
     dirty.add(to.c);
   }
+  for (const [c, moves] of moved) carryMoves(g, work[c]!, c, moves, keptToWidth);
   return dirty;
+}
+
+/**
+ * A chain's pieces drawn as curves, carried with the knots at their ends
+ * that solving moved (place): near a knot, the outline moved as the knot
+ * moved and turned as its direction turned, all of that at the knot and
+ * none SOLVE.CARRY times as far along the outline as the knot moved, or at
+ * the piece's far end where that is nearer, easing smoothly between; and the
+ * knot's own sample moved with it. Fitted again from them (draw.ts), the
+ * curve leaves the knot as it left it on the fit, without a sharp turn back
+ * to the pixels the knot left. A width's side drawn as curves
+ * (`keptToWidth`) isn't carried: widths.ts keeps it to the other side next,
+ * and carrying it first would move it off the width, where the width no
+ * longer holds it.
+ */
+function carryMoves(g: BoundaryGraph, cw: ChainWork, c: number, moves: ReadonlyMap<Knot, { from: Point; tangent: Point | null }>, keptToWidth: ReadonlySet<Piece>): void {
+  const K = cw.knots.length;
+  const count = g.chains[c]!.closed ? K : K - 1;
+  // Each moved knot's outline as it moves it: from where it was to where it is, turned as its direction turned.
+  const rigid = new Map<Knot, { by: number; at: (p: Point) => Point }>();
+  for (const [knot, { from, tangent }] of moves) {
+    const t = knot.tangent;
+    const turn = tangent && t && dot(tangent, t) > 0 ? Math.atan2(cross(tangent, t), dot(tangent, t)) : 0;
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    rigid.set(knot, {
+      by: dist(from, knot.pos),
+      at: (p) => ({ x: knot.pos.x + cos * (p.x - from.x) - sin * (p.y - from.y), y: knot.pos.y + sin * (p.x - from.x) + cos * (p.y - from.y) }),
+    });
+  }
+  // All of a move at its knot, none from `reach` on, easing so that at both ends the outline keeps its direction and how it bends.
+  const ease = (t: number) => (t >= 1 ? 0 : 1 - t * t * t * (10 - 15 * t + 6 * t * t));
+  const shift = new Map<number, Point>();
+  const add = (k: number, knot: Knot, f: number) => {
+    if (f <= 0) return;
+    const p = cw.samples[k]!;
+    const to = rigid.get(knot)!.at(p);
+    const had = shift.get(k) ?? { x: 0, y: 0 };
+    shift.set(k, { x: had.x + (to.x - p.x) * f, y: had.y + (to.y - p.y) * f });
+  };
+  const carried = new Set<Knot>();
+  for (let i = 0; i < count; i++) {
+    const piece = cw.pieces[i]!;
+    if (piece.fixed !== undefined || drawnShape(piece) !== null || keptToWidth.has(piece)) continue;
+    const p = cw.knots[i]!;
+    const q = cw.knots[(i + 1) % K]!;
+    if (!moves.has(p) && !moves.has(q)) continue;
+    const idx = between(cw, p, q);
+    // How far along the outline each sample lies from where p was.
+    const along: number[] = [];
+    let s = 0;
+    let last = moves.get(p)?.from ?? p.pos;
+    for (const k of idx) {
+      s += dist(last, cw.samples[k]!);
+      along.push(s);
+      last = cw.samples[k]!;
+    }
+    const total = s + dist(last, moves.get(q)?.from ?? q.pos);
+    const ends: [Knot, (j: number) => number][] = [
+      [p, (j) => along[j]!],
+      [q, (j) => total - along[j]!],
+    ];
+    for (const [knot, from] of ends) {
+      if (!moves.has(knot)) continue;
+      carried.add(knot);
+      const reach = Math.min(total, SOLVE.CARRY * rigid.get(knot)!.by);
+      if (reach > 0) idx.forEach((k, j) => add(k, knot, ease(from(j) / reach)));
+    }
+  }
+  // A knot's own sample, where it has one, is where its outline starts from (draw.ts).
+  for (const knot of carried) if (knot.junction < 0 && Number.isInteger(knot.k)) add(knot.k, knot, 1);
+  for (const [k, d] of shift) cw.samples[k] = { x: cw.samples[k]!.x + d.x, y: cw.samples[k]!.y + d.y };
 }

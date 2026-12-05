@@ -181,7 +181,11 @@ connector) gets the same results.
   (as far off as twice the curves moved from the knot, and a few pixels
   more), and the curves between are fitted again (`draw.ts`); two lines less
   than 20° apart don't move a knot to where they cross, but onto the solved
-  one.
+  one. Where the outline passes a moved knot smoothly, the curve beyond is
+  carried with it first: moved and turned as the knot moved and turned,
+  easing back onto its own pixels over 30 times as far as the knot moved, so
+  it leaves the knot as it did on the fit. A width's side drawn as curves
+  isn't carried there: it keeps to the other side next, as below.
   Widths (`fit/widths.ts`) hold two lines parallel and two circles
   concentric in the solve itself; a side drawn as curves keeps the width
   after it, its facing samples moved onto the other side carried out by the

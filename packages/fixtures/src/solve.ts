@@ -430,6 +430,92 @@ export function constraintMiss(cut: LogoDocument, c: Exclude<Constraint, Symmetr
 }
 
 /**
+ * Degrees: fitted again, the outline near a line's moved end may turn more
+ * sharply than it did on the fit by up to this much, as fitting the curve
+ * beyond within the 2 px a straight run's end lets it keep to leaves it free
+ * to (#66; the engine's band test allows the same).
+ */
+export const REFIT_TURN = 1;
+
+/** A closed contour as points along it, and where each segment starts among them. */
+function flatten(start: Point, segs: readonly Segment[]): { pts: Point[]; starts: number[] } {
+  const pts: Point[] = [start];
+  const starts: number[] = [];
+  let from = start;
+  for (const seg of segs) {
+    starts.push(pts.length - 1);
+    const arc = seg.kind === 'arc' ? arcToCenter(from, seg) : null;
+    for (let k = 1; k <= 400; k++) {
+      const t = k / 400;
+      const u = 1 - t;
+      if (seg.kind === 'cubic') pts.push({ x: u * u * u * from.x + 3 * u * u * t * seg.c1.x + 3 * u * t * t * seg.c2.x + t * t * t * seg.to.x, y: u * u * u * from.y + 3 * u * u * t * seg.c1.y + 3 * u * t * t * seg.c2.y + t * t * t * seg.to.y });
+      else if (arc) {
+        const a = arc.startAngle + arc.sweepAngle * t;
+        const r = (arc.rotation * Math.PI) / 180;
+        const [x, y] = [arc.rx * Math.cos(a), arc.ry * Math.sin(a)];
+        pts.push({ x: arc.cx + x * Math.cos(r) - y * Math.sin(r), y: arc.cy + x * Math.sin(r) + y * Math.cos(r) });
+      } else pts.push({ x: from.x + (seg.to.x - from.x) * t, y: from.y + (seg.to.y - from.y) * t });
+    }
+    from = seg.to;
+  }
+  return { pts, starts };
+}
+
+/** The point `s` px along a closed contour's points from point i, back where s is negative. */
+function alongContour(pts: Point[], i: number, s: number): Point {
+  const n = pts.length - 1;
+  const way = s < 0 ? -1 : 1;
+  let left = Math.abs(s);
+  for (let j = i; ; ) {
+    const k = (j + way + n) % n;
+    const d = Math.hypot(pts[k]!.x - pts[j]!.x, pts[k]!.y - pts[j]!.y);
+    if (d >= left) return { x: pts[j]!.x + ((pts[k]!.x - pts[j]!.x) * left) / d, y: pts[j]!.y + ((pts[k]!.y - pts[j]!.y) * left) / d };
+    left -= d;
+    j = k;
+  }
+}
+
+/**
+ * Where a shape's outline runs from a line into a cubic, or from a cubic
+ * into a line, nearest a point: the line's end, and the sharpest turn the
+ * outline makes there, in degrees, between successive 2 px stretches within
+ * 12 px of it either way (#66).
+ */
+export function turnIntoCurve(doc: LogoDocument, label: number, near: Point): { at: Point; turn: number } {
+  const shape = doc.shapes.find((s) => s.labelId === label);
+  const g = shape ? typedToPath(shape.geometry) : null;
+  let best: { at: Point; turn: number } | null = null;
+  for (const c of g?.kind === 'path' ? g.contours : []) {
+    const segs: Segment[] = [...c.segments];
+    const last = segs[segs.length - 1]!.to;
+    if (last.x !== c.start.x || last.y !== c.start.y) segs.push({ kind: 'line', to: c.start });
+    const { pts, starts } = flatten(c.start, segs);
+    segs.forEach((seg, i) => {
+      if (seg.kind !== 'line') return;
+      const ends: [number, Segment][] = [
+        [starts[(i + 1) % segs.length]!, segs[(i + 1) % segs.length]!],
+        [starts[i]!, segs[(i - 1 + segs.length) % segs.length]!],
+      ];
+      for (const [k, other] of ends) {
+        const at = pts[k]!;
+        if (other.kind !== 'cubic' || (best && Math.hypot(at.x - near.x, at.y - near.y) >= Math.hypot(best.at.x - near.x, best.at.y - near.y))) continue;
+        const ps: Point[] = [];
+        for (let s = -12; s <= 12; s += 2) ps.push(alongContour(pts, k, s));
+        let turn = 0;
+        for (let j = 0; j + 2 < ps.length; j++) {
+          const a = Math.atan2(ps[j + 1]!.y - ps[j]!.y, ps[j + 1]!.x - ps[j]!.x);
+          const b = Math.atan2(ps[j + 2]!.y - ps[j + 1]!.y, ps[j + 2]!.x - ps[j + 1]!.x);
+          turn = Math.max(turn, Math.abs(((((b - a) * 180) / Math.PI + 540) % 360) - 180));
+        }
+        best = { at, turn };
+      }
+    });
+  }
+  if (!best) throw new Error(`No line runs into a curve near (${near.x}, ${near.y})`);
+  return best;
+}
+
+/**
  * The unsolved fit's label map, its frame widened to hold a solved logo's:
  * where the solved map has a shape beyond the unsolved map's box, a pixel at
  * each corner of the box holding both, of a label beside it or any, so the
