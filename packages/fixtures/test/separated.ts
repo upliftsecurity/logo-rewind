@@ -9,8 +9,6 @@ import { SEPARATION_CORRECTIONS, labelAt, separationLabels } from '../src/separa
 export interface Separation {
   doc: LogoDocument;
   manifest: FixtureManifest;
-  /** How long separating took, ms. */
-  ms: number;
 }
 
 const separated = new Map<string, Separation>();
@@ -21,9 +19,7 @@ export function separation(id: string): Separation {
     const f = loadFixture(id);
     const doc = createDocument(f.image, id);
     opened.set(id, doc);
-    let out!: LogoDocument;
-    const ms = timed(() => (out = separate(doc)));
-    s = { doc: out, manifest: f.manifest, ms };
+    s = { doc: separate(doc), manifest: f.manifest };
     separated.set(id, s);
   }
   return s;
@@ -36,27 +32,28 @@ export function timed(run: () => unknown): number {
   return performance.now() - t0;
 }
 
-/** How many times each timing check runs a step and separation. */
+/** How many rounds each timing check runs. */
 export const TIMED_ROUNDS = 3;
 
 /**
- * A step's time and separation's for a logo, ms, each the fastest of
- * TIMED_ROUNDS runs. The first runs are the ones the tests already made
- * (`first`, and separation(id)'s); the rest are taken in turn, separating
- * and then the step (`again`, which times one more run of it), so load from
- * other test files running alongside slows both alike. A timing check
- * compares the two at the share it always has: one slow run no longer
- * decides it.
+ * A step's time and separation's for a logo, ms, from the best of
+ * TIMED_ROUNDS rounds. Each round separates the logo and then runs the step
+ * (`run`, which times one run of it), back to back, so load from other test
+ * files running alongside slows both alike. The round where the step took
+ * the smallest share of separating's time is the one returned. A time is
+ * never set against one from another round: under load, separating a logo
+ * has taken three times as long as it did minutes before (#94).
  */
-export function fastestRuns(id: string, first: number, again: () => number): { step: number; separating: number } {
-  const steps = [first];
-  const separating = [separation(id).ms];
+export function bestRound(id: string, run: () => number): { step: number; separating: number } {
+  separation(id); // opens the logo, once per test file
   const doc = opened.get(id)!;
-  for (let round = 1; round < TIMED_ROUNDS; round++) {
-    separating.push(timed(() => separate(doc)));
-    steps.push(again());
+  let best = { step: Infinity, separating: 1 };
+  for (let round = 0; round < TIMED_ROUNDS; round++) {
+    const separating = timed(() => separate(doc));
+    const step = run();
+    if (step / separating < best.step / best.separating) best = { step, separating };
   }
-  return { step: Math.min(...steps), separating: Math.min(...separating) };
+  return best;
 }
 
 /** Each shape's regions, and each region's shapes, in a separation of the logo. */

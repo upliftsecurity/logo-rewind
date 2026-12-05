@@ -38,7 +38,7 @@ import { SOLVED_WIDTH, bandAlong, lookMoved, placementMiss, ringMoves, widthMiss
 import { labelAt } from '../src/separation.ts';
 import { MIRRORED_EXACT, paintMiss } from '../src/paint.ts';
 import { colorJudgedLabels, measureRepaint } from '../src/repaint.ts';
-import { corrected, fastestRuns, separation, timed } from './separated.ts';
+import { TIMED_ROUNDS, bestRound, corrected, separation, timed } from './separated.ts';
 
 const tracer = loadTracer();
 const rasterizer = new NodeRasterizer();
@@ -55,15 +55,12 @@ function repaint(id: string): LogoDocument {
   return doc;
 }
 
-const finds = new Map<string, { found: Suggestion[]; ms: number }>();
-/** The suggestions found on the repainted logo, and how long finding them took. */
-function found(id: string): { found: Suggestion[]; ms: number } {
+const finds = new Map<string, { found: Suggestion[] }>();
+/** The suggestions found on the repainted logo. */
+function found(id: string): { found: Suggestion[] } {
   let out = finds.get(id);
   if (!out) {
-    const doc = repaint(id);
-    let f!: Suggestion[];
-    const ms = timed(() => (f = findSuggestions(doc)));
-    out = { found: f, ms };
+    out = { found: findSuggestions(repaint(id)) };
     finds.set(id, out);
   }
   return out;
@@ -261,9 +258,9 @@ describe('finding suggestions on the test logos', { timeout: 1_800_000 }, () => 
     expect(findSuggestions(accepted)).toEqual(fs);
   });
 
-  test.each(ids)('%s: finding the suggestions takes no longer than separating', (id) => {
-    const { step, separating } = fastestRuns(id, found(id).ms, () => timed(() => findSuggestions(repaint(id))));
-    expect(step).toBeLessThanOrEqual(SOLVE_TIME_SHARE * separating);
+  test.each(ids)(`%s: finding the suggestions takes no longer than separating right before it, in the best of ${TIMED_ROUNDS} rounds`, (id) => {
+    const { step, separating } = bestRound(id, () => timed(() => findSuggestions(repaint(id))));
+    expect(step, `finding ${Math.round(step)} ms, separating ${Math.round(separating)} ms`).toBeLessThanOrEqual(SOLVE_TIME_SHARE * separating);
   });
 });
 

@@ -7,14 +7,12 @@ import { documentToSvg, shapeId, svgToDocument, traceStep, validateDocument, typ
 import { fixtureIds } from '../src/node.ts';
 import { separationLabels } from '../src/separation.ts';
 import { TRACE_BEHIND, TRACE_MEETS_TARGET, TRACE_TIME_SHARE, measureTrace } from '../src/trace.ts';
-import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
+import { TIMED_ROUNDS, bestRound, corrected, digest, timed } from './separated.ts';
 
 const rasterizer = new NodeRasterizer();
 
 interface Traced {
   doc: LogoDocument;
-  /** How long the trace step took, VTracer's loading included, ms. */
-  ms: number;
 }
 
 const traced = new Map<string, Traced>();
@@ -22,9 +20,7 @@ function trace(id: string): Traced {
   let t = traced.get(id);
   if (!t) {
     const input = corrected(id);
-    const t0 = performance.now();
-    const doc = traceStep(loadTracer()).run(input, {});
-    t = { doc: { ...doc, version: `${id}-traced` }, ms: performance.now() - t0 };
+    t = { doc: { ...traceStep(loadTracer()).run(input, {}), version: `${id}-traced` } };
     traced.set(id, t);
   }
   return t;
@@ -65,9 +61,9 @@ describe('tracing the test logos', { timeout: 600_000 }, () => {
     expect({ edges: t.edges.pass, falseEdges: t.falseEdges.pass, shapes: t.shapes.every((s) => s.iouPass !== false) }).toEqual({ edges: true, falseEdges: true, shapes: true });
   });
 
-  test.each(ids)(`%s: tracing, VTracer's loading included, takes at most ${TRACE_TIME_SHARE * 100}% of the time separating takes, each the fastest of ${TIMED_ROUNDS} runs`, (id) => {
+  test.each(ids)(`%s: tracing, VTracer's loading included, takes at most ${TRACE_TIME_SHARE * 100}% of the time separating takes right before it, in the best of ${TIMED_ROUNDS} rounds`, (id) => {
     const input = corrected(id);
-    const { step, separating } = fastestRuns(id, trace(id).ms, () => timed(() => traceStep(loadTracer()).run(input, {})));
+    const { step, separating } = bestRound(id, () => timed(() => traceStep(loadTracer()).run(input, {})));
     expect(step, `tracing ${Math.round(step)} ms, separating ${Math.round(separating)} ms`).toBeLessThanOrEqual(TRACE_TIME_SHARE * separating);
   });
 

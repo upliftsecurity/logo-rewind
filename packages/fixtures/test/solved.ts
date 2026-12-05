@@ -56,7 +56,7 @@ import { EYE, K, handSymmetryMiss, keptAtMost } from '../src/symmetry.ts';
 import { placementMiss } from '../src/placement.ts';
 import { MIRRORED_EXACT, paintHeld, paintMiss } from '../src/paint.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
-import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
+import { TIMED_ROUNDS, bestRound, corrected, digest, timed } from './separated.ts';
 
 export const rasterizer = new NodeRasterizer();
 const tracer = loadTracer();
@@ -82,15 +82,13 @@ export function repaint(id: string): LogoDocument {
   return doc;
 }
 
-const solvedSets = new Map<string, { s: SolveAndStack; ms: number }>();
-/** The repainted logo solved with a set of its hand-written suggestions, and how long that took. */
-export function solved(id: string, set: readonly AcceptedSuggestion[]): { s: SolveAndStack; ms: number } {
+const solvedSets = new Map<string, { s: SolveAndStack }>();
+/** The repainted logo solved with a set of its hand-written suggestions. */
+export function solved(id: string, set: readonly AcceptedSuggestion[]): { s: SolveAndStack } {
   const key = `${id}:${set.map((a) => a.id).join('+')}`;
   let out = solvedSets.get(key);
   if (!out) {
-    let s!: SolveAndStack;
-    const ms = timed(() => (s = solveAndStack(repaint(id), set)));
-    out = { s, ms: ms };
+    out = { s: solveAndStack(repaint(id), set) };
     solvedSets.set(key, out);
   }
   return out;
@@ -405,14 +403,14 @@ export function acceptingSuggestionsOn(ids: readonly string[]): void {
       expect(comparable(document)).toEqual(comparable(two.document));
     });
 
-    test.each(ids)(`%s: accepting a suggestion and reverting one each take at most ${SOLVE_TIME_SHARE * 100}% of the time separating takes, each the fastest of ${TIMED_ROUNDS} runs`, (id) => {
+    test.each(ids)(`%s: accepting a suggestion and reverting one each take at most ${SOLVE_TIME_SHARE * 100}% of the time separating takes right before them, in the best of ${TIMED_ROUNDS} rounds`, (id) => {
       const doc = repaint(id);
       const all = handTogether(id);
       const most = solved(id, all.slice(0, -1)).s.stacked;
-      const accept = fastestRuns(id, solved(id, all).ms, () => timed(() => acceptSuggestion(most, all[all.length - 1]!)));
+      const accept = bestRound(id, () => timed(() => acceptSuggestion(most, all[all.length - 1]!)));
       expect(accept.step, `accepting ${Math.round(accept.step)} ms, separating ${Math.round(accept.separating)} ms`).toBeLessThanOrEqual(SOLVE_TIME_SHARE * accept.separating);
       const every = solved(id, all).s.stacked;
-      const revert = fastestRuns(id, Infinity, () => timed(() => revertSuggestion(every, all[0]!.id)));
+      const revert = bestRound(id, () => timed(() => revertSuggestion(every, all[0]!.id)));
       expect(revert.step, `reverting ${Math.round(revert.step)} ms, separating ${Math.round(revert.separating)} ms`).toBeLessThanOrEqual(SOLVE_TIME_SHARE * revert.separating);
       void doc;
     });
