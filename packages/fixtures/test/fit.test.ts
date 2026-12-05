@@ -65,12 +65,18 @@ function measured(id: string): Promise<{ trace: OverlayReport; pixels: OverlayRe
   return r;
 }
 
-/** A shape's paint as it draws in logo coordinates: an own gradient placed by its shape's box. */
-function paintInLogo(s: Shape): unknown {
+/**
+ * A shape's paint as it draws in logo coordinates: an own gradient placed by
+ * its shape's box. As expected (`near`), the gradient's transform need only
+ * match to 6 decimal places, as its last bits differ between x64 and ARM64
+ * (#77).
+ */
+function paintInLogo(s: Shape, near = false): unknown {
   const p: Paint = s.paint;
   if (p.kind !== 'gradient') return p;
   const g = ownGradientToLogoSpace(s.geometry, p.gradient);
-  return { ...g, transform: (g.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(6))) };
+  const transform = g.transform ?? [1, 0, 0, 1, 0, 0];
+  return { ...g, transform: near ? transform.map((v) => expect.closeTo(v, 6)) : transform };
 }
 
 /** The manifests' circles and arcs, fixture by fixture (#6's Done when). */
@@ -172,7 +178,7 @@ describe('fitting the test logos', { timeout: 600_000 }, () => {
     const { traced, doc } = fit(id);
     expect(validateDocument(doc)).toEqual([]);
     expect(doc.shapes.map((s) => [s.id, s.order, s.labelId, s.flat])).toEqual(traced.shapes.map((s) => [s.id, s.order, s.labelId, s.flat]));
-    expect(doc.shapes.map(paintInLogo)).toEqual(traced.shapes.map(paintInLogo));
+    expect(doc.shapes.map((s) => paintInLogo(s))).toEqual(traced.shapes.map((s) => paintInLogo(s, true)));
     expect(doc.layers.length).toBe(traced.layers.length);
     doc.layers.forEach((l, i) => expect(l).toBe(traced.layers[i]));
     expect(doc.gradients).toEqual(traced.gradients);
