@@ -16,6 +16,7 @@ import {
   ownGradientToLogoSpace,
   revertSuggestion,
   revertSuggestionStep,
+  solveAndStack,
   solveShapes,
   svgToDocument,
   transformGeometry,
@@ -377,6 +378,62 @@ describe('solving the accepted suggestions', { timeout: 120_000 }, () => {
     const reverted = revertSuggestion(accepted, upright.id);
     expect(reverted.accepted).toBeUndefined();
     expect(reverted.shapes).toEqual(here.shapes.map((s) => (s.labelId === 1 ? { ...s, geometry: letter(elsewhere) } : s)));
+  });
+
+  describe('a letter partly covered by another shape (#80)', () => {
+    // A block, a little off vertical on its left, stacked over the letter's whole right side; a slab well away from both.
+    const blockLeft = (y: number) => 380 + (y - 100) * 0.02;
+    const inLetter = (x: number, y: number) => x >= 150 && x < 450 && y >= 150 && y < 450;
+    const map = (blockBottom: (x: number) => number) => labelMap((x, y) => (x >= blockLeft(y) && x < 600 && y >= 100 && y < blockBottom(x) ? 2 : inLetter(x, y) ? 1 : inSlab(x - 600, y) ? 3 : 0));
+    const lettered = (d: LogoDocument): LogoDocument => ({ ...d, regions: [{ id: 'lettering-1', flags: ['lettering'], shapeIds: ['shape-1'], labelIds: [1] }] });
+    const letter = (d: LogoDocument) => d.shapes.find((s) => s.labelId === 1)!.geometry;
+    const upright = suggestion('a-upright', 'Made 2 lines vertical', { kind: 'direction', angle: 90, pieces: [ref([0, 3], 703, 300), ref([0, 3], 999, 300)] });
+
+    it('takes a suggestion on a shape nowhere near it, the letter exactly as the version has it', () => {
+      const plain = fitted(map(() => 700));
+      // Making the slab's sides vertical moves the logo's right edge, so the solve draws the letter's part under the block again; its visible part stays exactly as it is.
+      const unflagged = solveAndStack(plain, [upright]);
+      expect(unflagged.cut.shapes.find((s) => s.labelId === 1)!.geometry).toEqual(solveAndStack(plain, []).cut.shapes.find((s) => s.labelId === 1)!.geometry);
+      expect(letter(unflagged.stacked)).not.toEqual(letter(plain));
+
+      const accepted = acceptSuggestion(lettered(plain), upright);
+      for (const at of [{ x: 703, y: 300 }, { x: 999, y: 300 }]) {
+        const { a, b } = lineNear(accepted, 3, at);
+        expect(Math.abs(a.x - b.x)).toBeLessThan(1e-9);
+      }
+      expect(letter(accepted)).toEqual(letter(plain));
+      expect(revertSuggestion(accepted, upright.id).shapes).toEqual(plain.shapes);
+    });
+
+    it('takes one on a far edge of the shape it carries on under, the letter exactly as the version has it', () => {
+      // The block, run on down to the logo's bottom edge, its bottom a little off horizontal: made horizontal, it moves that edge, and the logo is taller than wide.
+      const tilted = (x: number) => 1000 + (x - 380) * 0.02;
+      const plain = fitted(map(tilted));
+      const flat = suggestion('b-flat', 'Made a line horizontal', { kind: 'direction', angle: 0, pieces: [ref([0, 2], 490, tilted(490))] });
+      const unflagged = solveAndStack(plain, [flat]);
+      expect(unflagged.cut.shapes.find((s) => s.labelId === 1)!.geometry).toEqual(solveAndStack(plain, []).cut.shapes.find((s) => s.labelId === 1)!.geometry);
+      expect(letter(unflagged.stacked)).not.toEqual(letter(plain));
+
+      const accepted = acceptSuggestion(lettered(plain), flat);
+      const { a, b } = lineNear(accepted, 2, { x: 490, y: tilted(490) });
+      expect(Math.abs(a.y - b.y)).toBeLessThan(1e-9);
+      expect(letter(accepted)).toEqual(letter(plain));
+      expect(revertSuggestion(accepted, flat.id).shapes).toEqual(plain.shapes);
+    });
+
+    it('refuses one that opens the shape it carries on under where the letter’s part under it lies', () => {
+      // A round hole in the block beside the letter's part under it, and a disc well away; given one radius, the hole grows over that part.
+      const holed = labelMap((x, y) => (Math.hypot(x - 850, y - 850) <= 110 ? 4 : x >= blockLeft(y) && x < 600 && y >= 100 && y < 700 ? (Math.hypot(x - 495, y - 300) <= 25 ? 0 : 2) : inLetter(x, y) ? 1 : 0));
+      const plain = fitted(holed);
+      const [hole, disc] = [ref([0, 2], 520, 300), ref([0, 4], 960, 850)];
+      const grown = suggestion('c-radius', 'Gave 2 circles one radius', { kind: 'circle', pieces: [hole] }, { kind: 'circle', pieces: [disc] }, { kind: 'radius', pieces: [hole, disc] });
+      const unflagged = solveAndStack(plain, [grown]);
+      expect(unflagged.cut.shapes.find((s) => s.labelId === 1)!.geometry).toEqual(solveAndStack(plain, []).cut.shapes.find((s) => s.labelId === 1)!.geometry);
+      const reach = localBounds(typedToPath(letter(plain)))!;
+      const opened = typedToPath(unflagged.stacked.shapes.find((s) => s.labelId === 2)!.geometry).contours.map((c) => localBounds({ kind: 'path', contours: [c], fillRule: 'nonzero' })!);
+      expect(opened.some((box) => box.x > 390 && box.x < reach.x + reach.width)).toBe(true);
+      expect(() => solveShapes(lettered(plain), [grown])).toThrow(/would change shape 1, and suggestions leave lettering as it is/);
+    });
   });
 
   it('keeps constraints exact on a box the fit draws as a rectangle', () => {

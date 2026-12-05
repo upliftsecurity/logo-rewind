@@ -713,7 +713,16 @@ lettering doesn't change: its outlines, stacked and cut, stay exactly as
 they are. Whether the set would change them is judged on the outlines
 solving draws with the document's own set and with the set, so a version
 fitted by another JavaScript engine, whose outlines differ from this one's
-in their last digits, takes suggestions as one fitted here does (#75). The
+in their last digits, takes suggestions as one fitted here does (#75). A
+letter's stacked outline differs from its cut one only under the shapes it
+carries on under, out of sight, and how far it carries on scales with the
+logo's size, so a set that moves the logo's outer edge, even on a shape
+nowhere near the letter or on a far edge of the shape it carries on under,
+draws that part again. The part the document has is kept while the
+letter's cut outline stays as it is and every pixel of the label map, as
+the solved outlines draw it, within 2 px of that part is as it was or lies
+under a shape above the letter that hides it: the part stays hidden (#80).
+A set that would show it is refused. The
 shapes are stacked
 again, on the label map as the solved outlines draw it: the fitted map, with
 the pixels whose centres the solved outlines give to another shape than the
