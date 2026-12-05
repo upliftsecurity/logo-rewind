@@ -527,6 +527,51 @@ export function turnIntoCurve(doc: LogoDocument, label: number, near: Point): { 
 }
 
 /**
+ * The sharpest turn a shape's outline makes from its point nearest `from`
+ * to its point nearest `to`, the shorter way round: in degrees, between
+ * successive 2 px stretches (#70).
+ */
+export function sharpestTurn(doc: LogoDocument, label: number, from: Point, to: Point): number {
+  const shape = doc.shapes.find((s) => s.labelId === label);
+  const g = shape ? typedToPath(shape.geometry) : null;
+  const nearest = (pts: Point[], q: Point) => pts.reduce((b, p, i) => (Math.hypot(p.x - q.x, p.y - q.y) < Math.hypot(pts[b]!.x - q.x, pts[b]!.y - q.y) ? i : b), 0);
+  let best: { pts: Point[]; i: number; d: number } | null = null;
+  for (const c of g?.kind === 'path' ? g.contours : []) {
+    const segs: Segment[] = [...c.segments];
+    const last = segs[segs.length - 1]!.to;
+    if (last.x !== c.start.x || last.y !== c.start.y) segs.push({ kind: 'line', to: c.start });
+    const { pts } = flatten(c.start, segs);
+    const i = nearest(pts, from);
+    const d = Math.hypot(pts[i]!.x - from.x, pts[i]!.y - from.y);
+    if (!best || d < best.d) best = { pts, i, d };
+  }
+  if (!best) throw new Error(`Shape ${label} has no outline near (${from.x}, ${from.y})`);
+  const { pts, i } = best;
+  const n = pts.length - 1;
+  const j = nearest(pts, to) % n;
+  // How far round from i to j going forward, and the whole way round.
+  let ahead = 0;
+  let round = 0;
+  let there = false;
+  for (let k = 0; k < n; k++) {
+    there ||= (i + k) % n === j;
+    const step = Math.hypot(pts[(i + k + 1) % n]!.x - pts[(i + k) % n]!.x, pts[(i + k + 1) % n]!.y - pts[(i + k) % n]!.y);
+    if (!there) ahead += step;
+    round += step;
+  }
+  const [way, length] = ahead <= round - ahead ? [1, ahead] : [-1, round - ahead];
+  const ps: Point[] = [];
+  for (let s = 0; s <= length; s += 2) ps.push(alongContour(pts, i, way * s));
+  let turn = 0;
+  for (let k = 0; k + 2 < ps.length; k++) {
+    const a = Math.atan2(ps[k + 1]!.y - ps[k]!.y, ps[k + 1]!.x - ps[k]!.x);
+    const b = Math.atan2(ps[k + 2]!.y - ps[k + 1]!.y, ps[k + 2]!.x - ps[k + 1]!.x);
+    turn = Math.max(turn, Math.abs(((((b - a) * 180) / Math.PI + 540) % 360) - 180));
+  }
+  return turn;
+}
+
+/**
  * The unsolved fit's label map, its frame widened to hold a solved logo's:
  * where the solved map has a shape beyond the unsolved map's box, a pixel at
  * each corner of the box holding both, of a label beside it or any, so the

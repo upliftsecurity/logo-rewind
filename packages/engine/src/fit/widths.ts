@@ -10,13 +10,16 @@
 // again through them closely: the two keep the width within a tenth of a
 // pixel. Toward an ellipse a side is held all along: the band one of whose
 // sides is made an ellipse keeps its width, where the fit had it narrower too.
+// Where a middle line runs on from a stretch held to a line or circle, it
+// starts on that one carried out by half the width (runOn), so a band's
+// curves carry on from its straight sides without a step (#70).
 import { applyToPoint, invert, multiply } from '../model/matrix.ts';
 import type { Constraint, Matrix, Point } from '../model/types.ts';
 import { cross, dist, dot, unit, type Line } from './curves.ts';
 import { drawChain, drawPiece, type ChainDrawing } from './draw.ts';
 import { segPoint } from './drawing.ts';
 import type { BoundaryGraph } from './graph.ts';
-import { implicitOf, pieceSamples, project, targetOf, type Prim, type SolvePiece, type Target } from './solve.ts';
+import { carryEase, implicitOf, pieceSamples, project, targetOf, type Prim, type SolvePiece, type Target } from './solve.ts';
 import type { ChainWork, Knot } from './work.ts';
 
 export const WIDTH = {
@@ -36,6 +39,8 @@ export const WIDTH = {
   ACROSS: 0.2,
   /** Past a held stretch's end, the samples ease back onto their own over at least this many times as far as its last sample moved. */
   EASE: 5,
+  /** A band's middle line runs on from a stretch held to a line or circle, easing back onto its own over at least this many times as far as it lay from it (runOn). */
+  RUN_ON: 30,
 };
 
 const sameAt = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
@@ -318,6 +323,8 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
   const seen = new Map<string, { pair: number; T: Matrix }>();
   const images: { of: number; pair: number; M: Matrix }[] = [];
   const sig = (x: Side, y: Side, f?: string) => `${x.piece.key}|${y.piece.key}|${f ?? ''}|${multiply(invert(x.piece.T), y.piece.T).map((v) => v.toFixed(6)).join(',')}`;
+  // Each side drawn as curves held to a line, circle or ellipse, with that one.
+  const heldToPrim = pairs.flatMap(({ a, b }) => (!a.prim === !b.prim ? [] : [a.prim ? { X: b, Q: a } : { X: a, Q: b }]));
   for (const { a, b, follow, pair: j } of pairs) {
     const key = sig(a, b, follow);
     const had = seen.get(key) ?? seen.get(sig(b, a, follow === 'a' ? 'b' : follow === 'b' ? 'a' : undefined));
@@ -355,14 +362,20 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
       .filter((x) => x.n?.inside && Math.abs(x.n.d - w) <= near && Math.abs(cross(A.direction(Math.min(x.i, a.pts.length - 2), 4), B.direction(x.n.s, 4))) <= turn)
       .map(({ p, n }) => ({ x: (p.x + n!.p.x) / 2, y: (p.y + n!.p.y) / 2 }));
     if (mids.length < 2) continue;
+    // A sample faces the middle line as the two sides lie, and moves out from it where it runs on from a stretch held to a line or circle.
     const M = new Polyline(mids);
+    const R = new Polyline(runOn(mids, [a, b], heldToPrim, w, near));
     const toward: Toward = (p) => {
       const n = M.nearest(p);
       if (!n?.inside) return null;
       const t = M.direction(n.s, base);
       const N = { x: -t.y, y: t.x };
       const s = dot({ x: p.x - n.p.x, y: p.y - n.p.y }, N) >= 0 ? 1 : -1;
-      return { to: { x: n.p.x + (N.x * s * w) / 2, y: n.p.y + (N.y * s * w) / 2 }, off: Math.abs(2 * n.d - w), d: 2 * n.d, along: t };
+      const [r0, r1] = [R.pts[n.s]!, R.pts[n.s + 1]!];
+      const at = { x: r0.x + (r1.x - r0.x) * n.t, y: r0.y + (r1.y - r0.y) * n.t };
+      const u = R.direction(n.s, base);
+      const V = { x: -u.y, y: u.x };
+      return { to: { x: at.x + (V.x * s * w) / 2, y: at.y + (V.y * s * w) / 2 }, off: Math.abs(2 * n.d - w), d: 2 * n.d, along: t };
     };
     add(a, b, toward, mids);
     add(b, a, toward, mids);
@@ -524,6 +537,58 @@ export function holdCurveWidths(g: BoundaryGraph, work: ChainWork[], pairs: { a:
     for (const h of held.filter((x) => x.pair === from)) held.push({ ...h, pts: h.pts.map((p) => applyToPoint(M, p)), other: h.other.map((p) => applyToPoint(M, p)), pair: j });
   }
   return { dirty, held };
+}
+
+/**
+ * A band's middle line (`mids`, in order, between `sides`) where it runs on
+ * from a stretch of one of its sides held to a line or circle (`held`: each
+ * side X held the width from the line or circle Q): at that end it lies on
+ * Q carried out by half the width, so both sides run on from that stretch
+ * without a step or a turn, easing back onto its own over twice the width,
+ * or WIDTH.RUN_ON times as far as it lay from it there, whichever is further
+ * (#70).
+ */
+function runOn(mids: Point[], sides: readonly Side[], held: readonly { X: Side; Q: Side }[], w: number, near: number): Point[] {
+  const key = (s: Side) => `${s.piece.key}|${s.piece.T.join(',')}`;
+  const mine = held.filter(({ X, Q }) => Q.prim && Q.prim.kind !== 'ellipse' && sides.some((s) => key(s) === key(X)));
+  if (!mine.length || mids.length < 2) return mids;
+  const along = [0];
+  for (let j = 1; j < mids.length; j++) along.push(along[j - 1]! + dist(mids[j - 1]!, mids[j]!));
+  // Where it runs on from both ends at once, each end's pull counts by how much of it reaches the point.
+  const pulls = mids.map(() => ({ x: 0, y: 0, f: 0 }));
+  for (const e of [0, mids.length - 1]) {
+    const m = mids[e]!;
+    let best: { onto: (p: Point) => Point; off: number } | null = null;
+    for (const { X, Q } of mine) {
+      const P = Q.prim!;
+      const line = new Polyline(Q.pts);
+      // Where X faces Q, the middle of the two: Q carried out by half the width toward X.
+      const facing = X.pts.filter((p) => line.nearest(p)?.inside && Math.abs(Math.abs(signedOffset(P, p)) - w) <= near);
+      const side = Math.sign(facing.reduce((t, p) => t + signedOffset(P, p), 0)) || 1;
+      const onto = (p: Point) => {
+        const q = project(P, p);
+        const n = primNormal(P, q);
+        return { x: q.x + (n.x * side * w) / 2, y: q.y + (n.y * side * w) / 2 };
+      };
+      const n = facing.length ? new Polyline(facing.map(onto)).nearest(m) : null;
+      const off = dist(m, onto(m));
+      if (n && n.d <= w && off <= near && (!best || off < best.off)) best = { onto, off };
+    }
+    if (best) {
+      const reach = Math.max(2 * w, WIDTH.RUN_ON * best.off);
+      for (let j = 0; j < mids.length; j++) {
+        const f = carryEase(Math.abs(along[j]! - along[e]!) / reach);
+        if (f > 0) {
+          const to = best.onto(mids[j]!);
+          pulls[j] = { x: pulls[j]!.x + (to.x - mids[j]!.x) * f, y: pulls[j]!.y + (to.y - mids[j]!.y) * f, f: pulls[j]!.f + f };
+        }
+      }
+    }
+  }
+  return mids.map((p, j) => {
+    const { x, y, f } = pulls[j]!;
+    return f > 0 ? { x: p.x + x / Math.max(1, f), y: p.y + y / Math.max(1, f) } : p;
+  });
 }
 
 /** Every knot at a knot's place (all the chains' ends at its junction, or itself) moved to pos. */
