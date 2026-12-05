@@ -43,6 +43,8 @@ then reported as spoiled, as "Compared with Vectorizer.AI" below sets
 out. The scorecard goes to
 `<out>/scorecard.md`, and every number to `<out>/<id>/score-<tool>.json`.
 Both folders must be outside the repository; the script refuses otherwise.
+Scoring another tool's result of thousands of shapes takes a lot of memory,
+so the scorecard with Vectorizer.AI was made one logo per run, with `--only`.
 
 ## What is scored
 
