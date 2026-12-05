@@ -22,7 +22,8 @@
 // directly above the topmost of them, filled with radial gradients in its
 // colour (glow.ts): one, and one more while its shapes, each fitted under
 // it, can't meet the colour target. Outlines, stacking, layers and other
-// regions stay as they are.
+// regions stay as they are, and the accepted suggestions but mirrored paints,
+// which no longer hold the paint fitted afresh (suggest/paint.ts).
 import { TARGETS } from '../measure/overlay.ts';
 import { ownGradientFromLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
@@ -34,6 +35,7 @@ import { glowsOver, separationFrame } from '../separate/correct.ts';
 import { PAINT, fitPaint, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from '../separate/paint.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { solveInput } from '../suggest/accept.ts';
+import { droppingPaints } from '../suggest/paint.ts';
 import { coverShapes } from './cover.ts';
 import { GLOW_PAINT, fitGlow, overWhite, type FittedGlow, type GlowInput } from './glow.ts';
 
@@ -302,7 +304,7 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
     glows.push({ id, shapeIds: g.shapeIds, geometry, gradientIds });
     glowReport[i]!.glowId = id;
   });
-  const out: LogoDocument = { ...rest, layers: [...doc.layers], gradients, shapes, regions, ...(glows.length ? { glows } : {}) };
+  const out = droppingPaints({ ...rest, layers: [...doc.layers], gradients, shapes, regions, ...(glows.length ? { glows } : {}) }, () => true);
   return { doc: out, shapes: report, glows: glowReport.filter((g) => g.glowId) };
 }
 

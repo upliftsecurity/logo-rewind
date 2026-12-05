@@ -519,7 +519,7 @@ export function fittedOpacity(v: number): number {
  * Stops at t0, the hinge (if any) and t1, offsets mapped by `offset(t)`; each
  * opaque, or at the fourth channel's opacity when the fit has one.
  */
-function stopsFrom(coef: number[][], t0: number, t1: number, tm: number | undefined, offset: (t: number) => number): GradientStop[] {
+export function stopsFrom(coef: number[][], t0: number, t1: number, tm: number | undefined, offset: (t: number) => number): GradientStop[] {
   const at = (t: number): number[] => coef.map((c) => c[0]! + c[1]! * t + (c.length > 2 ? c[2]! * Math.max(0, t - tm!) : 0));
   const ts = tm === undefined ? [t0, t1] : [t0, tm, t1];
   return ts.map((t) => {

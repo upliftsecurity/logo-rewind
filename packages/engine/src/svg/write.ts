@@ -207,7 +207,12 @@ function glowElement(g: Glow): XmlElement {
  * symmetry its axis or angle and its shapes, orbits separated by commas, the
  * groups of an orbit by bars and a group's labels by spaces; a centring its
  * axis, and the shapes it moves and the shapes it centres them on, labels
- * separated by spaces; a missing gap the shapes in front and behind.
+ * separated by spaces; a missing gap the shapes in front and behind; a
+ * mirrored paint its lines and its shapes, separated by spaces, `glow` where
+ * it is a glow's, and what they were painted with before, where it is kept:
+ * an lr:was for each shape, its flat colour and its paint (a colour, or a
+ * gradient element inside it, without an id), or the glow's gradient
+ * elements, all in box units.
  */
 function acceptedElement(a: AcceptedSuggestion): XmlElement {
   const pieces = (ps: readonly PieceRef[]) => ps.map((p) => `${p.labels[0]} ${p.labels[1]} ${n(p.at.x)} ${n(p.at.y)}`).join(', ');
@@ -227,6 +232,27 @@ function acceptedElement(a: AcceptedSuggestion): XmlElement {
         return element('lr:constraint', { kind: c.kind, axis: c.axis, shapes: c.shapes.join(' '), onto: c.onto.join(' '), pieces: c.pieces?.length ? pieces(c.pieces) : undefined });
       }
       if (c.kind === 'missing-gap') return element('lr:constraint', { kind: c.kind, front: n(c.front), behind: n(c.behind), pieces: pieces(c.pieces) });
+      if (c.kind === 'paint') {
+        const was = c.was;
+        const before = !was
+          ? []
+          : 'gradients' in was
+            ? was.gradients.map((g) => gradientElement(undefined, g, 'objectBoundingBox'))
+            : was.shapes.map((p) => {
+                const solid = p.paint.kind === 'solid' ? p.paint : null;
+                return element(
+                  'lr:was',
+                  {
+                    flat: colorToHex(p.flat.color),
+                    'flat-opacity': p.flat.opacity === 1 ? undefined : n(p.flat.opacity),
+                    paint: solid ? colorToHex(solid.color) : undefined,
+                    'paint-opacity': solid && solid.opacity !== 1 ? n(solid.opacity) : undefined,
+                  },
+                  p.paint.kind === 'gradient' ? [gradientElement(undefined, p.paint.gradient, 'objectBoundingBox')] : [],
+                );
+              });
+        return element('lr:constraint', { kind: c.kind, axes: c.axes.join(' '), shapes: c.shapes.join(' '), glow: c.glow ? 'true' : undefined }, before);
+      }
       return element('lr:constraint', {
         kind: c.kind,
         angle: c.kind === 'direction' ? n(c.angle) : undefined,

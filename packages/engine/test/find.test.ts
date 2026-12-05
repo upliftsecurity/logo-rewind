@@ -6,6 +6,7 @@
 // as it is when one is accepted.
 import { describe, expect, it } from 'vitest';
 import {
+  ID_PATTERN,
   SolveError,
   acceptSuggestion,
   arcToCenter,
@@ -220,6 +221,12 @@ describe('corners and widths', { timeout: 120_000 }, () => {
     expect(c.map((s) => s.shapes)).toEqual([[3]]);
     expect(c[0]!.constraints[0]!.kind === 'corner' && c[0]!.constraints[0]!.pieces).toHaveLength(4);
     expect(c[0]!.description).toMatch(/^4 rounded corners of shape 3 differ by \d+% in radius: make them arcs of one radius\?$/);
+  });
+
+  it('gives each an id a document can keep, the places it names joined without commas', () => {
+    for (const s of fs) expect(s.id).toMatch(ID_PATTERN);
+    expect(withKind(fs, 'corner')[0]!.id).toMatch(/^corner-\d+_\d+-\d+_\d+-/);
+    expect(fs.find((s) => s.id.startsWith('band-'))!.id).toMatch(/^band-\d+_\d+-/);
   });
 });
 

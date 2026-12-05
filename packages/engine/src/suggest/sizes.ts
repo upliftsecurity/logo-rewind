@@ -65,7 +65,7 @@ export function findCorners(corners: FoundCorner[]): Found[] {
     const n = g.length;
     const pct = Math.round(spread(g) * 100);
     return {
-      key: `corner-${g.map((c) => `${Math.round(c.p.ref.at.x)},${Math.round(c.p.ref.at.y)}`).join('-')}`,
+      key: `corner-${g.map((c) => `${Math.round(c.p.ref.at.x)}_${Math.round(c.p.ref.at.y)}`).join('-')}`,
       kind: 'sizes' as const,
       constraints: [{ kind: 'corner' as const, pieces: g.map((c) => c.p.ref) }],
       shapes,
@@ -278,7 +278,7 @@ export function findWidths(view: FitView, bands: FoundBand[]): WidthGroup[] {
       const what = gaps ? 'gap' : 'band';
       const n = g.length;
       const found: Found = {
-        key: `${what}-${g.map((b) => `${Math.round(b.a.ref.at.x)},${Math.round(b.a.ref.at.y)}`).join('-')}`,
+        key: `${what}-${g.map((b) => `${Math.round(b.a.ref.at.x)}_${Math.round(b.a.ref.at.y)}`).join('-')}`,
         kind: 'sizes',
         constraints: [{ kind: 'width', pieces: g.flatMap((b) => [b.a.ref, b.b.ref]) }],
         shapes,

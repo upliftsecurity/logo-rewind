@@ -4,13 +4,15 @@
 // circle or ellipse, directions, radii and centres tied without
 // contradiction (with the symmetries' ties where there are both), a band's
 // sides both straight or both round. Two symmetries conflict where they take
-// a shape with different shapes, and two centrings where they move a shape
-// two ways along one line. What only fitting shows, accepting says.
-import type { CentredConstraint, Constraint, Point, SymmetryConstraint } from '../model/types.ts';
+// a shape with different shapes, two centrings where they move a shape
+// two ways along one line, and two mirrored paints where they paint one shape
+// or one glow; a mirrored paint holds no outline, so it conflicts with
+// nothing else. What only fitting shows, accepting says.
+import type { CentredConstraint, Constraint, PaintConstraint, Point, SymmetryConstraint } from '../model/types.ts';
 import type { ChainWork } from '../fit/work.ts';
 import { SolveError, applyConstraints, isPieceConstraint } from '../fit/solve.ts';
 import { applySymmetry } from '../fit/symmetry.ts';
-import type { FitView, Suggestion } from './view.ts';
+import { shapeWords, type FitView, type Suggestion } from './view.ts';
 
 /**
  * Why a set of constraints can't hold on the fit, as solving would say it
@@ -20,7 +22,7 @@ import type { FitView, Suggestion } from './view.ts';
 export function cannotHold(view: FitView, constraints: readonly Constraint[]): string | null {
   const onPieces = constraints.filter(isPieceConstraint);
   const syms = constraints.filter((c): c is SymmetryConstraint => c.kind === 'mirror' || c.kind === 'turn');
-  const clash = symmetriesClash(syms) ?? centringClash(constraints.filter((c): c is CentredConstraint => c.kind === 'centred'));
+  const clash = symmetriesClash(syms) ?? centringClash(constraints.filter((c): c is CentredConstraint => c.kind === 'centred')) ?? paintsClash(constraints.filter((c): c is PaintConstraint => c.kind === 'paint'));
   if (clash) return clash;
   try {
     const input = { constraints: [...syms, ...onPieces], fixedLabels: view.lettering, above: (u: number, l: number) => (view.order.get(u) ?? -1) > (view.order.get(l) ?? -1), checkOnly: true };
@@ -76,8 +78,24 @@ function symmetriesClash(syms: SymmetryConstraint[]): string | null {
   return null;
 }
 
+/** Why mirrored paints can't hold together, as solving would say it (paint.ts's checkPaints), or null: two paint one shape or one glow. */
+function paintsClash(cons: PaintConstraint[]): string | null {
+  const seen = new Set<string>();
+  for (const c of cons) {
+    const keys = c.glow ? [`glow ${[...c.shapes].sort((x, y) => x - y).join(' ')}`] : c.shapes.map((l) => `shape ${l}`);
+    for (const k of keys) {
+      if (seen.has(k)) return c.glow ? `Two suggestions paint the glow over ${shapeWords(c.shapes)}.` : `Two suggestions paint ${k}.`;
+      seen.add(k);
+    }
+  }
+  return null;
+}
+
 /** Whether two suggestions may conflict: they change a shape in common. */
 const share = (a: Suggestion, b: Suggestion) => a.shapes.some((l) => b.shapes.includes(l));
+
+/** Whether a suggestion only mirrors paint: then it conflicts only with another mirrored paint. */
+const onlyPaint = (s: Suggestion) => s.constraints.every((c) => c.kind === 'paint');
 
 /** Each suggestion marked with those it conflicts with (both ways), by id: pairs that change a shape in common and can't hold together. */
 export function markConflicts(view: FitView, found: Suggestion[]): Suggestion[] {
@@ -85,7 +103,7 @@ export function markConflicts(view: FitView, found: Suggestion[]): Suggestion[] 
   for (let i = 0; i < found.length; i++) {
     for (let j = i + 1; j < found.length; j++) {
       const [a, b] = [found[i]!, found[j]!];
-      if (!share(a, b) || !cannotHold(view, [...a.constraints, ...b.constraints])) continue;
+      if (!share(a, b) || !(onlyPaint(a) || onlyPaint(b) ? paintsClash([...a.constraints, ...b.constraints].filter((c): c is PaintConstraint => c.kind === 'paint')) : cannotHold(view, [...a.constraints, ...b.constraints]))) continue;
       conflicts.get(a.id)!.add(b.id);
       conflicts.get(b.id)!.add(a.id);
     }

@@ -4,6 +4,7 @@ import type {
   CentredConstraint,
   ConstraintKind,
   LineAngle,
+  PaintConstraint,
   PieceRef,
   SymmetryConstraint,
   Geometry,
@@ -276,7 +277,7 @@ export function validateDocument(doc: LogoDocument): string[] {
   return errors;
 }
 
-const CONSTRAINT_KINDS: readonly ConstraintKind[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre', 'width', 'corner', 'on', 'centred', 'missing-gap', 'mirror', 'turn'];
+const CONSTRAINT_KINDS: readonly ConstraintKind[] = ['direction', 'parallel', 'perpendicular', 'line', 'circle', 'ellipse', 'radius', 'centre', 'width', 'corner', 'on', 'centred', 'missing-gap', 'mirror', 'turn', 'paint'];
 const LINE_ANGLES: readonly LineAngle[] = [0, 45, 90, 135];
 
 /** The accepted suggestions: ids that are ids, once each, in order; each with a label and constraints that name pieces. */
@@ -299,6 +300,10 @@ function checkAccepted(accepted: AcceptedSuggestion[], errors: string[]): void {
       if (!CONSTRAINT_KINDS.includes(c.kind)) errors.push(`${at}: unknown kind "${String(c.kind)}"`);
       if (c.kind === 'mirror' || c.kind === 'turn') {
         checkSymmetry(c, at, errors);
+        return;
+      }
+      if (c.kind === 'paint') {
+        checkPaintConstraint(c, at, errors);
         return;
       }
       if (c.kind === 'direction' && !LINE_ANGLES.includes(c.angle)) errors.push(`${at}: angle must be one of ${LINE_ANGLES.join(', ')}`);
@@ -325,6 +330,42 @@ function checkAccepted(accepted: AcceptedSuggestion[], errors: string[]): void {
         if (c.pieces.length !== 2 || !side(0, c.behind) || !side(1, c.front)) errors.push(`${at}: a missing gap names the gap there is: its edge on the shape behind, then on the shape in front`);
       }
     });
+  });
+}
+
+/**
+ * A mirrored paint: across a vertical line, a horizontal line or both, two
+ * shapes or a glow across one; its shapes by label, each once, at most two but
+ * a glow's; and what they were painted with before, where it is kept: each
+ * shape's paint (solid or its own gradient) and flat colour, or each of the
+ * glow's gradients.
+ */
+function checkPaintConstraint(c: PaintConstraint, at: string, errors: string[]): void {
+  const axes: unknown[] = Array.isArray(c.axes) ? c.axes : [];
+  if (!axes.length || axes.length > 2 || axes.some((a) => a !== 'vertical' && a !== 'horizontal') || new Set(axes).size !== axes.length) errors.push(`${at}: paint is mirrored across a vertical line, a horizontal line, or both`);
+  const shapes: unknown[] = Array.isArray(c.shapes) ? c.shapes : [];
+  if (!shapes.length || shapes.some((l) => !isLabelId(l as number)) || new Set(shapes).size !== shapes.length) errors.push(`${at}: a mirrored paint names its shapes by label, 1 to 65535, each once`);
+  if (c.glow !== undefined && c.glow !== true) errors.push(`${at}: glow is true or left out`);
+  if (!c.glow && shapes.length > 2) errors.push(`${at}: paint is mirrored between two shapes or within one`);
+  if ((c.glow || shapes.length === 2) && axes.length !== 1) errors.push(`${at}: two shapes, or a glow, are mirrored across one line`);
+  if (c.was === undefined) return;
+  if (c.glow) {
+    const gradients = 'gradients' in c.was ? c.was.gradients : null;
+    if (!Array.isArray(gradients) || !gradients.length) errors.push(`${at}: a glow's paint before is its gradients`);
+    else gradients.forEach((g, i) => checkGradient(g, `${at} gradient ${i + 1} before`, errors));
+    return;
+  }
+  const before = 'shapes' in c.was ? c.was.shapes : null;
+  if (!Array.isArray(before) || before.length !== shapes.length) {
+    errors.push(`${at}: its paint before is each shape's`);
+    return;
+  }
+  before.forEach((p, i) => {
+    const where = `${at} shape ${i + 1} before`;
+    checkSolid(p.flat, `${where} flat colour`, errors);
+    if (p.paint.kind === 'gradient') checkGradient(p.paint.gradient, where, errors);
+    else if (p.paint.kind === 'solid') checkSolid(p.paint, where, errors);
+    else errors.push(`${where}: a shape was painted solid or with its own gradient`);
   });
 }
 

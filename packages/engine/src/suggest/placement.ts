@@ -166,7 +166,7 @@ export function findMissingGaps(view: FitView, bands: readonly FoundBand[]): Fou
     if (c.opposite !== 'touch' || !crossings.some((d) => d.front === c.front && d.behind === c.behind && d.opposite === 'gap')) continue;
     const shapes = uniq([c.front, c.behind]);
     out.push({
-      key: `missing-gap-${c.front}-${c.behind}-${Math.round(c.edgeFront.at.x)},${Math.round(c.edgeFront.at.y)}`,
+      key: `missing-gap-${c.front}-${c.behind}-${Math.round(c.edgeFront.at.x)}_${Math.round(c.edgeFront.at.y)}`,
       kind: 'missing-gap',
       constraints: [{ kind: 'missing-gap', front: c.front, behind: c.behind, pieces: [c.edgeBehind, c.edgeFront] }],
       shapes,

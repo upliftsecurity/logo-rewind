@@ -1,4 +1,4 @@
-// Accepting suggestions on the test logos (#7, pull requests 1 and 2): each
+// Accepting suggestions on the test logos (#7, pull requests 1, 2 and 5): each
 // separated and corrected as phase 2's tests do, traced, fitted and stacked
 // as phase 4's do, and repainted as phase 4b's do, then solved with
 // hand-written suggestions (HAND_SUGGESTIONS), symmetries included, each on
@@ -10,7 +10,8 @@
 // doesn't change; #6's stacking and seam checks and #13's glow checks pass on
 // the solved logo, along shared boundaries at tab sizes judged against the
 // logo unsolved too, signed or gaps and darkening apart (solvedSeamPasses);
-// paint only moves with its outlines; the steps replay and the SVG form reads
+// paint only moves with its outlines, but where a mirrored paint makes it
+// mirror images (MIRRORED_EXACT); the steps replay and the SVG form reads
 // back; and accepting takes no longer than separating. Every check runs on
 // each suggestion on its own and on all together, but #6's check that the
 // stacked shapes are the cut shapes with their continuations, which runs on
@@ -53,6 +54,7 @@ import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src
 import { HAND_CONFLICTS, PARTED_NEAR, HAND_SUGGESTIONS, REFIT_TURN, SEAM_JUDGED_LENGTH, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, seamJudgedBy, sharedBoundaryLength, solvedPixelsChange, withoutParted, solvedSeamCeiling, solvedSeamPasses, handTogether, touchingShapes, turnIntoCurve, type SeamSides } from '../src/solve.ts';
 import { EYE, K, handSymmetryMiss, keptAtMost } from '../src/symmetry.ts';
 import { placementMiss } from '../src/placement.ts';
+import { MIRRORED_EXACT, paintHeld, paintMiss } from '../src/paint.ts';
 import { BOUNDARY_SEAM, GLOW_BOUNDARY_SEAM, HIDDEN, INSIDE_SEAM, JUNCTION_SEAM, SEAM_SIZES, TAB_SIZES, continuationsShow, sameRegion } from '../src/stack.ts';
 import { TIMED_ROUNDS, corrected, digest, fastestRuns, timed } from './separated.ts';
 
@@ -135,12 +137,16 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(maxDiff(comparable(solved(id, []).s.stacked), comparable(doc))).toBe(0);
   });
 
-  test.each(ids)(`%s: each hand-written suggestion, on its own and all together, holds within ${SOLVED_EXACT} px, a symmetry on every boundary it pairs`, (id) => {
+  test.each(ids)(`%s: each hand-written suggestion, on its own and all together, holds within ${SOLVED_EXACT} px, a symmetry on every boundary it pairs, a mirrored paint within ${MIRRORED_EXACT}`, (id) => {
     for (const set of sets(id)) {
       const { s } = solved(id, set);
       expect(s.stacked.accepted!.map((a) => a.id)).toEqual(set.map((a) => a.id).sort());
       for (const a of set) {
         a.constraints.forEach((c, i) => {
+          if (c.kind === 'paint') {
+            expect(paintMiss(s, c), `${named(set)}: ${a.label}, paint of ${c.shapes.join(', ')}`).toBeLessThanOrEqual(MIRRORED_EXACT);
+            return;
+          }
           if (!isSymmetry(c)) {
             const misses = placementMiss(s, c, SOLVED_EXACT);
             if (misses) for (const m of misses) expect(m.miss, `${named(set)}: ${a.label}, ${c.kind}: ${m.what}`).toBeLessThanOrEqual(m.within);
@@ -208,10 +214,21 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(maxDiff(comparable(revertSuggestion(revertSuggestion(direct, a!.id), c!.id)), comparable(doc))).toBeLessThanOrEqual(1e-9);
   });
 
-  test.each(ids)('%s: each suggestion on its own and all together, paint only moves with its outlines: each own gradient with its shape’s visible outline’s box, each glow’s with the glow’s', (id) => {
+  test.each(ids)('%s: each suggestion on its own and all together, paint only moves with its outlines: each own gradient with its shape’s visible outline’s box, each glow’s with the glow’s; but what a mirrored paint holds', (id) => {
     const doc = repaint(id);
     const base = solved(id, []).s;
-    for (const set of sets(id)) paintFollows(doc, base, solved(id, set).s, named(set));
+    for (const set of sets(id)) paintFollows(doc, base, solved(id, set).s, set);
+  });
+
+  test('concept-a-lotus: accepting a symmetry, the mirrored paint and another suggestion, then reverting the paint, gives the same document as accepting the other two (every number within 1e-9), and reverting those the repainted logo', () => {
+    const id = 'concept-a-lotus';
+    const doc = repaint(id);
+    const all = HAND_SUGGESTIONS[id]!;
+    const [a, b, c] = [all.find((x) => x.id === 'lotus-sym-2')!, all.find((x) => x.id === 'lotus-paint')!, all.find((x) => x.id === 'lotus-2')!];
+    const reverted = revertSuggestion(acceptSuggestion(acceptSuggestion(acceptSuggestion(doc, a), b), c), b.id);
+    const direct = acceptSuggestion(acceptSuggestion(doc, c), a);
+    expect(maxDiff(comparable(reverted), comparable(direct))).toBeLessThanOrEqual(1e-9);
+    expect(maxDiff(comparable(revertSuggestion(revertSuggestion(reverted, a.id), c.id)), comparable(doc))).toBeLessThanOrEqual(1e-9);
   });
 
   test.each(ids.filter((id) => loadManifest(id).hasLettering))('%s: each suggestion on its own and all together leaves the lettering exactly as it is', (id) => {
@@ -229,10 +246,14 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     }
   });
 
-  /** Each own gradient moved with its shape's visible outline's box, each glow's with the glow's; nothing else about paint changed. */
-  function paintFollows(doc: LogoDocument, base: SolveAndStack, s: SolveAndStack, set: string): void {
+  /** Each own gradient moved with its shape's visible outline's box, each glow's with the glow's; nothing else about paint changed, but what the set's mirrored paints hold (paintMiss checks those). */
+  function paintFollows(doc: LogoDocument, base: SolveAndStack, s: SolveAndStack, accepted: readonly AcceptedSuggestion[]): void {
+    const set = named(accepted);
+    const held = paintHeld(accepted);
+    const labelOf = new Map(doc.shapes.map((sh) => [sh.id, sh.labelId]));
     doc.shapes.forEach((before, k) => {
       const after = s.stacked.shapes[k]!;
+      if (held.shapes.has(before.labelId!)) return;
       expect(after.flat, `${set}: ${before.id}`).toEqual(before.flat);
       expect(after.paint.kind, `${set}: ${before.id}`).toBe(before.paint.kind);
       const own = (sh: typeof before, cutDoc: LogoDocument) => {
@@ -251,6 +272,7 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
       expect(maxDiff({ ...now.g, transform: 0 }, { ...was.g, transform: 0 }), `${set}: ${after.id}`).toBe(0);
     });
     (doc.glows ?? []).forEach((glow, i) => {
+      if (held.glows.has(glow.shapeIds.map((sid) => labelOf.get(sid)!).sort((x, y) => x - y).join(' '))) return;
       const box = (g: LogoDocument['glows'] & object) => boxOf(g[i]!.geometry);
       for (const gid of glow.gradientIds) {
         const was = doc.gradients.find((g) => g.id === gid)!.gradient;

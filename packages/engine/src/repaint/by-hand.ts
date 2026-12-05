@@ -5,11 +5,13 @@
 // A shape painted solid keeps the gradient it was painted with, or the one
 // repainting fitted it (Shape.fitted), so it can be switched back. A shape
 // painted solid is painted in its flat colour, so it takes a new flat colour
-// too, at its own opacity.
+// too, at its own opacity. A shape painted by hand is no longer held by any
+// accepted mirrored paint (suggest/paint.ts): those that paint it are dropped.
 import { shapeList } from '../fit/lettering.ts';
 import { colorToHex, colorsEqual, parseCssColor } from '../model/color.ts';
 import type { StepKind } from '../model/step.ts';
 import type { Color, LogoDocument, Shape } from '../model/types.ts';
+import { droppingPaints } from '../suggest/paint.ts';
 
 /** Painting by hand that can't be done; its message is shown to the user as it is. */
 export class PaintByHandError extends Error {
@@ -29,9 +31,10 @@ function named(doc: LogoDocument, shapes: unknown, what: string): Shape[] {
   });
 }
 
-/** The version with the shapes `changed` holds in place of those with their ids. */
+/** The version with the shapes `changed` holds in place of those with their ids, and without the accepted mirrored paints that paint any of them. */
 function withShapes(doc: LogoDocument, changed: Map<string, Shape>): LogoDocument {
-  return { ...doc, shapes: doc.shapes.map((s) => changed.get(s.id) ?? s) };
+  const labels = new Set([...changed.values()].flatMap((s) => (s.labelId === undefined ? [] : [s.labelId])));
+  return droppingPaints({ ...doc, shapes: doc.shapes.map((s) => changed.get(s.id) ?? s) }, (c) => !c.glow && c.shapes.some((l) => labels.has(l)));
 }
 
 /** Whether a shape is painted solid in its flat colour. */

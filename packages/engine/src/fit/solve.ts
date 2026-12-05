@@ -15,7 +15,7 @@
 // beside a knot that moved carries the move along its outline, easing back
 // onto its own pixels, and is fitted again from the knot (draw.ts).
 import { IDENTITY, applyToPoint, invert, multiply } from '../model/matrix.ts';
-import type { CentredConstraint, Constraint, Matrix, MissingGapConstraint, PieceRef, Point, SymmetryConstraint } from '../model/types.ts';
+import type { CentredConstraint, Constraint, Matrix, MissingGapConstraint, PaintConstraint, PieceRef, Point, SymmetryConstraint } from '../model/types.ts';
 import { holdCorners } from './corners.ts';
 import { cross, dist, dot, ellipseAt, ellipseNearest, fitCircle, fitEllipse, fitLine, intersectLines, lineProject, unit, type Circle, type Ellipse, type Line } from './curves.ts';
 import type { BoundaryGraph } from './graph.ts';
@@ -602,11 +602,11 @@ export interface SolvePiece {
   T: Matrix;
 }
 
-/** A constraint on pieces (not a symmetry, a centring or a missing gap, which hold whole shapes and the map). */
-export type PieceConstraint = Exclude<Constraint, SymmetryConstraint | CentredConstraint | MissingGapConstraint>;
+/** A constraint on pieces (not a symmetry, a centring or a missing gap, which hold whole shapes and the map, nor a mirrored paint, which holds paint). */
+export type PieceConstraint = Exclude<Constraint, SymmetryConstraint | CentredConstraint | MissingGapConstraint | PaintConstraint>;
 
 /** Whether a constraint holds pieces (PieceConstraint). */
-export const isPieceConstraint = (c: Constraint): c is PieceConstraint => c.kind !== 'mirror' && c.kind !== 'turn' && c.kind !== 'centred' && c.kind !== 'missing-gap';
+export const isPieceConstraint = (c: Constraint): c is PieceConstraint => c.kind !== 'mirror' && c.kind !== 'turn' && c.kind !== 'centred' && c.kind !== 'missing-gap' && c.kind !== 'paint';
 
 /** What solving holds a fit to: constraints on pieces, pieces that are lines, arcs or ellipses besides, and ties between pieces through isometries. */
 export interface SolveProblem {

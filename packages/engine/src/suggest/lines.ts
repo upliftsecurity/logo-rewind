@@ -171,7 +171,7 @@ export function findLines(view: FitView): Found[] {
     const shapes = uniq(g.flatMap((l) => l.pieces.flatMap(shapesOf)));
     const refs = g.map(refOf);
     out.push({
-      key: `line-${refs.map((r) => `${Math.round(r.at.x)},${Math.round(r.at.y)}`).join('-')}`,
+      key: `line-${refs.map((r) => `${Math.round(r.at.x)}_${Math.round(r.at.y)}`).join('-')}`,
       kind: 'lines',
       constraints: [{ kind: 'line', pieces: refs }],
       shapes,

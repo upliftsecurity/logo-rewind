@@ -12,7 +12,7 @@ import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
 
 /** What a suggestion does, as the Suggestions panel groups them. */
-export type SuggestionKind = 'symmetry' | 'sizes' | 'lines' | 'round' | 'placement' | 'missing-gap';
+export type SuggestionKind = 'symmetry' | 'sizes' | 'lines' | 'round' | 'placement' | 'missing-gap' | 'paint';
 
 /**
  * A suggestion: the constraints accepting it holds the outlines to, what it

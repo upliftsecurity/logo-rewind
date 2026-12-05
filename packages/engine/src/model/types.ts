@@ -277,19 +277,21 @@ export type PieceRef = {
 export type LineAngle = 0 | 45 | 90 | 135;
 
 /**
- * A relationship the fitted outlines hold exactly. 'direction': the lines run
- * at `angle`. 'parallel': the lines run in one direction. 'perpendicular':
- * the two lines meet at a right angle. 'line': the pieces are one straight
- * line. 'circle': the pieces are arcs of one circle. 'ellipse': arcs of one
- * ellipse. 'radius': the arcs and circles have one radius. 'centre': the
- * circles, ellipses and arcs have one centre. 'width': the pieces, in
- * pairs, are the two sides of bands or gaps, every pair one width apart.
+ * A relationship the fitted outlines, or their paint, hold exactly.
+ * 'direction': the lines run at `angle`. 'parallel': the lines run in one
+ * direction. 'perpendicular': the two lines meet at a right angle. 'line':
+ * the pieces are one straight line. 'circle': the pieces are arcs of one
+ * circle. 'ellipse': arcs of one ellipse. 'radius': the arcs and circles have
+ * one radius. 'centre': the circles, ellipses and arcs have one centre.
+ * 'width': the pieces, in pairs, are the two sides of bands or gaps, every
+ * pair one width apart.
  * 'corner': each piece is a rounded corner, made an arc that meets the
  * outline either side without a bend, all of one radius. 'on' (OnConstraint):
  * a centre moved onto a line or curve. 'centred' (CentredConstraint): shapes
  * moved to be centred on others. 'missing-gap' (MissingGapConstraint): a gap
  * cut where one is missing. 'mirror' and 'turn': a symmetry
- * (SymmetryConstraint).
+ * (SymmetryConstraint). 'paint' (PaintConstraint): paint mirrored, which
+ * holds the paint, not the outlines.
  */
 export type Constraint =
   | { kind: 'direction'; pieces: PieceRef[]; angle: LineAngle }
@@ -297,7 +299,8 @@ export type Constraint =
   | OnConstraint
   | CentredConstraint
   | MissingGapConstraint
-  | SymmetryConstraint;
+  | SymmetryConstraint
+  | PaintConstraint;
 
 /** The kinds of Constraint that name pieces of the outline and nothing else, other than 'direction'. */
 export type PieceConstraintKind = 'parallel' | 'perpendicular' | 'line' | 'circle' | 'ellipse' | 'radius' | 'centre' | 'width' | 'corner';
@@ -353,12 +356,49 @@ export type SymmetryConstraint =
   | { kind: 'mirror'; axis: 'vertical' | 'horizontal'; shapes: SymmetryShapes }
   | { kind: 'turn'; angle: TurnAngle; shapes: SymmetryShapes };
 
+/** A mirror's line: vertical or horizontal. */
+export type MirrorAxis = 'vertical' | 'horizontal';
+
+/**
+ * Paint mirrored: two shapes painted as mirror images, a shape painted
+ * symmetric, or a glow over a symmetric group painted symmetric. `shapes`
+ * names the two shapes, or the one, by label, and `axes` the one line they
+ * mirror across (a shape symmetric across both lines, both); with `glow`,
+ * `shapes` names the shapes the glow lies over, and `axes` its one line.
+ *
+ * Mirror images of the boxes of their visible outlines, as paint follows
+ * them: the line midway between two shapes, a shape's or a glow's own middle
+ * line, so the paint stays mirrored whatever else is accepted, and is
+ * mirrored across the shapes' own line wherever they are mirror images.
+ * Each gradient is the average of the paint and its image, fitted again;
+ * two shapes take one flat colour, the average of theirs.
+ *
+ * `was` is what they were painted with before, kept on accepting so that
+ * reverting restores it, in the units of each one's visible outline's box (0,0
+ * its top left, 1,1 its bottom right): each shape's paint and flat colour, in
+ * `shapes`' order, or the glow's gradients, in its order.
+ */
+export type PaintConstraint = {
+  kind: 'paint';
+  axes: MirrorAxis[];
+  shapes: number[];
+  glow?: true;
+  was?: PaintWas;
+};
+
+/** A type as plain JSON object types, as a step's params need: the same shape, its interfaces as type literals. */
+export type Plain<T> = T extends object ? { [K in keyof T]: Plain<T[K]> } : T;
+
+/** What a mirrored paint's shapes or glow were painted with before it (PaintConstraint). */
+export type PaintWas = Plain<{ shapes: { paint: SolidPaint | OwnGradientPaint; flat: SolidPaint }[] } | { gradients: Gradient[] }>;
+
 /** The kinds of Constraint. */
 export type ConstraintKind = Constraint['kind'];
 
 /**
  * A suggestion the user accepted: what accepting it did (`label`, such as
- * "Made 2 lines vertical"), and the constraints it holds the outlines to.
+ * "Made 2 lines vertical"), and the constraints it holds the outlines, or
+ * their paint, to.
  */
 export type AcceptedSuggestion = {
   id: string;
