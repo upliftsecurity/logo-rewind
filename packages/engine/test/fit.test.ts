@@ -55,6 +55,9 @@ function traced(layer: LabelLayer, extra: Partial<LogoDocument> = {}): LogoDocum
 
 const shapeOf = (doc: LogoDocument, label: number) => doc.shapes.find((s) => s.labelId === label)!;
 
+/** A gradient's transform as expected: to 9 decimal places, as its last bits differ between x64 and ARM64 (#77). */
+const near = (t: readonly number[]) => t.map((v) => expect.closeTo(v, 9));
+
 /** Every anchor point of a geometry's contours. */
 function anchors(g: Geometry): Point[] {
   if (g.kind !== 'path') return [];
@@ -322,13 +325,13 @@ describe('the fit step', { timeout: 60_000 }, () => {
     if (was.paint.kind !== 'gradient' || now.paint.kind !== 'gradient') throw new Error('expected own gradients');
     const a = ownGradientToLogoSpace(was.geometry, was.paint.gradient);
     const b = ownGradientToLogoSpace(now.geometry, now.paint.gradient);
-    expect(b.transform!.map((v) => Number(v.toFixed(9)))).toEqual((a.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(9))));
+    expect(b.transform).toEqual(near(a.transform ?? [1, 0, 0, 1, 0, 0]));
     // So does the fitted gradient a solid shape keeps.
     const [keptWas, keptNow] = [doc.shapes[1]!, out.shapes[1]!];
     expect(keptNow.paint).toEqual(keptWas.paint);
     const c = ownGradientToLogoSpace(keptWas.geometry, keptWas.fitted!);
     const d = ownGradientToLogoSpace(keptNow.geometry, keptNow.fitted!);
-    expect((d.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(9)))).toEqual((c.transform ?? [1, 0, 0, 1, 0, 0]).map((v) => Number(v.toFixed(9))));
+    expect(d.transform ?? [1, 0, 0, 1, 0, 0]).toEqual(near(c.transform ?? [1, 0, 0, 1, 0, 0]));
     expect(keptNow.geometry).not.toEqual(keptWas.geometry);
   });
 
