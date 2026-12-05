@@ -16,11 +16,11 @@ is 1,024 px: 0.91 to 1.07 frame px to an image pixel on these logos, and
 | Target | Met on | Not met on |
 |--------|--------|------------|
 | Points: at most 40% of a plain trace's | Daybreak Studio, Ridgeline Coffee, Tidal | Foxglove Games (69%) and Lift Off Labs (42%): GAP1. Northgate Security (126%): GAP2 |
-| Real geometry: every straight run one segment, every circle one circle or up to four arcs | Lift Off Labs | Foxglove Games, Northgate Security, Ridgeline Coffee, Tidal: GAP3. Ridgeline Coffee's ring: GAP4. Daybreak Studio: GAP6 and GAP7 |
+| Real geometry: every straight run one segment, every circle one circle or up to four arcs | Lift Off Labs | Foxglove Games, Northgate Security, Ridgeline Coffee, Tidal: GAP3. Ridgeline Coffee's ring and Northgate Security's keyhole: GAP4. Daybreak Studio: GAP6 and GAP11 |
 | Shapes: IoU 0.98, and no noted shape joined or dropped | all but Northgate Security | Northgate Security: GAP5 |
-| Edges: 99% within 2 px, 99.5% within 4 px | Foxglove Games, Lift Off Labs, Northgate Security | Ridgeline Coffee and Tidal: GAP8. Daybreak Studio: GAP7 |
+| Edges: 99% within 2 px, 99.5% within 4 px | Foxglove Games, Lift Off Labs, Northgate Security | Ridgeline Coffee and Tidal: GAP8. Daybreak Studio: GAP7 and GAP8 |
 | False edges: at most 5% | all but Daybreak Studio | Daybreak Studio (20.6%): GAP6 |
-| Colour: mean 5 or less, 95% within 10 | all six | |
+| Colour: mean 5 or less, 95% within 10 | all but Daybreak Studio | Daybreak Studio (one ray, 95% within 12.9): GAP10 |
 | 16 and 32 px: no warning the owner judges real, and readable at both sizes | awaiting the owner | |
 | Touch-up: 15 minutes or less | awaiting the owner or a designer | |
 
@@ -31,12 +31,12 @@ measured enlarged, as its section says: GAP9.
 
 | Logo | Tool | Points | Real geometry | Shapes | Edges | False edges | Colour |
 |------|------|--------|---------------|--------|-------|-------------|--------|
-| daybreak-studio | v1 | met: 432 of 4266 (10%) | **not met**: 0 of 29 runs, 0 of 1 circles; of 5 found only on the original, 0 drawn right; 0 of 0 noted circles found and drawn with arcs | met: 2 judged, lowest IoU 0.990; 0 joined or dropped over the bar | **not met**: 90.2% within 2 px, 93.5% within 4 px | **not met**: 20.6% | met: 12 judged, worst mean 2.3, worst 95% 7.6 |
-| foxglove-games | v1 | **not met**: 264 of 382 (69%) | **not met**: 4 of 5 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; 0 of 0 noted circles found and drawn with arcs | met: 5 judged, lowest IoU 0.991; 0 joined or dropped over the bar | met: 99.6% within 2 px, 100.0% within 4 px | met: 0.0% | met: 8 judged, worst mean 0.4, worst 95% 1.1 |
-| lift-off-labs | v1 | **not met**: 66 of 157 (42%) | met: 10 of 10 runs, 2 of 2 circles; of 0 found only on the original, 0 drawn right; 2 of 2 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.993; 0 joined or dropped over the bar | met: 99.9% within 2 px, 100.0% within 4 px | met: 0.0% | met: 3 judged, worst mean 0.6, worst 95% 1.5 |
-| northgate-security | v1 | **not met**: 480 of 380 (126%) | **not met**: 22 of 27 runs, 0 of 0 circles; of 0 found only on the original, 0 drawn right; 0 of 0 noted circles found and drawn with arcs | **not met**: 5 judged, lowest IoU 0.984; 2 joined or dropped over the bar | met: 99.7% within 2 px, 100.0% within 4 px | met: 0.0% | met: 7 judged, worst mean 0.4, worst 95% 1.3 |
+| daybreak-studio | v1 | met: 432 of 4266 (10%) | **not met**: 0 of 29 runs, 0 of 1 circles; of 5 found only on the original, 0 drawn right; no noted circles | met: 2 judged, lowest IoU 0.990; 0 joined or dropped over the bar | **not met**: 90.2% within 2 px, 93.5% within 4 px | **not met**: 20.6% | **not met**: 13 judged, worst mean 2.3, worst 95% 12.9 |
+| foxglove-games | v1 | **not met**: 264 of 382 (69%) | **not met**: 4 of 5 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; no noted circles | met: 5 judged, lowest IoU 0.991; 0 joined or dropped over the bar | met: 99.6% within 2 px, 100.0% within 4 px | met: 0.0% | met: 8 judged, worst mean 0.4, worst 95% 1.1 |
+| lift-off-labs | v1 | **not met**: 66 of 157 (42%) | met: 10 of 10 runs, 2 of 2 circles; none found only on the original; 2 of 2 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.993; 0 joined or dropped over the bar | met: 99.9% within 2 px, 100.0% within 4 px | met: 0.0% | met: 3 judged, worst mean 0.6, worst 95% 1.5 |
+| northgate-security | v1 | **not met**: 480 of 380 (126%) | **not met**: 22 of 27 runs, 0 of 0 circles; none found only on the original; 0 of 1 noted circles found and drawn with arcs | **not met**: 5 judged, lowest IoU 0.984; 2 joined or dropped over the bar | met: 99.7% within 2 px, 100.0% within 4 px | met: 0.0% | met: 7 judged, worst mean 0.4, worst 95% 1.3 |
 | ridgeline-coffee | v1 | met: 215 of 975 (22%) | **not met**: 36 of 38 runs, 1 of 1 circles; of 3 found only on the original, 1 drawn right; 0 of 2 noted circles found and drawn with arcs | met: 2 judged, lowest IoU 0.985; 0 joined or dropped over the bar | **not met**: 98.9% within 2 px, 99.7% within 4 px | met: 0.0% | met: 18 judged, worst mean 0.9, worst 95% 2.3 |
-| tidal | v1 | met: 67 of 192 (35%) | **not met**: 16 of 16 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; 0 of 0 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.992; 0 joined or dropped over the bar | **not met**: 98.9% within 2 px, 99.5% within 4 px | met: 0.0% | met: 6 judged, worst mean 0.7, worst 95% 1.9 |
+| tidal | v1 | met: 67 of 192 (35%) | **not met**: 16 of 16 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; no noted circles | met: 1 judged, lowest IoU 0.992; 0 joined or dropped over the bar | **not met**: 98.9% within 2 px, 99.5% within 4 px | met: 0.0% | met: 6 judged, worst mean 0.7, worst 95% 1.9 |
 
 ## Each logo
 
@@ -56,7 +56,7 @@ measured enlarged, as its section says: GAP9.
 | 2 | 21.7% | 245 px | 0.996 | 1.3 | 2.7 |
 | 3 | 5.2% | 30 px | 0.959 (not judged) | 1.9 | 1.5 |
 | 4 | 1.4% | 45 px | 0.973 (not judged) | 0.3 | 0.7 |
-| 5 | 1.3% | 42 px | 0.979 (not judged) | 1.8 (not judged) | 12.9 |
+| 5 | 1.3% | 42 px | 0.979 (not judged) | 1.8 **fails** | 12.9 |
 | 6 | 1.3% | 42 px | 0.982 (not judged) | 1.6 | 7.6 |
 | 7 | 1.1% | 42 px | 0.979 (not judged) | 1.0 | 2.2 |
 | 8 | 1.2% | 42 px | 0.973 (not judged) | 1.3 | 2.7 |
@@ -65,6 +65,8 @@ measured enlarged, as its section says: GAP9.
 | 11 | 1.1% | 42 px | 0.964 (not judged) | 1.3 | 2.5 |
 | 12 | 1.1% | 42 px | 0.975 (not judged) | 0.9 | 2.2 |
 | 13 | 0.4% | 10 px | 0.919 (not judged) | 0.9 | 2.1 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out. Judged though the notes leave their paint undetermined: labels 1, 4, 5, 6, 7, 8, 9, 10, 11, 12. Judged though no noted shape lies in them: label 13.
 
 **Separation against the notes**:
 
@@ -102,6 +104,8 @@ measured enlarged, as its section says: GAP9.
 | 7 | 1.4% | 78 px | 0.989 (not judged) | 0.4 | 0.9 |
 | 8 | 1.4% | 76 px | 0.991 (not judged) | 0.4 | 1.1 |
 
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
 **Separation against the notes**:
 
 - head: labels 1, 7, 8.
@@ -128,6 +132,8 @@ measured enlarged, as its section says: GAP9.
 | 2 | 16.7% | 154 px | 0.993 | 0.3 | 0.8 |
 | 3 | 10.8% | 51 px | 0.975 (not judged) | 0.6 | 1.5 |
 
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
 **Separation against the notes**:
 
 - rocket: label 1.
@@ -140,6 +146,7 @@ measured enlarged, as its section says: GAP9.
 - **Straight runs** on the separation: 27, 5 not drawn as one segment: 83 px from (389, 264) to (473, 230), 0 anchors inside, 79% drawn by one segment; 207 px from (226, 398) to (404, 256), 2 anchors inside, 94% drawn by one segment; 299 px from (773, 530) to (1028, 322), 2 anchors inside, 100% drawn by one segment; 159 px from (531, 873) to (705, 873), 1 anchor inside, 50% drawn by one segment; 134 px from (1030, 469) to (1030, 323), 2 anchors inside, 100% drawn by one segment.
 - **Circles** on the separation: 0, 0 not drawn with arcs.
 - **Along the original's edges**: 20 runs and 0 circles; 0 not found on the separation.
+- **Circles the notes list**: keyhole-round **not found**: no whole outline there lies within 2 px of a circle.
 - **Edges**: 99.72% within 2 px, 100.00% within 4 px (targets 99% and 99.5%); 99% within 1.16 px; furthest 2.9 px; longest stretch beyond 4 px 0 px.
 - **False edges**: 0.00% of the original's edge length (target at most 5%).
 
@@ -152,6 +159,8 @@ measured enlarged, as its section says: GAP9.
 | 5 | 3.3% | 98 px | 0.992 (not judged) | 0.3 | 0.9 |
 | 6 | 3.0% | 120 px | 0.984 | 0.3 | 0.8 |
 | 7 | 2.6% | 96 px | 0.991 (not judged) | 0.4 | 1.3 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
 
 **Separation against the notes**:
 
@@ -169,7 +178,7 @@ measured enlarged, as its section says: GAP9.
 - **Straight runs** on the separation: 38, 2 not drawn as one segment: 88 px from (157, 664) to (251, 665), 0 anchors inside, 86% drawn by one segment; 175 px from (771, 630) to (888, 484), 0 anchors inside, 0% drawn by one segment.
 - **Circles** on the separation: 1, 0 not drawn with arcs (r 48 px: arcs).
 - **Along the original's edges**: 37 runs and 2 circles; 3 not found on the separation: a 116 px run from (795, 676) to (916, 650), **not drawn as one segment**; a 85 px run from (815, 507) to (887, 452), **not drawn as one segment**; a circle of r 23 px at (491, 925), drawn with arcs.
-- **Circles the notes list**: ring-outer **not found**: its outline is more than 2 px from a circle; ring-inner **not found**: its outline is more than 2 px from a circle.
+- **Circles the notes list**: ring-outer **not found**: no whole outline there lies within 2 px of a circle; ring-inner **not found**: no whole outline there lies within 2 px of a circle.
 - **Edges**: 98.90% within 2 px, 99.66% within 4 px (targets 99% and 99.5%); 99% within 2.07 px; furthest 14.7 px; longest stretch beyond 4 px 26 px.
 - **False edges**: 0.00% of the original's edge length (target at most 5%).
 
@@ -193,6 +202,8 @@ measured enlarged, as its section says: GAP9.
 | 16 | 0.9% | 34 px | 0.986 (not judged) | 0.6 | 1.6 |
 | 17 | 0.8% | 33 px | 0.986 (not judged) | 0.9 | 2.1 |
 | 18 | 0.8% | 32 px | 0.987 (not judged) | 0.7 | 1.7 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
 
 **Separation against the notes**:
 
@@ -236,6 +247,8 @@ measured enlarged, as its section says: GAP9.
 | 4 | 6.4% | 40 px | 0.999 (not judged) | 0.5 | 1.5 |
 | 5 | 6.0% | 40 px | 1.000 (not judged) | 0.5 | 1.4 |
 | 6 | 4.1% | 34 px | 1.000 (not judged) | 0.4 | 0.9 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
 
 **Separation against the notes**:
 

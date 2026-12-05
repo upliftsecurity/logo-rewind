@@ -52,7 +52,7 @@ for (const logo of logos) {
   log(`${logo.id}: running v1`);
   const run = runV1(logo.image, logo.id, tracer);
   log(`${logo.id}: ${Object.entries(run.ms).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)} s`).join(', ')}`);
-  const prepared = prepare({ separated: run.after.separate, repainted: run.after.repaint, manifest: logo.manifest });
+  const prepared = prepare({ separated: run.after.separate, manifest: logo.manifest });
   const v1 = await score(run.after.repaint, prepared, rasterizer, tracer);
   writeFileSync(join(dir, 'score-v1.json'), asJson({ ms: run.ms, ...v1 }));
   scored.push({ id: logo.id, tool: 'v1', score: v1 });

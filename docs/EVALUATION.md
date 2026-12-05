@@ -95,8 +95,10 @@ evaluation adds three checks.
 - **The circles the notes list.** Each is matched, within a sixth of its
   radius and 4 px, with a circle found on the map, or failing that along the
   original's edges, and passes when the result draws it with arcs. A noted
-  circle neither finds is reported as not found: its outline is more than
-  2 px from a circle.
+  circle neither finds is reported as not found, and is a gap: no whole
+  outline there lies within 2 px of a circle, because the image draws it out
+  of round or its outline runs on into another part, such as a keyhole's
+  round end into its slot.
 
 **A shape in the background's colour** (under 2 ΔE2000 from it, such as a
 white padlock on a white background) counts as background, as the measuring
@@ -104,10 +106,12 @@ tools count it: v1 leaves it as an opening in the shapes around it, which
 looks the same over the background. Its outline is still a hard edge of the
 original that the edge rule checks.
 
-**The shapes the colour target judges** (`colourJudgedLabels`): the labels
-of the shapes the notes call solid or a simple fade; and, by #1's rule as
-repainting applies it, those of shapes the notes leave undetermined and
-labels no noted shape lies in, unless repainting flags them complex shading.
+**The shapes the colour target judges** (`colourJudgedLabels`): every
+label but those of shapes the notes call complex shading. Whether a shape is
+complex shading is never decided by v1's own fit, since that fit is what the
+colour target scores: a shape the notes leave undetermined is judged, and so
+is a label no noted shape lies in. The scorecard names each of these, and
+each label left out, with why.
 
 **A map under the label contract.** The measuring tools need the
 shape-label map to have at least 1,000 pixels across the logo

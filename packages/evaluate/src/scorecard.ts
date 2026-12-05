@@ -32,7 +32,7 @@ export function summaryTable(rows: readonly Scored[]): string {
     const sepFails = s.separation.shapes.filter((x) => x.fails).length;
     const cells = [
       `${mark(s.verdicts.points)}: ${r.points.total} of ${r.points.baseline} (${pct(r.points.share ?? NaN, 0)})`,
-      `${mark(s.verdicts.realGeometry)}: ${r.realGeometry.straightRuns.length - runsFailing} of ${r.realGeometry.straightRuns.length} runs, ${r.realGeometry.circles.length - circlesFailing} of ${r.realGeometry.circles.length} circles; of ${s.features.unfound} found only on the original, ${s.features.unfound - s.features.missed} drawn right; ${notedDrawn} of ${s.notedCircles.length} noted circles found and drawn with arcs`,
+      `${mark(s.verdicts.realGeometry)}: ${r.realGeometry.straightRuns.length - runsFailing} of ${r.realGeometry.straightRuns.length} runs, ${r.realGeometry.circles.length - circlesFailing} of ${r.realGeometry.circles.length} circles; ${s.features.unfound ? `of ${s.features.unfound} found only on the original, ${s.features.unfound - s.features.missed} drawn right` : 'none found only on the original'}; ${s.notedCircles.length ? `${notedDrawn} of ${s.notedCircles.length} noted circles found and drawn with arcs` : 'no noted circles'}`,
       `${mark(s.verdicts.shapes)}: ${judged.length} judged, lowest IoU ${worstIou === null ? 'n/a' : worstIou.toFixed(3)}; ${sepFails} joined or dropped over the bar`,
       `${mark(s.verdicts.edges)}: ${pct(o.edges.within2Share)} within 2 px, ${pct(o.edges.within4Share)} within 4 px`,
       `${mark(s.verdicts.falseEdges)}: ${pct(o.falseEdges.share)}`,
@@ -79,7 +79,7 @@ export function detail({ id, tool, score: s }: Scored): string {
   if (s.notedCircles.length) {
     out.push(
       `- **Circles the notes list**: ${s.notedCircles
-        .map((c) => `${c.id} ${c.status === 'not-found' ? '**not found**: its outline is more than 2 px from a circle' : `found on the ${c.status === 'found-on-map' ? 'separation' : 'original only'}, ${c.pass ? 'drawn with arcs' : '**not drawn with arcs**'}`}`)
+        .map((c) => `${c.id} ${c.status === 'not-found' ? '**not found**: no whole outline there lies within 2 px of a circle' : `found on the ${c.status === 'found-on-map' ? 'separation' : 'original only'}, ${c.pass ? 'drawn with arcs' : '**not drawn with arcs**'}`}`)
         .join('; ')}.`,
     );
   }
@@ -95,6 +95,15 @@ export function detail({ id, tool, score: s }: Scored): string {
     const judged = x.colorJudged ? (x.colorPass ? '' : ' **fails**') : ' (not judged)';
     out.push(`| ${x.labelId} | ${pct(x.areaShare)} | ${x.thickness.toFixed(0)} px | ${iou} | ${colour[0]}${judged} | ${colour[1]} |`);
   }
+  const c = s.colour;
+  out.push(
+    '',
+    `**Colour** is judged on every label but those of shapes the notes call complex shading` +
+      (c.leftOut.length ? `; left out: ${c.leftOut.map((x) => `label ${x.label}, as ${x.reason}`).join('; ')}` : '; none is left out') +
+      (c.undetermined.length ? `. Judged though the notes leave their paint undetermined: label${c.undetermined.length === 1 ? '' : 's'} ${c.undetermined.join(', ')}` : '') +
+      (c.unclaimed.length ? `. Judged though no noted shape lies in them: label${c.unclaimed.length === 1 ? '' : 's'} ${c.unclaimed.join(', ')}` : '') +
+      '.',
+  );
   out.push('', '**Separation against the notes**:', '');
   for (const x of s.separation.shapes) {
     const parts: string[] = [];

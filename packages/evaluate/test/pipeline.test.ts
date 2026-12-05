@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { SOURCE_LAYER_ID, documentToSvg, invert, multiply, transformGeometry, withoutGlows, type ImageLayer, type LogoDocument, type Matrix } from '@logo-rewind/engine';
 import { loadFixture } from '@logo-rewind/fixtures/node';
+import { labelAt } from '@logo-rewind/fixtures';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
-import { V1_STEPS, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, touchUpMaterial, type EvaluationManifest } from '../src/index.ts';
+import { V1_STEPS, colourJudgedLabels, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, touchUpMaterial, type EvaluationManifest } from '../src/index.ts';
 import { placeResult } from '../src/index.ts';
 
 const rasterizer = new NodeRasterizer();
@@ -22,7 +23,7 @@ const manifest: EvaluationManifest = {
   circles: [{ id: 'i-dot', shape: 'letter-i-dot', description: "The i's dot.", centre: [502, 392], radius: 11 }],
 };
 const run = runV1(fixture.image, id, tracer);
-const prepared = prepare({ separated: run.after.separate, repainted: run.after.repaint, manifest });
+const prepared = prepare({ separated: run.after.separate, manifest });
 const scored = score(run.after.repaint, prepared, rasterizer, tracer);
 const out = mkdtempSync(join(tmpdir(), 'evaluate-'));
 afterAll(() => rmSync(out, { recursive: true, force: true }));
@@ -57,10 +58,25 @@ describe('the evaluation on a test logo', { timeout: 900_000 }, () => {
     expect(s.report.points.baseline).toBeGreaterThan(0);
     expect(s.verdicts.points).toBe(true);
     // The notes call every shape solid or a simple fade, so every label is judged for colour.
-    expect(s.colourJudged.length).toBe(prepared.labels.paints!.length);
+    expect(s.colour.judged.length).toBe(prepared.labels.paints!.length);
+    expect(s.colour).toMatchObject({ undetermined: [], leftOut: [] });
     expect(s.labelSize.enlarged).toBe(1);
     const card = `${summaryTable([{ id, tool: 'v1', score: s }])}\n${detail({ id, tool: 'v1', score: s })}`;
     for (const target of ['Points', 'Real geometry', 'Shapes', 'Edges', 'False edges', 'Colour']) expect(card).toContain(target);
+  });
+
+  it('judges colour on every label but complex shading in the notes, and reports undetermined and unclaimed ones', () => {
+    const labelOf = (shape: string) => prepared.labels.paints!.find((p) => p.labelId === labelAt(run.after.separate, manifest.shapes.find((x) => x.id === shape)!.points[0]!))!.labelId;
+    const notes = (paint: Record<string, 'complex-shading' | 'undetermined'>, drop: string[] = []): EvaluationManifest => ({
+      ...manifest,
+      shapes: manifest.shapes.filter((x) => !drop.includes(x.id)).map((x) => (paint[x.id] ? { ...x, paint: paint[x.id]!, paintNote: 'For the test.' } : x)),
+    });
+    const c = colourJudgedLabels({ separated: run.after.separate, manifest: notes({ 'mark-stem': 'complex-shading', 'letter-a': 'undetermined' }, ['letter-n']) });
+    expect(c.leftOut).toEqual([{ label: labelOf('mark-stem'), reason: 'the notes call its shape complex shading' }]);
+    expect(c.judged).not.toContain(labelOf('mark-stem'));
+    expect(c.undetermined).toEqual([labelOf('letter-a')]);
+    expect(c.unclaimed).toEqual([labelOf('letter-n')]);
+    expect(c.judged).toEqual(expect.arrayContaining([labelOf('letter-a'), labelOf('letter-n')]));
   });
 
   it("reports the wordmark K split in two, and finds and checks the i's dot the notes list", async () => {

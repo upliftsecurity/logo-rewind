@@ -3,7 +3,6 @@
 // the original's straight runs and circles that v1's separation lacks checked
 // on the result, the circles the notes list, and separation against the notes.
 import {
-  REPAINT,
   SEPARATION_LAYERS,
   SOURCE_LAYER_ID,
   FRAME,
@@ -30,8 +29,6 @@ import { checkSeparation, type SeparationCheck } from './separation-check.ts';
 export interface Reference {
   /** v1's separated document: it holds the opened image and the shape-label map. */
   separated: LogoDocument;
-  /** v1's repainted document: which shapes repainting flags as complex shading. */
-  repainted: LogoDocument;
   manifest: EvaluationManifest;
 }
 
@@ -47,35 +44,54 @@ export interface Prepared {
    * label contract's 1,000 (docs/MEASURING.md, "The frame").
    */
   labelSize: { across: number; enlarged: number };
-  /** The labels the colour target judges. */
-  colourJudged: number[];
+  /** The labels the colour target judges, and those it leaves out. */
+  colour: ColourJudging;
   /** The original's own straight runs and circles. */
   features: EdgeFeatures;
   separation: SeparationCheck;
 }
 
+/** Which labels the colour target judges, and why the others are left out. */
+export interface ColourJudging {
+  /** The labels judged. */
+  judged: number[];
+  /** Judged though the notes leave their shape's paint undetermined. */
+  undetermined: number[];
+  /** Judged though no noted shape's point lies in them. */
+  unclaimed: number[];
+  /** Left out, each with why. */
+  leftOut: { label: number; reason: string }[];
+}
+
 /**
- * The labels the colour target judges (#11): those of the shapes the notes
- * call solid or a simple fade, and, by #1's rule as repainting applies it,
- * those of shapes the notes leave undetermined and labels no noted shape
- * claims, unless repainting flags them complex shading.
+ * The labels the colour target judges (#11): every label but those of shapes
+ * the notes call complex shading. Whether a shape is complex is never
+ * decided by v1's own fit, which is what the colour target scores: a shape
+ * the notes leave undetermined is judged and reported as such, and so is a
+ * label no noted shape lies in.
  */
-export function colourJudgedLabels(reference: Reference): number[] {
-  const { separated, repainted, manifest } = reference;
-  const complex = new Set(repainted.regions.filter((r) => r.flags.includes(REPAINT.COMPLEX)).flatMap((r) => r.labelIds));
+export function colourJudgedLabels(reference: Reference): ColourJudging {
+  const { separated, manifest } = reference;
   const labels = separated.layers.find((l) => l.id === SEPARATION_LAYERS.labels) as LabelLayer;
-  const judged = new Set<number>();
-  const claimed = new Set<number>();
+  const kinds = new Map<number, Set<string>>();
   for (const s of manifest.shapes) {
     for (const p of s.points) {
       const l = labelAt(separated, p);
-      if (!l) continue;
-      claimed.add(l);
-      if (s.paint === 'solid' || s.paint === 'simple-fade' || (s.paint === 'undetermined' && !complex.has(l))) judged.add(l);
+      if (l) kinds.set(l, (kinds.get(l) ?? new Set()).add(s.paint));
     }
   }
-  for (const { labelId } of labels.paints ?? []) if (!claimed.has(labelId) && !complex.has(labelId)) judged.add(labelId);
-  return [...judged].sort((a, b) => a - b);
+  const out: ColourJudging = { judged: [], undetermined: [], unclaimed: [], leftOut: [] };
+  for (const { labelId: l } of [...(labels.paints ?? [])].sort((a, b) => a.labelId - b.labelId)) {
+    const k = kinds.get(l);
+    if (k && [...k].every((paint) => paint === 'complex-shading')) {
+      out.leftOut.push({ label: l, reason: 'the notes call its shape complex shading' });
+      continue;
+    }
+    out.judged.push(l);
+    if (!k) out.unclaimed.push(l);
+    else if (k.has('undetermined') && !k.has('solid') && !k.has('simple-fade')) out.undetermined.push(l);
+  }
+  return out;
 }
 
 /** The backgrounds an original is measured over: its own, or white and black when it is transparent (the measuring tools' rule). */
@@ -132,7 +148,7 @@ export function prepare(reference: Reference): Prepared {
     original,
     labels: measuring.labels,
     labelSize: { across: measuring.across, enlarged: measuring.enlarged },
-    colourJudged: colourJudgedLabels(reference),
+    colour: colourJudgedLabels(reference),
     features: edgeFeatures(f, original, backgroundsOf(separated.background)),
     separation: checkSeparation(separated, manifest.shapes, measuring.labels),
   };
@@ -178,7 +194,7 @@ export interface Score {
   features: EdgeFeatureMatch;
   notedCircles: NotedCircleScore[];
   separation: SeparationCheck;
-  colourJudged: number[];
+  colour: ColourJudging;
   verdicts: Verdicts;
 }
 
@@ -226,7 +242,7 @@ export async function score(result: LogoDocument, prepared: Prepared, rasterizer
     background: separated.background,
     rasterizer,
     tracer,
-    colorJudgedLabels: prepared.colourJudged,
+    colorJudgedLabels: prepared.colour.judged,
   });
   if (uncounted.length) {
     const counted = countPoints({ ...result, shapes: result.shapes.filter((x) => !uncounted.includes(x.id)) });
@@ -248,6 +264,6 @@ export async function score(result: LogoDocument, prepared: Prepared, rasterizer
   const { bounds, image } = prepared.original;
   const px = image.width / bounds.width;
   const toImage = { scale: px / f.scale, x: (f.originX - bounds.x) * px, y: (f.originY - bounds.y) * px };
-  return { report, labelSize: prepared.labelSize, toImage, features, notedCircles, separation: prepared.separation, colourJudged: prepared.colourJudged, verdicts };
+  return { report, labelSize: prepared.labelSize, toImage, features, notedCircles, separation: prepared.separation, colour: prepared.colour, verdicts };
 }
 
