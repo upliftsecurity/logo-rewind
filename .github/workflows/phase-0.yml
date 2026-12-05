@@ -19,7 +19,8 @@ permissions:
 
 jobs:
   experiment:
-    runs-on: ubuntu-latest
+    # Our own runners, as in ci.yml.
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
     defaults:
       run:
         working-directory: experiments/phase-0
@@ -28,7 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
+          # npm's download cache only on GitHub's own runners, as in ci.yml.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           cache-dependency-path: experiments/phase-0/package-lock.json
       - run: npm ci
       - run: npm test
