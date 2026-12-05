@@ -15,17 +15,17 @@ is 1,024 px: 0.91 to 1.07 frame px to an image pixel on these logos, and
 
 | Target | Met on | Not met on |
 |--------|--------|------------|
-| Points: at most 40% of a plain trace's | Daybreak Studio, Ridgeline Coffee, Tidal | Foxglove Games (69%) and Lift Off Labs (42%): GAP1. Northgate Security (126%): GAP2 |
-| Real geometry: every straight run one segment, every circle one circle or up to four arcs | Lift Off Labs | Foxglove Games, Northgate Security, Ridgeline Coffee, Tidal: GAP3. Ridgeline Coffee's ring and Northgate Security's keyhole: GAP4. Daybreak Studio: GAP6 and GAP11 |
-| Shapes: IoU 0.98, and no noted shape joined or dropped | all but Northgate Security | Northgate Security: GAP5 |
-| Edges: 99% within 2 px, 99.5% within 4 px | Foxglove Games, Lift Off Labs, Northgate Security | Ridgeline Coffee and Tidal: GAP8. Daybreak Studio: GAP7 and GAP8 |
-| False edges: at most 5% | all but Daybreak Studio | Daybreak Studio (20.6%): GAP6 |
-| Colour: mean 5 or less, 95% within 10 | all but Daybreak Studio | Daybreak Studio (one ray, 95% within 12.9): GAP10 |
+| Points: at most 40% of a plain trace's | Daybreak Studio, Ridgeline Coffee, Tidal | Foxglove Games (69%) and Lift Off Labs (42%): #81. Northgate Security (126%): #82 |
+| Real geometry: every straight run one segment, every circle one circle or up to four arcs | Lift Off Labs | Foxglove Games, Northgate Security, Ridgeline Coffee, Tidal: #83. Ridgeline Coffee's ring and Northgate Security's keyhole: #84. Daybreak Studio: #86 and #91 |
+| Shapes: IoU 0.98, and no noted shape joined or dropped | all but Northgate Security | Northgate Security: #85 |
+| Edges: 99% within 2 px, 99.5% within 4 px | Foxglove Games, Lift Off Labs, Northgate Security | Ridgeline Coffee and Tidal: #88. Daybreak Studio: #87 and #88 |
+| False edges: at most 5% | all but Daybreak Studio | Daybreak Studio (20.6%): #86 |
+| Colour: mean 5 or less, 95% within 10 | all but Daybreak Studio | Daybreak Studio (one ray, 95% within 12.9): #90 |
 | 16 and 32 px: no warning the owner judges real, and readable at both sizes | awaiting the owner | |
 | Touch-up: 15 minutes or less | awaiting the owner or a designer | |
 
 Daybreak Studio's shape map is coarser than the measuring tools need; it was
-measured enlarged, as its section says: GAP9.
+measured enlarged, as its section says: #89.
 
 ## Every logo at a glance
 
