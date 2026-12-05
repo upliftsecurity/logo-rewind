@@ -370,8 +370,21 @@ function checkCircle(c: Circle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCh
 export function checkRealGeometry(result: LogoDocument, labels: LabelLayer, options: RealGeometryOptions = {}): RealGeometryReport {
   const f = frameFromLabels(labels);
   const onFrame = labelsOnFrame(f, labels);
-  const features = outlineFeatures(onFrame, f.width, f.height, options);
-  const drawn = drawnOnFrame(result, f);
+  return checkFeatures(result, labels, outlineFeatures(onFrame, f.width, f.height, options), options);
+}
+
+/**
+ * Checks that the result draws the given straight runs and circles, on the
+ * label map's frame, with real geometry: checkRealGeometry's checks, on runs
+ * and circles found some other way, such as along the original's own edges.
+ */
+export function checkFeatures(
+  result: LogoDocument,
+  labels: LabelLayer,
+  features: { runs: readonly { line: Line; t0: number; t1: number }[]; circles: readonly Circle[] },
+  options: RealGeometryOptions = {},
+): RealGeometryReport {
+  const drawn = drawnOnFrame(result, frameFromLabels(labels));
   const g = limitsOf(options).g;
   const straight = features.runs.map((r) => checkRun(r, drawn, g));
   const circles = features.circles.map((c) => checkCircle(c, drawn, g));

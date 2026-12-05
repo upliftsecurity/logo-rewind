@@ -1,0 +1,146 @@
+# Evaluation
+
+Phase 9 (upliftsecurity/logo-rewind#11) scores v1 on logos it never saw
+while it was built, against every target in the umbrella issue's "How we
+know v1 works" (upliftsecurity/logo-rewind#1). The code is
+`packages/evaluate`; the scores are in [SCORECARD.md](SCORECARD.md).
+
+## The held-out logos
+
+Six logos from the owner's external AI, made on 2026-12-05 and never used
+during development:
+
+| Logo | What it covers |
+|------|----------------|
+| Ridgeline Coffee | lettering, a ring, three colours, white shapes on a white background |
+| Daybreak Studio | fades, a glow, mirror symmetry |
+| Foxglove Games | mirror symmetry, three solid colours |
+| Tidal | lettering, a diagonal fade, white shapes on it |
+| Northgate Security | parallel stripes of equal width, a white padlock on a white background |
+| Lift Off Labs | an outline of even thickness, a ring, a fade |
+
+All are 1254 × 1254 PNG on a white background. Each has notes on its
+shapes, paint and lettering, which the evaluation reads as a manifest in the
+form `fixtures/logos` uses (see its [README](../fixtures/logos/README.md)),
+with one more field, `circles`: each circle the notes list, by its centre
+and radius in the image's pixels. The images, their notes and manifests, and
+everything made from them stay outside the repository; whether they go
+public is decided at launch. The engine is not tuned on them: each gap the
+evaluation finds is an issue of its own.
+
+## Running it
+
+```sh
+node packages/evaluate/scripts/evaluate.ts <held-out folder> <out folder> [--only id,id] [--other name=folder] [--no-material]
+```
+
+The held-out folder holds each `<id>.png` and its manifest in
+`manifests/<id>.json`. For each logo the script runs v1, scores the result,
+writes the owner's material under `<out>/<id>/`, and scores each other
+tool's `<folder>/<id>.svg` where there is one. The scorecard goes to
+`<out>/scorecard.md`, and every number to `<out>/<id>/score-<tool>.json`.
+Both folders must be outside the repository; the script refuses otherwise.
+
+## What is scored
+
+**The result** is what v1 makes with no help: the image opened as the app
+opens it, then Separate, Trace, Fit and Repaint, each the step the app runs
+(`runV1`), with no corrections and no suggestions accepted.
+
+**The measures** are the measuring tools' ([MEASURING.md](MEASURING.md)),
+called once per result through `measureResult`: points against the plain
+trace, real geometry, shape IoU, the edge rule, false edges and colour. Each
+target's verdict:
+
+| Target | Met when |
+|--------|----------|
+| Points | at most 40% of the plain trace's |
+| Real geometry | every straight run and circle real geometry finds on the separation is drawn with real geometry; so is every one found along the original's own edges that the separation lacks; and every circle the notes list is found and drawn with arcs |
+| Shapes | every shape judged by IoU reaches 0.98, and no shape the notes list is joined to another or dropped into the background over the IoU bar |
+| Edges | 99% of hard-edge length within 2 px, 99.5% within 4 px |
+| False edges | at most 5% of the original's edge length |
+| Colour | every judged shape's mean ΔE2000 is 5 or less and its 95th percentile 10 or less |
+
+Two measures work from v1's own separation: shapes are judged against its
+shape-label map, and real geometry finds its straight runs and circles on
+the map's outlines. So that v1 isn't graded only against itself, the
+evaluation adds three checks.
+
+- **Separation against the notes** (`checkSeparation`). Each shape the notes
+  list should come out as a label of its own: the label under each of its
+  points. A shape whose label another noted shape shares is joined; a point
+  on background, where the shape isn't the background's colour, is dropped.
+  Either fails the shape target when the shape is over the IoU bar (over 2%
+  of the logo and at least 100 px thick), measured on the original: its
+  pixels grown from its points up to the original's hard edges and the
+  background's colour (`shapeOnOriginal`). A shape whose growth runs into the
+  image's border or over half of it has no size to tell, and counts as over
+  the bar. A smaller shape, or one split in pieces, is reported; the edge
+  measures see it. Labels no noted shape lies in are listed.
+- **The original's own straight runs and circles** (`edgeFeatures`). The
+  hard-edge detector's centre lines on the original, at its own pixels, are
+  chained into lines; where lines meet, one that carries straight on into
+  another (within 20°) is joined to it, so an edge with another standing on
+  it is one line, as the map's outline along it is. Runs and circles are
+  found on these lines by real geometry's own rules (`straightRuns`,
+  `outlineCircle`). Each is matched with those real geometry found on the
+  map: a run when the two lie within 2 px and 2° of each other and overlap by
+  more than half the shorter, a circle when centres and radii are within
+  2 px. Each one the map lacks is checked on the result directly, with real
+  geometry's own checks (`checkFeatures`), and fails the target only if the
+  result doesn't draw it with real geometry. The map's outlines step from
+  pixel to pixel, so a run or circle close to the 2 px line on the original
+  can miss it on the map; checking it on the result keeps that from counting
+  against v1 when v1 draws it right.
+- **The circles the notes list.** Each is matched, within a sixth of its
+  radius and 4 px, with a circle found on the map, or failing that along the
+  original's edges, and passes when the result draws it with arcs. A noted
+  circle neither finds is reported as not found, and is a gap: no whole
+  outline there lies within 2 px of a circle, because the image draws it out
+  of round or its outline runs on into another part, such as a keyhole's
+  round end into its slot.
+
+**A shape in the background's colour** (under 2 ΔE2000 from it, such as a
+white padlock on a white background) counts as background, as the measuring
+tools count it: v1 leaves it as an opening in the shapes around it, which
+looks the same over the background. Its outline is still a hard edge of the
+original that the edge rule checks.
+
+**The shapes the colour target judges** (`colourJudgedLabels`): every
+label but those of shapes the notes call complex shading. Whether a shape is
+complex shading is never decided by v1's own fit, since that fit is what the
+colour target scores: a shape the notes leave undetermined is judged, and so
+is a label no noted shape lies in. The scorecard names each of these, and
+each label left out, with why.
+
+**A map under the label contract.** The measuring tools need the
+shape-label map to have at least 1,000 pixels across the logo
+([MEASURING.md](MEASURING.md), "The frame"). Where v1's separation makes a
+coarser one, it is measured enlarged pixel for pixel (`measuringLabels`),
+each label pixel a block, so its outlines stay where they were but are
+placed no more finely than its own pixels. The scorecard says where.
+
+## What the owner does
+
+- **16 and 32 px.** #1's target: the small-size check raises no warning the
+  owner judges real, and the owner finds the logo readable at both sizes.
+  The material, `<out>/<id>/small-sizes/index.html`, shows every view the
+  check makes at 16 and 32 px (1x and 2x, the light and dark tab
+  backgrounds, the gradient and flat versions), each at its real size,
+  magnified, and magnified with its warnings outlined, and lists every
+  warning.
+- **Touch-up.** #1's target: 15 minutes or less, timed by the owner or a
+  designer. The material, `<out>/<id>/touch-up/`, holds the original, v1's
+  two SVGs (gradient and flat) and `TIMING.md`, a sheet for who timed it,
+  the tools, the minutes and what was fixed. The clock starts with v1's
+  result open and stops at a logo they would use as it is; any tool counts.
+
+## Compared with Vectorizer.AI
+
+The owner decided (#11) to score Vectorizer.AI's results beside v1's, from
+its free test mode only, whose results carry a watermark. Its SVG for each
+logo is placed over the original (`placeResult`) and scored with the same
+tools against the same reference: v1's separation and the same plain trace.
+Like the plain trace, its point count leaves out shapes painted within
+5 ΔE2000 of the background, such as a backdrop. Where the watermark spoils a
+measure, the scorecard says so and why, instead of a score.

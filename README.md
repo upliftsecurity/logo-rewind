@@ -30,3 +30,5 @@ npm run check                   # licenses, engine boundary, types, tests and bu
   original, to v1's targets.
 - [docs/SMALL-SIZES.md](docs/SMALL-SIZES.md): how a logo is shown at icon
   sizes, and the warnings for what breaks there.
+- [docs/EVALUATION.md](docs/EVALUATION.md): how v1 is scored on logos held
+  out of its development, and [the scorecard](docs/SCORECARD.md).

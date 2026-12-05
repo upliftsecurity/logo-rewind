@@ -250,6 +250,10 @@ A run or circle two shapes share is listed once. Where two runs overlap,
 the longer is kept: a shape's long edge with a short one standing on part
 of it is checked whole.
 
+`checkFeatures` makes the same checks on runs and circles found some other
+way. Phase 9 finds them along the original's own hard edges too, so a run or
+circle the label map lost is still checked ([EVALUATION.md](EVALUATION.md)).
+
 ## Seams (`seamsInside`, `seamsAlongBoundaries`)
 
 Shapes that only meet at a shared boundary each anti-alias their own edge,

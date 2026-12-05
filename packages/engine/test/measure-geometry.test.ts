@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRealGeometry, countGeometryPoints, countPoints, traceOutlines, type Geometry, type LabelLayer, type LogoDocument, type Point, type Segment } from '../src/index.ts';
+import { along, checkFeatures, checkRealGeometry, countGeometryPoints, countPoints, fitLine, traceOutlines, type Geometry, type LabelLayer, type LogoDocument, type Point, type Segment } from '../src/index.ts';
 import { drawLabels, logo, shape, solid } from './measure-helpers.ts';
 
 const line = (x: number, y: number): Segment => ({ kind: 'line', to: { x, y } });
@@ -79,6 +79,30 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(report.straightRuns.filter((r) => !r.pass)).toHaveLength(1);
     expect(report.straightRuns.find((r) => !r.pass)!.anchorsInside).toBe(1);
     expect(report.pass).toBe(false);
+  });
+
+  it('checks runs and circles found some other way with the same checks', async () => {
+    const doc = reference();
+    const labels = await drawLabels(doc, 1400, 1400);
+    const result = structuredClone(doc);
+    result.shapes[0]!.geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [{ start: { x: 100, y: 100 }, segments: [line(250, 100), line(400, 100), line(400, 400), line(100, 400)], closed: true }],
+    };
+    const found = checkRealGeometry(result, labels);
+    // The same runs and circles, given (on the frame, as the report gives them): the same checks and verdicts.
+    const runs = found.straightRuns.map((r) => {
+      const line = fitLine([r.from, r.to]);
+      const t = [along(line, r.from), along(line, r.to)];
+      return { line, t0: Math.min(...t), t1: Math.max(...t) };
+    });
+    const circles = found.circles.map((c) => ({ cx: c.cx, cy: c.cy, r: c.r, max: 0 }));
+    const given = checkFeatures(result, labels, { runs, circles });
+    expect(given.straightRuns.map((r) => [r.pass, r.anchorsInside])).toEqual(found.straightRuns.map((r) => [r.pass, r.anchorsInside]));
+    expect(given.circles.map((c) => c.pass)).toEqual(found.circles.map((c) => c.pass));
+    expect(given.pass).toBe(false);
+    expect(checkFeatures(result, labels, { runs: [], circles: [] })).toEqual({ straightRuns: [], circles: [], pass: true });
   });
 
   it("passes a run that another shape's corner touches, fails one its own outline breaks, and keeps the longer of two runs that overlap", async () => {
