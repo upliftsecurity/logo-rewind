@@ -185,12 +185,20 @@ connector) gets the same results.
   carried with it first: moved and turned as the knot moved and turned,
   easing back onto its own pixels over 30 times as far as the knot moved, so
   it leaves the knot as it did on the fit. A width's side drawn as curves
-  isn't carried there: it keeps to the other side next, as below.
+  that runs on from the line or circle there is carried with its band
+  instead: it and the sides a width pairs with it or with that line or
+  circle move as the knot moved, less the further they lie from where it
+  was, so the band's two sides move together and keep the width they had
+  until the width holds them, as below.
   Widths (`fit/widths.ts`) hold two lines parallel and two circles
   concentric in the solve itself; a side drawn as curves keeps the width
   after it, its facing samples moved onto the other side carried out by the
   width (or both sides onto their middle line carried out by half of it) and
-  drawn again through them closely. A side held to an ellipse is held all
+  drawn again through them closely. Where a middle line runs on from a
+  stretch held to a line or circle, it starts on that one carried out by
+  half the width, in place and direction, and eases back onto its own over
+  twice the width or more, so a band's curves carry on from its straight
+  sides without a step. A side held to an ellipse is held all
   along it, however far it lay from the width, and is drawn as curves where
   the fit drew a line or an arc that nothing else holds, so a band one of
   whose sides is made an ellipse keeps its width. Each stretch so held is

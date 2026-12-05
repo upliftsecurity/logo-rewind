@@ -51,7 +51,7 @@ import {
 } from '@logo-rewind/engine';
 import { fixtureIds, loadManifest } from '../src/node.ts';
 import { glowAloneGap, glowOutlineMatch, opaquePaint, withPaintOf } from '../src/repaint.ts';
-import { HAND_CONFLICTS, PARTED_NEAR, HAND_SUGGESTIONS, REFIT_TURN, SEAM_JUDGED_LENGTH, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, seamJudgedBy, sharedBoundaryLength, solvedPixelsChange, withoutParted, solvedSeamCeiling, solvedSeamPasses, handTogether, touchingShapes, turnIntoCurve, type SeamSides } from '../src/solve.ts';
+import { HAND_CONFLICTS, PARTED_NEAR, HAND_SUGGESTIONS, REFIT_TURN, SEAM_JUDGED_LENGTH, SOLVED_BOUNDARY_SEAM, SOLVED_EXACT, SOLVED_PIXEL_CHANGE, SOLVED_SIDE_SEAM, SOLVE_TIME_SHARE, constraintMiss, framedTogether, seamJudgedBy, sharedBoundaryLength, solvedPixelsChange, withoutParted, solvedSeamCeiling, solvedSeamPasses, handTogether, touchingShapes, turnIntoCurve, sharpestTurn, type SeamSides } from '../src/solve.ts';
 import { EYE, K, handSymmetryMiss, keptAtMost } from '../src/symmetry.ts';
 import { placementMiss } from '../src/placement.ts';
 import { MIRRORED_EXACT, paintHeld, paintMiss } from '../src/paint.ts';
@@ -467,6 +467,30 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(Math.hypot(after.at.x - before.at.x, after.at.y - before.at.y)).toBeGreaterThan(1.5);
     expect(Math.hypot(after.at.x - before.at.x, after.at.y - before.at.y)).toBeLessThan(6);
     expect(after.turn).toBeLessThanOrEqual(before.turn + REFIT_TURN);
+  });
+
+  test(`a band made one width runs on from its straight sides into its curves without a step: with the orbit’s 9 bands given one width, the outline turns at most ${REFIT_TURN}° more sharply than on the fit where the lower stretch’s inner line runs into the curve round its right end, and along the outer side, from where its line ends round into that curve, at most ${REFIT_TURN}° more sharply than the fit’s sharpest turn there (#70)`, () => {
+    const id = 'concept-e-kansei-orbit';
+    const at = ([x, y]: [number, number]) => ({ labels: [0, 3] as [number, number], at: { x, y } });
+    // The 9 bands #67 finds on the orbit, as it finds them. Among them: the lower stretch's two lines; its inner line and
+    // the outer curve round the right end; and the two curves round the right end.
+    const sides: [number, number][] = [
+      [525.5, 513], [479.5, 546], [630.5, 492], [525.5, 513], [897.5, 342], [895, 318.5], [263.5, 615], [265.5, 596], [779, 191.5],
+      [822.5, 216], [260.5, 538], [265.5, 596], [194.5, 456], [218.5, 458], [690, 446.5], [630.5, 492], [690, 446.5], [897.5, 342],
+    ];
+    const width: Constraint = { kind: 'width', pieces: sides.map(at) };
+    const bands: AcceptedSuggestion = { id: 'orbit-bands', label: 'Gave 9 bands of the orbit one width', constraints: [width] };
+    const fit = solved(id, []).s.cut;
+    const { s } = solved(id, [bands]);
+    const inner = { x: 767, y: 411 };
+    const before = turnIntoCurve(fit, 3, inner);
+    const after = turnIntoCurve(s.cut, 3, inner);
+    // The lower stretch turned, and its inner line's end moved about 5 px.
+    expect(Math.hypot(after.at.x - before.at.x, after.at.y - before.at.y)).toBeGreaterThan(4);
+    expect(after.turn).toBeLessThanOrEqual(before.turn + REFIT_TURN);
+    const [from, to] = [{ x: 705, y: 460 }, { x: 810, y: 405 }];
+    expect(sharpestTurn(s.cut, 3, from, to)).toBeLessThanOrEqual(sharpestTurn(fit, 3, from, to) + REFIT_TURN);
+    for (const m of placementMiss(s, width, SOLVED_EXACT)!) expect(m.miss, m.what).toBeLessThanOrEqual(m.within);
   });
 
   test('the seam frame leaves out only what a missing gap parts: nothing where the two shapes it names still lie side by side, and with the orbit’s gap cut, only boundaries between the orbit and the K, the same with all its suggestions, centring moving both', () => {

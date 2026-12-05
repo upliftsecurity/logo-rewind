@@ -873,7 +873,7 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
     centres,
     ons.map(({ ci, n }) => ({ n, target: () => ontoTarget(g, work, problem, ci, curveOf, curves, widths) })),
   );
-  // A width's sides drawn as curves keep to the other side next (widths.ts): moved knots don't carry them first.
+  // A width's sides drawn as curves: moved knots carry them with their band (carryKept), and widths.ts keeps them to the other side next.
   const keptToWidth = new Set<Piece>();
   problem.constraints.forEach(({ constraint: con, pieces }) => {
     if (con.kind !== 'width') return;
@@ -883,7 +883,20 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
       for (const p of pair) if (!curveOf.has(p.key)) keptToWidth.add(pieceOf(p.key));
     }
   });
-  const dirty = place(g, work, features, smooth, curves, keptToWidth, problem.rails);
+  // The pieces a width pairs each piece with, where both lie as drawn, not as a symmetry's image of them.
+  const partners = new Map<Piece, Set<Piece>>();
+  problem.constraints.forEach(({ constraint: con, pieces }) => {
+    if (con.kind !== 'width') return;
+    for (let j = 0; j + 1 < pieces.length; j += 2) {
+      const [p, q] = [pieces[j]!, pieces[j + 1]!];
+      if ([p, q].every((x) => x.T.every((v, k) => v === IDENTITY[k]))) {
+        const [a, b] = [pieceOf(p.key), pieceOf(q.key)];
+        (partners.get(a) ?? partners.set(a, new Set()).get(a)!).add(b);
+        (partners.get(b) ?? partners.set(b, new Set()).get(b)!).add(a);
+      }
+    }
+  });
+  const dirty = place(g, work, features, smooth, curves, keptToWidth, partners, problem.rails);
   // Sides drawn as curves keep the width to the other side; then corners.
   const held: HeldStretch[] = [];
   problem.constraints.forEach(({ constraint: con, pieces, follow }, ci) => {
@@ -1490,11 +1503,11 @@ function solveRoundSet(curves: Solved[], round: { c: Solved; n: number }[], radi
  * The constrained pieces on their curves (each mapped as tied), and the knots
  * at their ends moved onto them (see the top of this file), with the
  * directions curves leave them in, and the curves beside a knot that moved
- * carried with it, except those a width keeps to the other side
- * (carryMoves). A knot at a junction with a rail stays on it. Returns the
- * chains whose drawing changed.
+ * carried with it (carryMoves), a width's sides drawn as curves with their
+ * band (carryKept). A knot at a junction with a rail stays on it. Returns
+ * the chains whose drawing changed.
  */
-function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, curves: Solved[], keptToWidth: ReadonlySet<Piece>, rails?: Map<number, Line>): Set<number> {
+function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, curves: Solved[], keptToWidth: ReadonlySet<Piece>, partners: ReadonlyMap<Piece, ReadonlySet<Piece>>, rails?: Map<number, Line>): Set<number> {
   const dirty = new Set<number>();
   // Each piece's own line, circle or ellipse, and which curve and image it is.
   const primOf = new Map<Piece, { prim: Prim; id: string }>();
@@ -1655,7 +1668,86 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
     dirty.add(to.c);
   }
   for (const [c, moves] of moved) carryMoves(g, work[c]!, c, moves, keptToWidth);
+  carryKept(g, work, moved, keptToWidth, partners);
   return dirty;
+}
+
+/** A moved knot's outline as it moves it: how far the knot moved, and where a point near it goes. */
+interface Rigid {
+  by: number;
+  at: (p: Point) => Point;
+}
+
+/** A knot's move as solving moved it: from where it was to where it is, turned as its direction turned. */
+function rigidMove(knot: Knot, from: Point, tangent: Point | null): Rigid {
+  const t = knot.tangent;
+  const turn = tangent && t && dot(tangent, t) > 0 ? Math.atan2(cross(tangent, t), dot(tangent, t)) : 0;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  return {
+    by: dist(from, knot.pos),
+    at: (p) => ({ x: knot.pos.x + cos * (p.x - from.x) - sin * (p.y - from.y), y: knot.pos.y + sin * (p.x - from.x) + cos * (p.y - from.y) }),
+  };
+}
+
+/** How much of a knot's move carries a curve `t` of the way to where none does: all at the knot, easing so that at both ends the outline keeps its direction and how it bends. */
+export const carryEase = (t: number) => (t >= 1 ? 0 : 1 - t * t * t * (10 - 15 * t + 6 * t * t));
+
+/**
+ * The sides a width holds as curves (`keptToWidth`) that run on from a line
+ * or circle solving moved, carried with the line's or circle's moved end:
+ * the side, and the sides a width pairs with it or with the line or circle
+ * (`partners`), so a band's two sides move together. Each sample moves as
+ * carryMoves moves a curve, all of the knot's move where the knot was and
+ * none SOLVE.CARRY times as far as it moved, but by how far it lies from
+ * where the knot was, not how far along its own outline, so the side across
+ * the band from the knot moves as the side the knot ends does. Where several
+ * such knots reach a sample, it moves as they move it on average, each
+ * counted by how much of its move reaches it. The band keeps the width it
+ * had as it moves, and widths.ts holds it to the width from there: a band
+ * whose straight sides solving turned runs on from them into its curves as
+ * it ran on from them on the fit (#70). Such a knot's own sample moves with
+ * it.
+ */
+function carryKept(g: BoundaryGraph, work: ChainWork[], moved: ReadonlyMap<number, ReadonlyMap<Knot, { from: Point; tangent: Point | null }>>, keptToWidth: ReadonlySet<Piece>, partners: ReadonlyMap<Piece, ReadonlySet<Piece>>): void {
+  const knots: { from: Point; rigid: Rigid; carries: Set<Piece> }[] = [];
+  for (const [c, moves] of moved) {
+    const cw = work[c]!;
+    const K = cw.knots.length;
+    const closed = g.chains[c]!.closed;
+    for (const [knot, { from, tangent }] of moves) {
+      const i = cw.knots.indexOf(knot);
+      const ends = [closed || i > 0 ? cw.pieces[(i - 1 + K) % K] : undefined, i < cw.pieces.length ? cw.pieces[i] : undefined];
+      const kept = ends.find((p) => p && keptToWidth.has(p));
+      const solved = ends.find((p) => p?.fixed !== undefined && p.fixed >= 0);
+      if (kept && solved) {
+        const rigid = rigidMove(knot, from, tangent);
+        knots.push({ from, rigid, carries: new Set([kept, ...(partners.get(kept) ?? []), ...(partners.get(solved) ?? [])].filter((p) => keptToWidth.has(p))) });
+        if (knot.junction < 0 && Number.isInteger(knot.k)) cw.samples[knot.k] = rigid.at(cw.samples[knot.k]!);
+      }
+    }
+  }
+  if (!knots.length) return;
+  work.forEach((cw, c) => {
+    const K = cw.knots.length;
+    const count = g.chains[c]!.closed ? K : K - 1;
+    const shift = new Map<number, Point>();
+    for (let i = 0; i < count; i++) {
+      const by = knots.filter((k) => k.carries.has(cw.pieces[i]!));
+      for (const k of by.length ? between(cw, cw.knots[i]!, cw.knots[(i + 1) % K]!) : []) {
+        const at = cw.samples[k]!;
+        let [x, y, sum] = [0, 0, 0];
+        for (const { from, rigid } of by) {
+          const f = carryEase(dist(at, from) / (SOLVE.CARRY * rigid.by));
+          if (f > 0) {
+            const to = rigid.at(at);
+            [x, y, sum] = [x + (to.x - at.x) * f, y + (to.y - at.y) * f, sum + f];
+          }
+        }
+        if (sum > 0) shift.set(k, { x: x / Math.max(1, sum), y: y / Math.max(1, sum) });
+      }
+    }
+    for (const [k, d] of shift) cw.samples[k] = { x: cw.samples[k]!.x + d.x, y: cw.samples[k]!.y + d.y };
+  });
 }
 
 /**
@@ -1667,26 +1759,15 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
  * knot's own sample moved with it. Fitted again from them (draw.ts), the
  * curve leaves the knot as it left it on the fit, without a sharp turn back
  * to the pixels the knot left. A width's side drawn as curves
- * (`keptToWidth`) isn't carried: widths.ts keeps it to the other side next,
- * and carrying it first would move it off the width, where the width no
- * longer holds it.
+ * (`keptToWidth`) isn't carried here: carried alone, it would move off the
+ * width, out of what the width holds; carryKept carries it with its band.
  */
 function carryMoves(g: BoundaryGraph, cw: ChainWork, c: number, moves: ReadonlyMap<Knot, { from: Point; tangent: Point | null }>, keptToWidth: ReadonlySet<Piece>): void {
   const K = cw.knots.length;
   const count = g.chains[c]!.closed ? K : K - 1;
-  // Each moved knot's outline as it moves it: from where it was to where it is, turned as its direction turned.
-  const rigid = new Map<Knot, { by: number; at: (p: Point) => Point }>();
-  for (const [knot, { from, tangent }] of moves) {
-    const t = knot.tangent;
-    const turn = tangent && t && dot(tangent, t) > 0 ? Math.atan2(cross(tangent, t), dot(tangent, t)) : 0;
-    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-    rigid.set(knot, {
-      by: dist(from, knot.pos),
-      at: (p) => ({ x: knot.pos.x + cos * (p.x - from.x) - sin * (p.y - from.y), y: knot.pos.y + sin * (p.x - from.x) + cos * (p.y - from.y) }),
-    });
-  }
-  // All of a move at its knot, none from `reach` on, easing so that at both ends the outline keeps its direction and how it bends.
-  const ease = (t: number) => (t >= 1 ? 0 : 1 - t * t * t * (10 - 15 * t + 6 * t * t));
+  // Each moved knot's outline as it moves it.
+  const rigid = new Map<Knot, Rigid>();
+  for (const [knot, { from, tangent }] of moves) rigid.set(knot, rigidMove(knot, from, tangent));
   const shift = new Map<number, Point>();
   const add = (k: number, knot: Knot, f: number) => {
     if (f <= 0) return;
@@ -1721,7 +1802,7 @@ function carryMoves(g: BoundaryGraph, cw: ChainWork, c: number, moves: ReadonlyM
       if (!moves.has(knot)) continue;
       carried.add(knot);
       const reach = Math.min(total, SOLVE.CARRY * rigid.get(knot)!.by);
-      if (reach > 0) idx.forEach((k, j) => add(k, knot, ease(from(j) / reach)));
+      if (reach > 0) idx.forEach((k, j) => add(k, knot, carryEase(from(j) / reach)));
     }
   }
   // A knot's own sample, where it has one, is where its outline starts from (draw.ts).
