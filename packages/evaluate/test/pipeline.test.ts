@@ -11,8 +11,8 @@ import { SOURCE_LAYER_ID, documentToSvg, invert, multiply, transformGeometry, wi
 import { loadFixture } from '@logo-rewind/fixtures/node';
 import { labelAt } from '@logo-rewind/fixtures';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
-import { V1_STEPS, colourJudgedLabels, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, touchUpMaterial, type EvaluationManifest } from '../src/index.ts';
-import { placeResult } from '../src/index.ts';
+import { V1_STEPS, colourJudgedLabels, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, type EvaluationManifest } from '../src/index.ts';
+import { placeResult, watermarkEffect, watermarkShapes } from '../src/index.ts';
 
 const rasterizer = new NodeRasterizer();
 const tracer = loadTracer();
@@ -103,14 +103,45 @@ describe('the evaluation on a test logo', { timeout: 900_000 }, () => {
     expect(other.verdicts).toEqual({ ...v1.verdicts, colour: other.verdicts.colour });
   });
 
-  it("writes the owner's material: the small-size views with their warnings, and the touch-up files", async () => {
+  it('reports every target of a watermarked result as spoiled, and judges only the runs and circles clear of it', async () => {
+    const v1 = await scored;
+    const runs = v1.report.realGeometry.straightRuns;
+    expect(runs.length).toBeGreaterThan(1);
+    // A grey letter, 6 image px square, over the middle of the first run, drawn on top.
+    const mid = { x: ((runs[0]!.from.x + runs[0]!.to.x) / 2) * v1.toImage.scale + v1.toImage.x, y: ((runs[0]!.from.y + runs[0]!.to.y) / 2) * v1.toImage.scale + v1.toImage.y };
+    const top = Math.max(...run.after.repaint.shapes.map((x) => x.order)) + 1;
+    const letter = `<path lr:order="${top}" d="M${mid.x - 3} ${mid.y - 3}H${mid.x + 3}V${mid.y + 3}H${mid.x - 3}Z" fill="#7f7f7f"/></svg>`;
+    const placed = placeResult(inImagePixels(run.after.repaint).replace(/<\/svg>\s*$/, letter), run.after.separate);
+    const grey = { r: 127, g: 127, b: 127 };
+    const letters = watermarkShapes(placed.document, grey);
+    expect(letters).toHaveLength(1);
+    const other = await score(placed.document, prepared, rasterizer, tracer, placed.backgroundShapes);
+    const w = await watermarkEffect(placed.document, letters, grey, other, rasterizer);
+    expect(w).toMatchObject({ color: grey, letters: 1 });
+    expect(other.report.points.total).toBe(v1.report.points.total + w.letterPoints);
+    const onMap = w.runs.filter((x) => x.on === 'separation');
+    expect(onMap).toHaveLength(runs.length);
+    expect(onMap[0]!.crossed).toBe(true);
+    // The letter is small: every run it doesn't come within 4 px of is clear, and drawn as v1 draws it.
+    const clear = onMap.flatMap((x, i) => (x.crossed ? [] : [i]));
+    expect(clear.length).toBeGreaterThan(0);
+    for (const i of clear) expect(onMap[i]!.drawn).toBe(runs[i]!.pass);
+    const row = summaryTable([{ id, tool: 'other', score: other, watermark: w }]);
+    expect(row.match(/spoiled by the test watermark/g)).toHaveLength(6);
+    expect(row).toContain(`its letters draw ${w.letterPoints} of them`);
+    const allClear = w.runs.filter((x) => !x.crossed).length;
+    expect(row).toContain(`${w.runs.length - allClear} of ${w.runs.length} runs crossed; of the ${allClear} clear of it, ${w.runs.filter((x) => !x.crossed && x.drawn).length} drawn as one segment`);
+    const card = detail({ id, tool: 'other', score: other, watermark: w });
+    expect(card).toContain('**Test watermark**: 1 shape painted #7f7f7f');
+    expect(card).not.toContain('| Label |');
+  });
+
+  it("writes the owner's material: the small-size views with their warnings", async () => {
     const views = await smallSizeMaterial(run.after.repaint, id, join(out, 'small-sizes'), rasterizer);
     // 16 and 32 px, at 1x and 2x, on light and dark, in both versions.
     expect(views).toHaveLength(16);
     expect(new Set(views.map((v) => v.size))).toEqual(new Set([16, 32]));
     for (const v of views) expect(existsSync(join(out, 'small-sizes', v.file))).toBe(true);
     expect(readFileSync(join(out, 'small-sizes', 'index.html'), 'utf8')).toContain('readable at 16 px and at 32 px');
-    touchUpMaterial(run.after.repaint, id, fixture.path, join(out, 'touch-up'));
-    for (const f of ['source.png', 'source-v1.svg', 'source-v1-flat.svg', 'TIMING.md']) expect(existsSync(join(out, 'touch-up', f))).toBe(true);
   });
 });

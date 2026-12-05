@@ -2,23 +2,55 @@
 // Numbers and words only; nothing drawn from the logos (#11).
 import { POINT_TARGET, TARGETS } from '@logo-rewind/engine';
 import type { Score } from './score.ts';
+import { WATERMARK, type WatermarkEffect } from './watermark.ts';
 
 export interface Scored {
   id: string;
   /** Which tool made the result: "v1", or another's name. */
   tool: string;
   score: Score;
+  /** A test watermark on the result: every target is reported as spoiled by it, with why. */
+  watermark?: WatermarkEffect;
 }
 
 const pct = (v: number, places = 1) => `${(100 * v).toFixed(places)}%`;
 const mark = (ok: boolean) => (ok ? 'met' : '**not met**');
+const SPOILED = 'spoiled by the test watermark';
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Each target's deciding numbers on a watermarked result, with why the watermark spoils them. */
+function spoiled(s: Score, w: WatermarkEffect): Record<'points' | 'realGeometry' | 'shapes' | 'edges' | 'falseEdges' | 'colour', string> {
+  const r = s.report;
+  const o = r.overlay;
+  const judged = o.shapes.filter((x) => x.iouJudged);
+  const worstIou = judged.length ? Math.min(...judged.map((x) => x.iou)) : null;
+  const coloured = o.shapes.filter((x) => x.colorJudged);
+  const worstMean = Math.max(0, ...coloured.map((x) => x.color?.mean ?? Infinity));
+  /** How many runs (or circles) the letters cross, and of those clear of them, how many are drawn right. */
+  const crossing = (xs: readonly { crossed: boolean; drawn: boolean }[], what: string, drawn: string) => {
+    const c = xs.filter((x) => !x.crossed);
+    return `${xs.length - c.length} of ${count(xs.length, what)} crossed; ` + (c.length ? `of the ${c.length} clear of it, ${c.filter((x) => x.drawn).length} ${drawn}` : 'none clear of it');
+  };
+  return {
+    points: `${r.points.total} of ${r.points.baseline} (${pct(r.points.share ?? NaN, 0)}); its letters draw ${w.letterPoints} of them, and the rest include the notches they cut into the logo's shapes`,
+    realGeometry: [crossing(w.runs, 'run', 'drawn as one segment'), ...(w.circles.length ? [crossing(w.circles, 'circle', 'drawn with arcs')] : [])].join('; '),
+    shapes: `its letters cut holes in the logo's shapes (lowest IoU ${worstIou === null ? 'n/a' : worstIou.toFixed(3)}) and add ${count(o.unmatchedElements.length, 'shape')} the original lacks`,
+    edges: `${pct(o.edges.within2Share)} within 2 px, ${pct(o.edges.within4Share)} within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it`,
+    falseEdges: `${pct(o.falseEdges.share)}, its letters' outlines`,
+    colour: `its letters' grey sits on the logo's paint (worst mean ${worstMean.toFixed(1)})`,
+  };
+}
 
 /** One line per logo: each target's verdict and its deciding numbers. */
 export function summaryTable(rows: readonly Scored[]): string {
   const head =
     '| Logo | Tool | Points | Real geometry | Shapes | Edges | False edges | Colour |\n' +
     '|------|------|--------|---------------|--------|-------|-------------|--------|';
-  const lines = rows.map(({ id, tool, score: s }) => {
+  const lines = rows.map(({ id, tool, score: s, watermark }) => {
+    if (watermark) {
+      const w = spoiled(s, watermark);
+      return `| ${id} | ${tool} | ${[w.points, w.realGeometry, w.shapes, w.edges, w.falseEdges, w.colour].map((x) => `${SPOILED}: ${x}`).join(' | ')} |`;
+    }
     const r = s.report;
     const o = r.overlay;
     const runsFailing = r.realGeometry.straightRuns.filter((x) => !x.pass).length;
@@ -49,7 +81,8 @@ function at(s: Score, x: number, y: number): string {
 }
 
 /** One logo's numbers in full: every shape, every failing run and circle, separation against the notes. Positions are the image's own pixels; lengths and widths are frame px. */
-export function detail({ id, tool, score: s }: Scored): string {
+export function detail({ id, tool, score: s, watermark }: Scored): string {
+  if (watermark) return watermarkDetail(id, tool, s, watermark);
   const r = s.report;
   const o = r.overlay;
   const out: string[] = [`### ${id} (${tool})`, ''];
@@ -120,4 +153,31 @@ export function detail({ id, tool, score: s }: Scored): string {
     out.push(`- Labels no noted shape lies in: ${s.separation.unclaimed.map((u) => `${u.label} (${pct(u.areaShare, 2)})`).join(', ')}.`);
   }
   return out.join('\n');
+}
+
+const hex = (c: { r: number; g: number; b: number }) => `#${[c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** A watermarked result: what the watermark is, each target's numbers with why it spoils them, and the runs and circles clear of it. */
+function watermarkDetail(id: string, tool: string, s: Score, w: WatermarkEffect): string {
+  const why = spoiled(s, w);
+  const where = (x: { on: 'separation' | 'original' }) => (x.on === 'separation' ? 'on the separation' : "only along the original's edges");
+  const clear = [
+    ...w.runs.filter((x) => !x.crossed).map((x) => {
+      const c = x.check;
+      const how = c ? `: ${count(c.anchorsInside, 'anchor')} inside, ${pct(c.coverage, 0)} drawn by one segment, ${c.segmentKinds.length ? `drawn by ${c.segmentKinds.join(' and ')} segments` : 'no segment along it'}` : '';
+      return `a ${x.length.toFixed(0)} px run from ${at(s, x.from.x, x.from.y)} to ${at(s, x.to.x, x.to.y)}, ${where(x)}, ${x.drawn ? 'drawn as one segment' : `**not drawn as one segment**${how}`}`;
+    }),
+    ...w.circles.filter((x) => !x.crossed).map((x) => `a circle of r ${x.r.toFixed(0)} px at ${at(s, x.cx, x.cy)}, ${where(x)}, ${x.drawn ? 'drawn with arcs' : '**not drawn with arcs**'}`),
+  ];
+  return [
+    `### ${id} (${tool})`,
+    '',
+    `- **Test watermark**: ${count(w.letters, 'shape')} painted ${hex(w.color)}, its letters, across the whole image. Every target is ${SPOILED}, so none is scored; the numbers are given with why.`,
+    `- **Points**: ${why.points}.`,
+    `- **Real geometry**: ${why.realGeometry}. A run or circle is crossed when a letter comes within ${WATERMARK.CLEARANCE} px of it.` + (clear.length ? ` Clear of it: ${clear.join('; ')}.` : ''),
+    `- **Shapes**: ${why.shapes}.`,
+    `- **Edges**: ${why.edges}.`,
+    `- **False edges**: ${why.falseEdges}.`,
+    `- **Colour**: ${why.colour}.`,
+  ].join('\n');
 }

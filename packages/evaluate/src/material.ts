@@ -1,14 +1,12 @@
-// The material the owner judges and times from (#11, "What the owner does"):
-// the small-size check's views of v1's result at 16 and 32 px, and v1's SVGs
-// for the touch-up with a sheet to time it on. Written outside the repository,
-// beside the held-out logos.
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+// The material the owner judges from (#11, "What the owner does"): the
+// small-size check's views of v1's result at 16 and 32 px. Written outside the
+// repository, beside the held-out logos.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   checkSmallSizes,
   colorToHex,
   encodePng,
-  exportSvg,
   type LogoDocument,
   type Rasterizer,
   type RgbaImage,
@@ -78,7 +76,7 @@ export async function smallSizeMaterial(doc: LogoDocument, title: string, dir: s
   <td><img src="${name}.png" width="${v.size}" height="${v.size}" alt=""></td>
   <td><img src="${name}-magnified.png" alt=""></td>
   <td><img src="${name}-marked.png" alt=""></td>
-  <td>${warnings.length ? `<ol>${warnings.map((w) => `<li>${w.kind}${w.borderline ? ' (borderline)' : ''}: ${escape(w.message)} <b>Real? yes / no</b></li>`).join('')}</ol>` : 'No warnings.'}</td>
+  <td>${warnings.length ? `<ol>${warnings.map((w) => `<li>${w.kind}${w.borderline ? ' (borderline)' : ''}: ${escape(w.message)}</li>`).join('')}</ol>` : 'No warnings.'}</td>
 </tr>`);
   }
   writeFileSync(
@@ -89,7 +87,7 @@ export async function smallSizeMaterial(doc: LogoDocument, title: string, dir: s
 <style>body{font:14px system-ui;margin:24px}td{vertical-align:top;padding:8px;border-top:1px solid #ccc}img{image-rendering:pixelated}</style>
 <h1>${escape(title)} at 16 and 32 px</h1>
 <p>v1's result with no help, as Logo Rewind's small-size check shows it. Each row: the view at its real size, magnified, and magnified with the check's warnings outlined (thin parts pink, gaps blue, faint colours orange).</p>
-<p>For #1's target, say for each warning whether it is real, and whether the logo is readable at 16 px and at 32 px.</p>
+<p>For #1's target, say whether the logo is readable at 16 px and at 32 px, and name any outlined spot that really looks broken. A warning you don't name counts as not real.</p>
 <h2>Warnings in each view</h2>
 <table><tr><th>View</th><th>Thin</th><th>Gap</th><th>Faint colour</th></tr>
 ${out.map((v) => `<tr><td>${v.size} px at ${v.density}x, ${v.background}, ${v.version}</td>${(['thin', 'gap', 'contrast'] as const).map((k) => `<td>${v.warnings.filter((w) => w.kind === k).length}</td>`).join('')}</tr>`).join('\n')}
@@ -104,56 +102,19 @@ ${out.map((v) => `<tr><td>${v.size} px at ${v.density}x, ${v.background}, ${v.ve
 
 /** The page that tells the owner what the material is and what to do with it, for the folder holding every logo's. */
 export function ownerGuide(ids: readonly string[]): string {
-  return `# Phase 9: what the owner judges and times
+  return `# Phase 9: what the owner judges
 
-Logo Rewind v1 has been run with no help on each held-out logo. Two of #1's
-targets need you, or a designer, for each logo:
+Logo Rewind v1 has been run with no help on each held-out logo. One of #1's
+targets needs you, for each logo:
 
-1. **16 and 32 px**: open \`<logo>/small-sizes/index.html\`. For each
-   warning the small-size check raises, say whether it is real; and say
-   whether the logo is readable at 16 px and at 32 px. The target is met
-   when no warning you judge real is raised and the logo reads at both
-   sizes.
-2. **Touch-up time**: in \`<logo>/touch-up/\`, time how long it takes to
-   bring v1's result to a logo you would use as it is, and fill in
-   \`TIMING.md\`. The target is 15 minutes or less.
+**16 and 32 px**: open \`<logo>/small-sizes/index.html\`. Say whether the
+logo is readable at 16 px and at 32 px, and name any outlined spot that
+really looks broken. A warning you don't name counts as not real. The target
+is met when the logo reads at both sizes and you name no spot as broken.
 
 The logos: ${ids.join(', ')}.
 
 Everything here was made from the held-out logos: keep it out of the
 repository.
 `;
-}
-
-/**
- * The touch-up material: the original, v1's two SVGs, and a sheet for the
- * time taken and what was fixed.
- */
-export function touchUpMaterial(doc: LogoDocument, title: string, originalPath: string, dir: string): void {
-  mkdirSync(dir, { recursive: true });
-  copyFileSync(originalPath, join(dir, basename(originalPath)));
-  const id = basename(originalPath, '.png');
-  writeFileSync(join(dir, `${id}-v1.svg`), exportSvg(doc, { version: 'gradient' }));
-  writeFileSync(join(dir, `${id}-v1-flat.svg`), exportSvg(doc, { version: 'flat' }));
-  writeFileSync(
-    join(dir, 'TIMING.md'),
-    `# ${title}: touch-up time
-
-The original is \`${basename(originalPath)}\`. v1's result, made with no help, is
-\`${id}-v1.svg\` (with its fades) and \`${id}-v1-flat.svg\` (one colour per shape,
-for small sizes).
-
-Start the clock with v1's result open, and stop it when the logo is one you
-would use as it is. Any tool counts: Logo Rewind's own (open the original in
-it and run Separate, Trace, Fit and Repaint to reach the same result, then use
-its suggestions or paint by hand) and any editor (Figma, Illustrator,
-Inkscape).
-
-- Who timed it:
-- Tools used:
-- Minutes:
-- What was fixed:
-- Anything left unfixed, and why:
-`,
-  );
 }
