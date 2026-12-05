@@ -577,14 +577,18 @@ npm test                # every test (Vitest)
 npm run typecheck       # TypeScript, package by package
 npm run build           # engine import check + typecheck + package builds
 npm run check:licenses  # the license allowlist, and the notices the site serves
-npm run check           # all of the above, as CI's first job runs it
-npm run test:e2e        # the browser tests, as CI's second job runs them (first: npx playwright install chromium)
+npm run check           # all of the above, which CI splits over four jobs
+npm run test:e2e        # the browser tests, as CI's browser job runs them (first: npx playwright install chromium firefox)
 npm run dev -w @logo-rewind/web   # the app, with the test logos, at http://localhost:5173
 ```
 
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
-One job runs `npm ci`, the license check, the engine import check,
-typechecking, the tests and the build; another installs Chromium and runs the
-browser tests.
+The tests are split four ways with Vitest's `--shard`, each part a job of its
+own (`tests 1/4` to `tests 4/4`): on GitHub's 2-core runners Vitest runs one
+test file at a time, and the whole suite took over an hour in one job. The
+first part also runs the license check, the engine import check, typechecking
+and the build. A last job, `check`, passes only when all four parts passed, so
+one check stands for them all. The `browser` job installs Chromium and Firefox
+and runs the browser tests.

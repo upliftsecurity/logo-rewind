@@ -12,8 +12,17 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  tests:
+    # The tests split four ways, each part on its own runner: on a 2-core
+    # runner Vitest runs one test file at a time, so one runner would take
+    # over an hour (#69). Vitest shares the files out by a hash of their
+    # paths. The first part also runs the quick checks and the build, so they
+    # need no runner of their own. One part failing cancels the rest.
+    name: tests ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,15 +31,30 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Licenses (MIT-compatible only)
+        if: matrix.shard == 1
         run: npm run check:licenses
       - name: Engine imports nothing outside itself
+        if: matrix.shard == 1
         run: npm run check:engine-imports
       - name: Types
+        if: matrix.shard == 1
         run: npm run typecheck
       - name: Tests
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/4
       - name: Build
+        if: matrix.shard == 1
         run: npm run build
+
+  check:
+    # The one check that says all of the above passed, under the name it had
+    # before the tests were split. It runs even when a part failed or the run
+    # was cancelled, and then fails: a check skipped would read as passed.
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed
+        run: test "${{ needs.tests.result }}" = success
 
   browser:
     # The app in Chromium, built as visitors get it: opening images in every
