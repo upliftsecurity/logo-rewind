@@ -681,7 +681,8 @@ together, and the curves are fitted again between the knots that moved.
 Where the outline passes a moved knot smoothly, the curve beyond moves and
 turns with the knot there, easing back onto its own pixels over 30 times as
 far as the knot moved, so it leaves the knot as it did on the fit, without
-a kink.
+a kink. A band's side drawn as curves keeps its width from the other side
+instead.
 Where two solved pieces meet but don't cross (two arcs either side of a
 cusp's point, or the two sides of a band at its tip), the knot lies halfway
 between them and a straight step joins each to it, so each keeps to its own

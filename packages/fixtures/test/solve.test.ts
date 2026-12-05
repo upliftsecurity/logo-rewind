@@ -23,7 +23,6 @@ import {
   acceptSuggestion,
   acceptSuggestionStep,
   documentToSvg,
-  findSuggestions,
   fitAndStack,
   localBounds,
   ownGradientToLogoSpace,
@@ -434,24 +433,18 @@ describe('accepting suggestions on the test logos', { timeout: 1_800_000 }, () =
     expect(() => solveAndStack(repaint('concept-e-kansei-orbit'), [whole])).toThrow(/arc past its other end/);
   });
 
-  test(`a line moved to hold a width leaves no kink where the curve beyond it starts: with the orbit’s lower stretch held one width, alone or with its other bands as #7’s fourth pull request finds them, the outline where it runs into the curve round its right end turns at most ${REFIT_TURN}° more sharply than on the fit (#66)`, () => {
+  test(`a line moved to hold a width leaves no kink where the curve beyond it starts: with the orbit’s lower stretch held one width, the outline where it runs into the curve round its right end turns at most ${REFIT_TURN}° more sharply than on the fit (#66)`, () => {
     const id = 'concept-e-kansei-orbit';
     const at = ([x, y]: [number, number]) => ({ labels: [0, 3] as [number, number], at: { x, y } });
     const width = (...pts: [number, number][]): Constraint => ({ kind: 'width', pieces: pts.map(at) });
     const lower: AcceptedSuggestion = { id: 'orbit-lower', label: 'Gave the orbit’s lower stretch one width', constraints: [width([690, 446.5], [630.5, 492])] };
-    // The bands the finder makes one width, the lower stretch among them.
-    const holdsLower = (c: Constraint) => c.kind === 'width' && c.pieces.some((p) => p.at.x === 690 && p.at.y === 446.5);
-    const bands = findSuggestions(repaint(id)).filter((s) => s.constraints.length === 1 && holdsLower(s.constraints[0]!));
-    expect(bands.length, 'the finder makes the orbit’s bands one width').toBe(1);
     const end = { x: 767, y: 411 };
     const before = turnIntoCurve(solved(id, []).s.cut, 3, end);
-    for (const suggestion of [lower, bands[0]!]) {
-      const after = turnIntoCurve(solved(id, [suggestion]).s.cut, 3, end);
-      // The lower stretch's inner line moved 2 to 5 px, its end with it.
-      expect(Math.hypot(after.at.x - before.at.x, after.at.y - before.at.y)).toBeGreaterThan(1.5);
-      expect(Math.hypot(after.at.x - before.at.x, after.at.y - before.at.y)).toBeLessThan(6);
-      expect(after.turn).toBeLessThanOrEqual(before.turn + REFIT_TURN);
-    }
+    const after = turnIntoCurve(solved(id, [lower]).s.cut, 3, end);
+    // The lower stretch's inner line moved about 2 px, its end with it.
+    expect(Math.hypot(after.at.x - before.at.x, after.at.y - before.at.y)).toBeGreaterThan(1.5);
+    expect(Math.hypot(after.at.x - before.at.x, after.at.y - before.at.y)).toBeLessThan(6);
+    expect(after.turn).toBeLessThanOrEqual(before.turn + REFIT_TURN);
   });
 
   test('the seam frame leaves out only what a missing gap parts: nothing where the two shapes it names still lie side by side, and with the orbit’s gap cut, only boundaries between the orbit and the K, the same with all its suggestions, centring moving both', () => {

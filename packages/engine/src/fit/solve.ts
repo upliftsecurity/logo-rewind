@@ -873,7 +873,17 @@ export function solveProblem(g: BoundaryGraph, work: ChainWork[], features: Feat
     centres,
     ons.map(({ ci, n }) => ({ n, target: () => ontoTarget(g, work, problem, ci, curveOf, curves, widths) })),
   );
-  const dirty = place(g, work, features, smooth, curves, problem.rails);
+  // A width's sides drawn as curves keep to the other side next (widths.ts): moved knots don't carry them first.
+  const keptToWidth = new Set<Piece>();
+  problem.constraints.forEach(({ constraint: con, pieces }) => {
+    if (con.kind !== 'width') return;
+    for (let j = 0; j + 1 < pieces.length; j += 2) {
+      const pair = [pieces[j]!, pieces[j + 1]!];
+      if (pair.every((p) => curveOf.has(p.key))) continue;
+      for (const p of pair) if (!curveOf.has(p.key)) keptToWidth.add(pieceOf(p.key));
+    }
+  });
+  const dirty = place(g, work, features, smooth, curves, keptToWidth, problem.rails);
   // Sides drawn as curves keep the width to the other side; then corners.
   const held: HeldStretch[] = [];
   problem.constraints.forEach(({ constraint: con, pieces, follow }, ci) => {
@@ -1480,10 +1490,11 @@ function solveRoundSet(curves: Solved[], round: { c: Solved; n: number }[], radi
  * The constrained pieces on their curves (each mapped as tied), and the knots
  * at their ends moved onto them (see the top of this file), with the
  * directions curves leave them in, and the curves beside a knot that moved
- * carried with it (carryMoves). A knot at a junction with a rail stays on it.
- * Returns the chains whose drawing changed.
+ * carried with it, except those a width keeps to the other side
+ * (carryMoves). A knot at a junction with a rail stays on it. Returns the
+ * chains whose drawing changed.
  */
-function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, curves: Solved[], rails?: Map<number, Line>): Set<number> {
+function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, curves: Solved[], keptToWidth: ReadonlySet<Piece>, rails?: Map<number, Line>): Set<number> {
   const dirty = new Set<number>();
   // Each piece's own line, circle or ellipse, and which curve and image it is.
   const primOf = new Map<Piece, { prim: Prim; id: string }>();
@@ -1643,7 +1654,7 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
     to.knot.tangent = flip ? { x: -from.knot.tangent!.x, y: -from.knot.tangent!.y } : from.knot.tangent;
     dirty.add(to.c);
   }
-  for (const [c, moves] of moved) carryMoves(g, work[c]!, c, moves);
+  for (const [c, moves] of moved) carryMoves(g, work[c]!, c, moves, keptToWidth);
   return dirty;
 }
 
@@ -1655,9 +1666,12 @@ function place(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth:
  * the piece's far end where that is nearer, easing smoothly between; and the
  * knot's own sample moved with it. Fitted again from them (draw.ts), the
  * curve leaves the knot as it left it on the fit, without a sharp turn back
- * to the pixels the knot left.
+ * to the pixels the knot left. A width's side drawn as curves
+ * (`keptToWidth`) isn't carried: widths.ts keeps it to the other side next,
+ * and carrying it first would move it off the width, where the width no
+ * longer holds it.
  */
-function carryMoves(g: BoundaryGraph, cw: ChainWork, c: number, moves: ReadonlyMap<Knot, { from: Point; tangent: Point | null }>): void {
+function carryMoves(g: BoundaryGraph, cw: ChainWork, c: number, moves: ReadonlyMap<Knot, { from: Point; tangent: Point | null }>, keptToWidth: ReadonlySet<Piece>): void {
   const K = cw.knots.length;
   const count = g.chains[c]!.closed ? K : K - 1;
   // Each moved knot's outline as it moves it: from where it was to where it is, turned as its direction turned.
@@ -1684,7 +1698,7 @@ function carryMoves(g: BoundaryGraph, cw: ChainWork, c: number, moves: ReadonlyM
   const carried = new Set<Knot>();
   for (let i = 0; i < count; i++) {
     const piece = cw.pieces[i]!;
-    if (piece.fixed !== undefined || drawnShape(piece) !== null) continue;
+    if (piece.fixed !== undefined || drawnShape(piece) !== null || keptToWidth.has(piece)) continue;
     const p = cw.knots[i]!;
     const q = cw.knots[(i + 1) % K]!;
     if (!moves.has(p) && !moves.has(q)) continue;
