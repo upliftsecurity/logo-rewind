@@ -12,11 +12,12 @@
 // change at all: a set that would change it is refused.
 import { boxToLogo, moveGradient, ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import { localBounds } from '../model/geometry.ts';
-import { IDENTITY } from '../model/matrix.ts';
+import { IDENTITY, invert } from '../model/matrix.ts';
 import type { StepKind } from '../model/step.ts';
-import { typedToPath } from '../model/transform-geometry.ts';
+import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
 import type { AcceptedSuggestion, Bounds, EdgesLayer, Geometry, Gradient, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
 import { fitOutlines } from '../fit/fit.ts';
+import { fillOutlines } from '../fit/fill.ts';
 import { LETTERING_FLAG } from '../fit/lettering.ts';
 import { SolveError, type SolveInput } from '../fit/solve.ts';
 import type { HeldStretch } from '../fit/widths.ts';
@@ -66,6 +67,39 @@ export function solvedStackOrder(doc: LogoDocument): StackOrder {
       return !!s && opaque(doc, fitted.get(label) ?? s.paint);
     },
   };
+}
+
+/** Label px: how far around a letter's hidden part the map must stay as it was, or hide the letter, for that part to stay hidden (hiddenKept). */
+const HIDDEN_NEAR = 2;
+
+/**
+ * Whether an outline a letter has stays hidden where it reaches past the
+ * letter's own pixels: wherever it does, and within HIDDEN_NEAR of there,
+ * the map as the solved outlines draw it (`after`) is the map as they were
+ * (`before`), or gives the pixel to a shape that `hides` the letter.
+ */
+function hiddenKept(outline: Geometry, label: number, layer: LabelLayer, before: Uint16Array, after: Uint16Array, hides: (upper: number) => boolean): boolean {
+  const { width: w, height: h, bounds: b } = layer;
+  const toMap = invert([b.width / w, 0, 0, b.height / h, b.x, b.y]);
+  const drawn = fillOutlines(new Map([[label, typedToPath(transformGeometry(typedToPath(outline), toMap)).contours]]), w, h).data;
+  const kept = (k: number) => after[k] === before[k] || (after[k] !== label && after[k] !== 0 && hides(after[k]!));
+  /** Whether the map, within HIDDEN_NEAR of a pixel, is as it was or hides the letter. */
+  const keptAround = (x: number, y: number) => {
+    for (let dy = -HIDDEN_NEAR; dy <= HIDDEN_NEAR; dy++) {
+      for (let dx = -HIDDEN_NEAR; dx <= HIDDEN_NEAR; dx++) {
+        const [u, v] = [x + dx, y + dy];
+        if (dx * dx + dy * dy <= HIDDEN_NEAR * HIDDEN_NEAR && u >= 0 && v >= 0 && u < w && v < h && !kept(v * w + u)) return false;
+      }
+    }
+    return true;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const k = y * w + x;
+      if (drawn[k] && before[k] !== label && !keptAround(x, y)) return false;
+    }
+  }
+  return true;
 }
 
 /** A geometry's box in logo coordinates. */
@@ -150,6 +184,14 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
   // (#75), so they are judged against what this run draws without the set:
   // its visible outline, and its stacked outline where the document's isn't
   // this run's exactly, solved with the document's own set and stacking order.
+  // A letter's stacked outline differs from its visible one only under the
+  // shapes it carries on under, out of sight, and how deep it goes there
+  // scales with the logo's size: a set that moves the logo's outer edge, as
+  // on a shape nowhere near the letter, or on the far edges of the shape it
+  // carries on under, draws that hidden part again. The part the document
+  // has is kept while the letter's visible outline stays as it is and that
+  // part stays hidden: the map around it as it was, or under shapes that
+  // hide the letter.
   const lettering = solveInput(doc).fixedLabels!;
   const same = (a: Geometry | undefined, b: Geometry | undefined) => JSON.stringify(a) === JSON.stringify(b);
   const asStored = doc.shapes.every((s) => s.labelId === undefined || !lettering.has(s.labelId) || same(after.stacked.get(s.labelId), s.geometry));
@@ -158,7 +200,8 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
   for (const s of doc.shapes) {
     const l = s.labelId;
     if (l === undefined || !lettering.has(l)) continue;
-    if (!same(after.cut.get(l), before.cut.get(l)) || !same(after.stacked.get(l), asStored ? s.geometry : before.stacked.get(l))) throw new SolveError(`That would change shape ${l}, and suggestions leave lettering as it is.`);
+    const visible = same(after.cut.get(l), before.cut.get(l));
+    if (!visible || !(same(after.stacked.get(l), asStored ? s.geometry : before.stacked.get(l)) || hiddenKept(s.geometry, l, layer, before.map, after.map, (u) => order.above(u, l) && order.opaque(u)))) throw new SolveError(`That would change shape ${l}, and suggestions leave lettering as it is.`);
   }
 
   // Each shape's paint follows its visible outline's box.
