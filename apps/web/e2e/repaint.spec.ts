@@ -13,7 +13,7 @@ import { NodeRasterizer } from '@logo-rewind/raster-node';
 import { openedImage } from './helpers.ts';
 import { at as atVersion, shown } from './history-helpers.ts';
 import { drawnAsInNode } from './picture-helpers.ts';
-import { TIMED_ROUNDS, clickShape, correct, currentLabel, fastestRuns, openDocument, timedStep } from './shape-helpers.ts';
+import { SEPARATED, TIMED_ROUNDS, bestRound, clickShape, correct, currentLabel, openDocument } from './shape-helpers.ts';
 
 const rasterizer = new NodeRasterizer();
 
@@ -31,7 +31,7 @@ function named(doc: LogoDocument, ids: readonly string[]): string {
 }
 
 for (const id of fixtureIds()) {
-  test(`${id}: repainted in the browser, meeting the colour target, flagging the shapes Node flags, in no longer than separating takes (each the fastest of ${TIMED_ROUNDS} runs), and shown with its gradients or flat`, async ({ page }) => {
+  test(`${id}: repainted in the browser, meeting the colour target, flagging the shapes Node flags, in no longer than separating takes right before it (in the best of ${TIMED_ROUNDS} rounds), and shown with its gradients or flat`, async ({ page }) => {
     test.setTimeout(1_200_000);
     await page.goto('/');
     await page.getByTestId('test-logo').selectOption(id);
@@ -39,7 +39,8 @@ for (const id of fixtureIds()) {
     await expect(page.getByTestId('version')).toHaveCount(1);
     const opened = await shown(page);
 
-    const separating = await timedStep(page, 'separate', /^Separated into \d+ shapes?$/);
+    await page.getByTestId('separate').click();
+    await expect(currentLabel(page)).toHaveText(SEPARATED, { timeout: 120_000 });
     await shown(page);
     await correct(page, id, await openDocument(page));
     await page.getByTestId('trace').click();
@@ -54,14 +55,15 @@ for (const id of fixtureIds()) {
     await expect(page.getByTestId('view-switch')).toHaveCount(0);
     await expect(page.getByTestId('paint-by-hand')).toHaveCount(0);
 
-    const repainting = await timedStep(page, 'repaint', REPAINTED);
+    await page.getByTestId('repaint').click();
+    await expect(currentLabel(page)).toHaveText(REPAINTED, { timeout: 300_000 });
     await shown(page);
     const n = fitted.shapes.filter((s) => s.labelId !== undefined).length;
     await expect(currentLabel(page)).toHaveText(`Repainted ${n} ${n === 1 ? 'shape' : 'shapes'}`);
     await expect(page.getByTestId('error')).toHaveCount(0);
     await expect(page.getByTestId('repaint')).toHaveCount(0);
-    // Timed again, from the opened and fitted versions: the checks below look at the last repaint.
-    const times = await fastestRuns(page, { step: repainting, separating }, { opened, from: fittedVersion }, { button: 'repaint', label: REPAINTED });
+    // Timed in rounds, from the opened and fitted versions: the checks below look at the last repaint.
+    const times = await bestRound(page, { opened, from: fittedVersion }, { button: 'repaint', label: REPAINTED });
     test.info().annotations.push({ type: 'times', description: times.runs });
     expect(times.step, times.runs).toBeLessThanOrEqual(REPAINT_TIME_SHARE * times.separating);
     await expect(currentLabel(page)).toHaveText(`Repainted ${n} ${n === 1 ? 'shape' : 'shapes'}`);

@@ -9,34 +9,37 @@ import { fixtureIds } from '@logo-rewind/fixtures/node';
 import { NodeRasterizer } from '@logo-rewind/raster-node';
 import { openedImage } from './helpers.ts';
 import { shown } from './history-helpers.ts';
-import { correct, currentLabel, openDocument, timedStep } from './shape-helpers.ts';
+import { SEPARATED, TIMED_ROUNDS, bestRound, correct, currentLabel, openDocument } from './shape-helpers.ts';
 
 const rasterizer = new NodeRasterizer();
 
 for (const id of fixtureIds()) {
-  test(`${id}: separated, corrected and traced in the browser, one shape per label, as close to the original as the map drawn pixel for pixel`, async ({ page }) => {
+  test(`${id}: separated, corrected and traced in the browser, one shape per label, as close to the original as the map drawn pixel for pixel, tracing, VTracer's loading included, in at most ${TRACE_TIME_SHARE * 100}% of the time separating takes right before it (in the best of ${TIMED_ROUNDS} rounds)`, async ({ page }) => {
     test.setTimeout(600_000);
     await page.goto('/');
     await page.getByTestId('test-logo').selectOption(id);
     await openedImage(page, id);
     await expect(page.getByTestId('version')).toHaveCount(1);
+    const opened = await shown(page);
 
-    const separating = await timedStep(page, 'separate', /^Separated into \d+ shapes?$/);
+    await page.getByTestId('separate').click();
+    await expect(currentLabel(page)).toHaveText(SEPARATED, { timeout: 120_000 });
     await shown(page);
     await correct(page, id, await openDocument(page));
+    const correctedVersion = await shown(page);
     const corrected = await openDocument(page);
     const labels = [...new Set(separationLabels(corrected).data)].filter((l) => l !== 0).sort((a, b) => a - b);
 
-    // The first trace in this page, so VTracer's download and compiling are in its time.
-    const tracing = await timedStep(page, 'trace', /^Traced \d+ shapes?$/);
-    await shown(page);
+    // Traced in each round, each round in a reloaded page, so each trace is
+    // the page's first and VTracer's download and compiling are in its time.
+    // The checks below look at the last trace.
+    const times = await bestRound(page, { opened, from: correctedVersion }, { button: 'trace', label: /^Traced \d+ shapes?$/, reload: true });
+    test.info().annotations.push({ type: 'times', description: times.runs });
     await expect(currentLabel(page)).toHaveText(`Traced ${labels.length} shapes`);
     await expect(page.getByTestId('shape-count')).toHaveText(`${labels.length} shapes`);
     await expect(page.getByTestId('shape-hint')).toHaveText('To merge or split shapes, go back to the shape map in the history, change it there, and trace again.');
     await expect(page.getByTestId('error')).toHaveCount(0);
-    const times = `separating took ${Math.round(separating)} ms, tracing ${Math.round(tracing)} ms`;
-    test.info().annotations.push({ type: 'times', description: times });
-    expect(tracing, times).toBeLessThanOrEqual(TRACE_TIME_SHARE * separating);
+    expect(times.step, times.runs).toBeLessThanOrEqual(TRACE_TIME_SHARE * times.separating);
 
     // One shape per label, with its label, none for the background; the layers kept.
     const traced = await openDocument(page);

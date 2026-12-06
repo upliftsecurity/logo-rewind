@@ -89,11 +89,17 @@ export async function currentDocument(): Promise<LogoDocument | null> {
 }
 
 // The browser tests measure a trace in Node from the whole document, layers
-// and all, read out as SVG here. The fixtures build only.
+// and all, read out as SVG here. Before they reload the page, they wait here
+// for the open logo's saves so far: a step is shown before it is saved, and a
+// reload before its save is done comes back without it. The fixtures build only.
 if (import.meta.env.MODE === 'fixtures') {
-  (self as unknown as { testDocumentSvg: () => Promise<string | null> }).testDocumentSvg = async () => {
+  const hooks = self as unknown as { testDocumentSvg: () => Promise<string | null>; testSaved: () => Promise<void> };
+  hooks.testDocumentSvg = async () => {
     const doc = await currentDocument();
     return doc && documentToSvg(doc);
+  };
+  hooks.testSaved = async () => {
+    await timeline?.saved();
   };
 }
 

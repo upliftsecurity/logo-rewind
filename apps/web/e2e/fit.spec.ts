@@ -18,7 +18,7 @@ import { fixtureIds, loadManifest } from '@logo-rewind/fixtures/node';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { openedImage } from './helpers.ts';
 import { at as atVersion, shown } from './history-helpers.ts';
-import { clickShape, correct, currentLabel, openDocument, timedStep } from './shape-helpers.ts';
+import { SEPARATED, TIMED_ROUNDS, bestRound, clickShape, correct, currentLabel, openDocument } from './shape-helpers.ts';
 
 const rasterizer = new NodeRasterizer();
 const tracer = loadTracer();
@@ -35,31 +35,32 @@ function named(doc: LogoDocument, ids: readonly string[]): string {
 }
 
 for (const id of fixtureIds()) {
-  test(`${id}: separated, corrected, traced and fitted in the browser, meeting the point, real-geometry and overlay targets and flagging the manifest's lettering`, async ({ page }) => {
+  test(`${id}: separated, corrected, traced and fitted in the browser, meeting the point, real-geometry and overlay targets and flagging the manifest's lettering, fitting in at most ${FIT_TIME_SHARE * 100}% of the time separating takes right before it (in the best of ${TIMED_ROUNDS} rounds)`, async ({ page }) => {
     test.setTimeout(900_000);
     await page.goto('/');
     await page.getByTestId('test-logo').selectOption(id);
     await openedImage(page, id);
     await expect(page.getByTestId('version')).toHaveCount(1);
+    const opened = await shown(page);
 
-    const separating = await timedStep(page, 'separate', /^Separated into \d+ shapes?$/);
+    await page.getByTestId('separate').click();
+    await expect(currentLabel(page)).toHaveText(SEPARATED, { timeout: 120_000 });
     await shown(page);
     await correct(page, id, await openDocument(page));
     await page.getByTestId('trace').click();
     await expect(currentLabel(page)).toHaveText(/^Traced \d+ shapes?$/, { timeout: 300_000 });
-    await shown(page);
+    const tracedVersion = await shown(page);
     const traced = await openDocument(page);
     // A traced version offers the fit, and nothing to flag yet.
     await expect(page.getByTestId('fit')).toBeEnabled();
     await expect(page.getByTestId('flag-lettering')).toHaveCount(0);
 
-    const fitting = await timedStep(page, 'fit', /^Fitted \d+ shapes?$/);
-    await shown(page);
+    // Fitted in each round: the checks below look at the last fit.
+    const times = await bestRound(page, { opened, from: tracedVersion }, { button: 'fit', label: /^Fitted \d+ shapes?$/ });
+    test.info().annotations.push({ type: 'times', description: times.runs });
     await expect(currentLabel(page)).toHaveText(`Fitted ${traced.shapes.length} shapes`);
     await expect(page.getByTestId('error')).toHaveCount(0);
-    const times = `separating took ${Math.round(separating)} ms, fitting ${Math.round(fitting)} ms`;
-    test.info().annotations.push({ type: 'times', description: times });
-    expect(fitting, times).toBeLessThanOrEqual(FIT_TIME_SHARE * separating);
+    expect(times.step, times.runs).toBeLessThanOrEqual(FIT_TIME_SHARE * times.separating);
 
     const doc = await openDocument(page);
     expect(validateDocument(doc)).toEqual([]);

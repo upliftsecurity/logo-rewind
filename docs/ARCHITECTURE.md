@@ -544,9 +544,11 @@ no DOM or canvas globals exist while the engine works.
   image's colours. The production build leaves all of them out, so the
   owner's logos are not published with the site. In the fixtures build
   only, for the browser tests, `?storage=off` makes opening IndexedDB fail
-  and `?cap=` sets a lower size cap, in megabytes, and the worker gives the
+  and `?cap=` sets a lower size cap, in megabytes. The worker gives the
   open version whole, layers and all, as SVG (`testDocumentSvg`), so the
-  tests can measure a trace made in the browser.
+  tests can measure a trace made in the browser, and says when the open
+  logo's saves so far are done (`testSaved`), so a test can reload the page
+  without losing a step it has just made.
 
 ## Privacy
 
