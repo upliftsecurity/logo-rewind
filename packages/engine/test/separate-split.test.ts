@@ -11,6 +11,7 @@ import {
   SUNRISE,
   areas,
   crossingImages,
+  horizonDepth,
   horizonTop,
   huePair,
   matchRegions,
@@ -214,6 +215,71 @@ describe.each<[string, SunriseOptions & { gap: number }]>([
 
   test('the edges beside it meet the edge target', () => {
     const off = found().flatMap((c) => [Math.abs(c.sunFound - c.sunDrawn), Math.abs(c.lineFound - c.lineDrawn)]);
+    const share = (d: number) => off.filter((e) => e <= d).length / off.length;
+    expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
+    expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A line that tapers to a point at both ends, on a made-up logo: the half
+// sun's horizon line, tapered. Near its points the line is too narrow to
+// hold a seed, and the background lies beside it all along; the background
+// must not take the points before the line's shape grows out along them.
+
+/**
+ * The tapered parts of the line, beyond the sun's ends, column by column
+ * where the line is drawn at least TARGETS.EDGE_NEAR px thick: how far the
+ * top and bottom edges of the line's shape lie from the drawn ones, frame px,
+ * or Infinity where its shape doesn't reach the column. Thinner than that,
+ * both edges lie within the target of any point on the line, so the target
+ * can't tell a point from a stub.
+ */
+function taperOffsets(options: SunriseOptions): number[] {
+  const { image, background, crop } = cropToLogo(sunrise({ ...options, taper: true }));
+  const { labels } = splitShapes(image, background, crop.scale);
+  const w = image.width;
+  const fx = (x: number) => (x - crop.originX) * crop.scale;
+  const fy = (y: number) => (y - crop.originY) * crop.scale;
+  const line = labels[Math.floor(fy(horizonTop(SUNRISE.cx) + SUNRISE.thick / 2)) * w + Math.floor(fx(SUNRISE.cx))]!;
+  const off: number[] = [];
+  for (let x = Math.ceil(fx(SUNRISE.cx - SUNRISE.half)); x <= fx(SUNRISE.cx + SUNRISE.half); x++) {
+    const X = (x + 0.5) / crop.scale + crop.originX;
+    const depth = horizonDepth(X, true) * crop.scale;
+    if (depth < TARGETS.EDGE_NEAR || Math.abs(X - SUNRISE.cx) < SUNRISE.sun) continue;
+    const top = fy(horizonTop(X));
+    let first = -1;
+    let last = -1;
+    for (let y = Math.floor(top - 40); y <= top + depth + 40; y++) {
+      if (labels[y * w + x] !== line) continue;
+      if (first < 0) first = y;
+      last = y + 1;
+    }
+    off.push(...(first < 0 ? [Infinity, Infinity] : [Math.abs(first - top), Math.abs(last - top - depth)]));
+  }
+  return off;
+}
+
+const TAPERS: [string, SunriseOptions][] = [
+  ['in front of a glow, crisp', { glow: true }],
+  ['on a plain background, crisp', { glow: false }],
+  ['on a plain background, softened', { glow: false, soft: 1, noise: 2 }],
+];
+
+describe('a line that tapers to a point at both ends', { timeout: 300_000 }, () => {
+  const found = new Map<string, number[]>();
+  const offsets = (name: string, options: SunriseOptions) => found.get(name) ?? found.set(name, taperOffsets(options)).get(name)!;
+
+  test.each(TAPERS)('%s: its shape reaches every place it is drawn at least the edge target thick', (name, options) => {
+    const off = offsets(name, options);
+    expect(off.length).toBeGreaterThan(500);
+    expect(off.filter((e) => e === Infinity)).toHaveLength(0);
+  });
+
+  // In front of the glow, the line's shape still takes some of the glow's
+  // faint edge beside its points, before the background reaches it.
+  test.each(TAPERS.filter(([, o]) => !o.glow))('%s: its edges meet the edge target', (name, options) => {
+    const off = offsets(name, options);
     const share = (d: number) => off.filter((e) => e <= d).length / off.length;
     expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
     expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);

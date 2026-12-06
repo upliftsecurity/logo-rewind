@@ -6,13 +6,16 @@
 //    connected area, so a hard edge separates two shapes.
 // 3. Seeds that run together through a gap in an edge are split (below).
 // 4. Everything else (hard edges, anti-aliasing, the faint end of a fade, a
-//    point too narrow to hold a seed) grows from the seeds, closest colour
-//    first (growInto): each pixel joins the region whose colour where it
-//    reaches the pixel, at the seed its growth started from, is closest,
-//    not whichever region reaches it first.
+//    point too narrow to hold a seed) grows from the seeds, a pixel at a
+//    time all round, each pixel joining the neighbouring seed whose mean
+//    colour is closest. So between two shapes a pixel goes to the one that
+//    reaches it first. Between a shape and the background it goes by colour:
+//    the background takes no pixel closer in colour to the shape that
+//    reaches it first, so the background, beside a narrow point all along,
+//    doesn't take the point before its shape grows out along it.
 // 5. A strip of the background's colour between two shapes holds no seed
-//    where it is thin. Where step 4 still gives some of it to a shape beside
-//    it, leaving blobs of background along it, those pixels go back to the
+//    where it is thin, so step 4 gives it to whichever shape reaches it
+//    first, leaving blobs of background along it. Those pixels go back to the
 //    background (returnStrips), but for the tip of a wedge of background
 //    closing into a corner where the two shapes meet.
 //
@@ -304,113 +307,36 @@ export function splitLeaks(
   return { seeds: cur, count: n };
 }
 
-/**
- * Claims (cost, pixel, label, seed), taken cheapest first; claims of equal
- * cost come out in the order they were made. Each claim is kept once, in the
- * order made; the heap holds only their numbers.
- */
-class Claims {
-  private cost = new Float64Array(1 << 16);
-  private pixel = new Int32Array(1 << 16);
-  private label = new Int32Array(1 << 16);
-  private seed = new Int32Array(1 << 16);
-  private heap = new Int32Array(1 << 16);
-  private made = 0;
-  private n = 0;
-  get size(): number {
-    return this.n;
-  }
-  /** Whether claim a comes before claim b: cheaper, or as cheap and made first. */
-  private before(a: number, b: number): boolean {
-    const ca = this.cost[a]!;
-    const cb = this.cost[b]!;
-    return ca < cb || (ca === cb && a < b);
-  }
-  push(cost: number, pixel: number, label: number, seed: number): void {
-    if (this.made === this.cost.length) {
-      const grow = <T extends Float64Array | Int32Array>(a: T): T => {
-        const b = new (a.constructor as new (n: number) => T)(a.length * 2);
-        b.set(a);
-        return b;
-      };
-      this.cost = grow(this.cost);
-      this.pixel = grow(this.pixel);
-      this.label = grow(this.label);
-      this.seed = grow(this.seed);
-      this.heap = grow(this.heap);
-    }
-    const c = this.made++;
-    this.cost[c] = cost;
-    this.pixel[c] = pixel;
-    this.label[c] = label;
-    this.seed[c] = seed;
-    const heap = this.heap;
-    let k = this.n++;
-    while (k > 0) {
-      const p = (k - 1) >> 1;
-      if (!this.before(c, heap[p]!)) break;
-      heap[k] = heap[p]!;
-      k = p;
-    }
-    heap[k] = c;
-  }
-  /** Takes the cheapest claim, as [pixel, label, seed]. */
-  pop(): [number, number, number] {
-    const heap = this.heap;
-    const top = heap[0]!;
-    const last = heap[--this.n]!;
-    let k = 0;
-    for (;;) {
-      const l = 2 * k + 1;
-      if (l >= this.n) break;
-      const r = l + 1;
-      const m = r < this.n && this.before(heap[r]!, heap[l]!) ? r : l;
-      if (!this.before(heap[m]!, last)) break;
-      heap[k] = heap[m]!;
-      k = m;
-    }
-    heap[k] = last;
-    return [this.pixel[top]!, this.label[top]!, this.seed[top]!];
-  }
-}
-
-/**
- * Grows labelled pixels (>= 0) into unlabelled ones (-1), cheapest first
- * (seeded region growing): every labelled pixel claims its unlabelled
- * neighbours, each at its cost, and the cheapest claim is settled first, its
- * pixel then claiming its own neighbours for that label. So a pixel goes to
- * the label it costs least among those that reach it, not to whichever
- * reaches it first. `cost` is given the pixel, the label, and the labelled
- * pixel the claim grew from, the seed (each pixel labelled before growing is
- * its own seed). A claim that costs Infinity is never made.
- */
-export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number, seed: number) => number): void {
-  const claims = new Claims();
-  const seedOf = new Int32Array(w * h).fill(-1);
-  const claimAround = (i: number, l: number) => {
-    const x = i % w;
-    const y = (i - x) / w;
-    for (let dy = -1; dy <= 1; dy++) {
-      const ny = y + dy;
-      if (ny < 0 || ny >= h) continue;
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx;
-        if ((!dx && !dy) || nx < 0 || nx >= w) continue;
-        const j = ny * w + nx;
-        if (labels[j]! >= 0) continue;
-        const c = cost(j, l, seedOf[i]!);
-        if (c < Infinity) claims.push(c, j, l, seedOf[i]!);
+/** Grows labelled pixels (>= 0) into unlabelled ones (-1), each taking the neighbouring label of least cost. */
+export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number) => number): void {
+  for (;;) {
+    const assign: number[] = [];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (labels[i]! >= 0) continue;
+        let best = -1;
+        let bestCost = Infinity;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if ((!dx && !dy) || nx < 0 || nx >= w) continue;
+            const l = labels[ny * w + nx]!;
+            if (l < 0) continue;
+            const c = cost(i, l);
+            if (c < bestCost) {
+              bestCost = c;
+              best = l;
+            }
+          }
+        }
+        if (best >= 0) assign.push(i, best);
       }
     }
-  };
-  for (let i = 0; i < w * h; i++) if (labels[i]! >= 0) seedOf[i] = i;
-  for (let i = 0; i < w * h; i++) if (labels[i]! >= 0) claimAround(i, labels[i]!);
-  while (claims.size) {
-    const [i, l, seed] = claims.pop();
-    if (labels[i]! >= 0) continue;
-    labels[i] = l;
-    seedOf[i] = seed;
-    claimAround(i, l);
+    if (!assign.length) break;
+    for (let k = 0; k < assign.length; k += 2) labels[assign[k]!] = assign[k + 1]!;
   }
 }
 
@@ -462,15 +388,32 @@ export function segmentRegions(
   let n = 0;
   for (let l = 1; l <= count; l++) if (sizes[l]! >= minArea) keep[l] = ++n;
   for (let i = 0; i < w * h; i++) if (seeds[i]! > 0 && keep[seeds[i]!]) labels[i] = keep[seeds[i]!]!;
+  // Mean colour of each seed; the background's is its colour.
+  const sum = new Float64Array((n + 1) * 4);
+  for (let i = 0; i < w * h; i++) {
+    const l = labels[i]!;
+    if (l <= 0) continue;
+    sum[l * 4]! += lab[i * 3]!;
+    sum[l * 4 + 1]! += lab[i * 3 + 1]!;
+    sum[l * 4 + 2]! += lab[i * 3 + 2]!;
+    sum[l * 4 + 3]!++;
+  }
+  const means = new Float64Array((n + 1) * 3);
+  means.set(bg, 0);
+  for (let l = 1; l <= n; l++) for (let c = 0; c < 3; c++) means[l * 3 + c] = sum[l * 4 + c]! / sum[l * 4 + 3]!;
   const seeded = Int32Array.from(labels);
-  // Each pixel is measured against the seed its claim grew from, smoothed:
-  // the colour of the region where it reaches the pixel. So the faint end of
-  // a fade stays with the fade, and a narrow point too thin to hold a seed
-  // stays with the shape of its colour.
-  growInto(labels, w, h, (i, _l, seed) =>
-    deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, smooth[seed * 3]!, smooth[seed * 3 + 1]!, smooth[seed * 3 + 2]!),
-  );
-  returnStrips(labels, seeded, lab, smooth, band, bg, w, h);
+  const cost = (i: number, l: number) =>
+    deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!);
+  // The shape that reaches each pixel first, with the background left out.
+  const shapeFirst = Int32Array.from(labels);
+  growInto(shapeFirst, w, h, (i, l) => (l ? cost(i, l) : Infinity));
+  // The background takes no pixel closer in colour to that shape than to
+  // the background: the shape takes it when it gets there.
+  const mayTake = (i: number) => shapeFirst[i]! <= 0 || cost(i, 0) <= cost(i, shapeFirst[i]!);
+  growInto(labels, w, h, (i, l) => (l || mayTake(i) ? cost(i, l) : Infinity));
+  // What the background now surrounds, no shape having reached it, is the background's.
+  growInto(labels, w, h, cost);
+  returnStrips(labels, seeded, lab, smooth, band, means, w, h);
   return renumberByArea(labels);
 }
 
@@ -480,7 +423,7 @@ export function segmentRegions(
  * `seeded`) that lie in a strip between two shapes: within
  * SEGMENT.STRIP_REACH px of a seed of that shape and of another, each across
  * a hard edge (`band`), and SEGMENT.STRIP_DE closer to the background's
- * colour (`bg`) than to either seed's. The background takes them back
+ * colour (`means` 0) than to either seed's. The background takes them back
  * where it reaches them through such pixels: the whole strip, from its ends
  * or from the pieces of it that seeded the background. A shape that fades or
  * darkens into the background keeps its faint end, which no hard edge parts
@@ -495,7 +438,7 @@ function returnStrips(
   lab: Float32Array,
   smooth: Float32Array,
   band: Uint8Array,
-  bg: Lab3,
+  means: Float64Array,
   w: number,
   h: number,
 ): void {
@@ -517,7 +460,7 @@ function returnStrips(
     const L = lab[i * 3]!;
     const A = lab[i * 3 + 1]!;
     const B = lab[i * 3 + 2]!;
-    const toBackground = deltaE76(L, A, B, bg[0], bg[1], bg[2]);
+    const toBackground = deltaE76(L, A, B, means[0]!, means[1]!, means[2]!);
     const x = i % w;
     const y = (i - x) / w;
     // The nearest seed of its shape, and of any other shape.
