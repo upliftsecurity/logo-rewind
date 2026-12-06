@@ -823,10 +823,11 @@ function drawPiece(
 }
 
 /**
- * A closed outline's segments from `start` with each shorter than a pixel
- * folded into the one before it, which ends where it ended: a fit's last
- * split can leave one, and the measuring tools would read it as drawing
- * whatever edge it lies along.
+ * An outline's segments from `start` with each under a pixel (underPixel)
+ * folded into the one before it, which ends where it ended, and a first one
+ * into the one after it, which starts where it started: a fit's last split
+ * can leave one, and the measuring tools would read it as drawing whatever
+ * edge it lies along. The outline starts and ends where it did.
  */
 function withoutTiny(start: Point, segs: Segment[]): Segment[] {
   const out: Segment[] = [];
@@ -836,7 +837,7 @@ function withoutTiny(start: Point, segs: Segment[]): Segment[] {
   for (const s of segs) {
     const from = at;
     at = s.to;
-    const tiny = dist(from, s.to) < 1 && approxLength(from, s) < 1.5;
+    const tiny = underPixel(from, [s]);
     if (tiny && !out.length && segs.length > 1 && !lead) {
       lead = from;
       continue;
@@ -856,6 +857,17 @@ function withoutTiny(start: Point, segs: Segment[]): Segment[] {
     out.push(s);
   }
   return out;
+}
+
+/** Whether the drawing from `from` along `segs` is under a pixel: its ends less than a pixel apart, and under a pixel and a half along it. */
+function underPixel(from: Point, segs: Segment[]): boolean {
+  let at = from;
+  let along = 0;
+  for (const s of segs) {
+    along += approxLength(at, s);
+    at = s.to;
+  }
+  return dist(from, at) < 1 && along < 1.5;
 }
 
 /** A polyline's points with those within `tol` of the line between their neighbours left out (Douglas–Peucker). */
@@ -1265,8 +1277,12 @@ function reverseContour(c: Contour): Segment[] {
   return out;
 }
 
-/** The shape's drawing of one loop from place a to place b, through the uses between, in order, each segment with the run it draws, if any. */
-function drawnBetween(uses: ChainDrawing[], a: { use: number; place: Place }, b: { use: number; place: Place }): Drawn[] {
+/**
+ * The shape's drawing of one loop from place a to place b, through the uses
+ * between, in order, each segment with the run it draws, if any: none from a
+ * place to itself, or with `whole` the loop round.
+ */
+function drawnBetween(uses: ChainDrawing[], a: { use: number; place: Place }, b: { use: number; place: Place }, whole = false): Drawn[] {
   const part = (d: ChainDrawing, p: Place, q: Place): Drawn[] => {
     if (q.seg < p.seg || (q.seg === p.seg && q.t <= p.t)) return [];
     const out: Drawn[] = [];
@@ -1280,7 +1296,7 @@ function drawnBetween(uses: ChainDrawing[], a: { use: number; place: Place }, b:
     return out;
   };
   const endOf = (d: ChainDrawing): Place => ({ seg: d.segs.length - 1, t: 1 });
-  if (a.use === b.use && (a.place.seg < b.place.seg || (a.place.seg === b.place.seg && a.place.t <= b.place.t))) return part(uses[a.use]!, a.place, b.place);
+  if (a.use === b.use && (a.place.seg < b.place.seg || (a.place.seg === b.place.seg && (whole ? a.place.t < b.place.t : a.place.t <= b.place.t)))) return part(uses[a.use]!, a.place, b.place);
   const out: Drawn[] = [...part(uses[a.use]!, a.place, endOf(uses[a.use]!))];
   for (let u = (a.use + 1) % uses.length; u !== b.use; u = (u + 1) % uses.length) out.push(...uses[u]!.segs);
   out.push(...part(uses[b.use]!, { seg: 0, t: 0 }, b.place));
@@ -1481,11 +1497,21 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
       if (dist(best.p, from) < SNAP && sliver(0, best.place.t)) best = { ...best, place: { seg: best.place.seg, t: 0 }, p: from };
       else if (dist(best.p, seg.to) < SNAP && sliver(best.place.t, 1)) best = { ...best, place: { seg: best.place.seg, t: 1 }, p: seg.to };
     }
+    // Within a piece under a pixel of an anchor point of its own outline, at that point: the piece would be a segment the measuring tools
+    // read, so the new edge that meets the outline here meets it there, in the shape and in its continuations alike.
+    if (best.place.t > 0 && best.place.t < 1) {
+      const [head, tail] = splitSegment(from, seg, best.place.t);
+      const toStart = underPixel(from, [head]);
+      const toEnd = underPixel(best.p, [tail]);
+      if (toStart && (!toEnd || approxLength(from, head) <= approxLength(best.p, tail))) best = { ...best, place: { seg: best.place.seg, t: 0 }, p: from };
+      else if (toEnd) best = { ...best, place: { seg: best.place.seg, t: 1 }, p: seg.to };
+    }
     return best;
   };
   const contours: Contour[] = [];
-  // Each new edge, from where it leaves the shape's own outline to where it meets it again; and the loops its outlines run along anywhere.
-  const edges: { from: PlaceAt; to: PlaceAt; segs: Segment[] }[] = [];
+  // Each new edge, from where it leaves the shape's own outline to where it meets it again, and the edge after it on its outline; and the
+  // loops its outlines run along anywhere.
+  const edges: { from: PlaceAt; to: PlaceAt; segs: Segment[]; next: number }[] = [];
   const rimmed = new Set<number>();
   for (const kl of pg.outlines.get(1) ?? []) {
     // Run with what the shape covers on the right.
@@ -1520,7 +1546,21 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
     const firstRim = stretches.findIndex((st) => st.other === 2);
     // Wholly under the shapes above: a hole of what it covers that its own outline nowhere bounds.
     if (firstRim < 0) return null;
+    // Where each stretch along its own outline starts and ends on its drawing. One whose drawing is under a pixel would be a segment the
+    // measuring tools read: the new edge before it meets the outline where it ends instead, in the shape and in its continuations alike.
+    const rims = new Map<number, { a: PlaceAt; b: PlaceAt }>();
+    for (let i = 0; i < n; i++) {
+      const st = stretches[i]!;
+      if (st.other === 2) {
+        const a = placeOf(st.pts[0]!);
+        const b = a && placeOf(st.pts[st.pts.length - 1]!, a.loop);
+        if (!a || !b) return null;
+        const own = drawnBetween(drawingOf(a.loop).uses, a, b).map((d) => d.seg);
+        rims.set(i, own.length && underPixel(a.p, own) ? { a: b, b } : { a, b });
+      }
+    }
     const pieces: Drawn[] = [];
+    const firstEdge = edges.length;
     let start: Point | null = null;
     let at: Point | null = null;
     let left: PlaceAt | null = null;
@@ -1528,9 +1568,7 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
       const i = (firstRim + k) % n;
       const st = stretches[i]!;
       if (st.other === 2) {
-        const a = placeOf(st.pts[0]!);
-        const b = a && placeOf(st.pts[st.pts.length - 1]!, a.loop);
-        if (!a || !b) return null;
+        const { a, b } = rims.get(i)!;
         if (!start) start = a.p;
         else if (!at || dist(at, a.p) > 1e-9) return null;
         // Where it leaves its own outline on a straight run, the shape above's line draws on across it.
@@ -1543,18 +1581,19 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
         rimmed.add(a.loop);
         continue;
       }
-      const next = stretches[(i + 1) % n]!;
-      const meets = placeOf(next.pts[0]!);
+      const meets = rims.get((i + 1) % n)?.a;
       if (!at || !left || !meets) return null;
-      const edge = regionEdge(r, st.pts, reach, at, meets.p);
-      if (!edge) return null;
+      const found = regionEdge(r, st.pts, reach, at, meets.p);
+      if (!found) return null;
+      // Its pieces under a pixel folded into it, where the continuations draw it too.
+      const edge = withoutTiny(at, found);
       pieces.push(...edge.map((seg) => ({ seg, line: -1 })));
-      edges.push({ from: left, to: meets, segs: edge });
+      edges.push({ from: left, to: meets, segs: edge, next: edges.length + 1 });
       at = meets.p;
     }
     if (!start || !at || dist(at, start) > 1e-6) return null;
+    if (edges.length > firstEdge) edges[edges.length - 1]!.next = firstEdge;
     const contour = assembleDrawn([{ start, segs: pieces }]);
-    contour.segments = withoutTiny(contour.start, contour.segments);
     if (crossesItself(contour.start, contour.segments)) return null;
     contours.push(contour);
   }
@@ -1579,12 +1618,13 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
       let backBy = Infinity;
       edges.forEach((x, k) => {
         if (x.from.loop !== to.loop) return;
-        const by = (((along(to) - along(x.from)) % n) + n) % n;
+        // The edge after it, where the stretch of its own outline between them is of no length (rims), lies ahead of it: back the whole loop.
+        const by = (((along(to) - along(x.from)) % n) + n) % n || (k === edges[e]!.next ? n : 0);
         if (by < backBy) [back, backBy] = [k, by];
       });
       if (back < 0) return null;
       const from = edges[back]!.from;
-      if (backBy > 1e-9) segs.push(...orient({ start: from.p, segs: drawnBetween(uses, from, to) }, true).segs.map((d) => d.seg));
+      if (backBy > 1e-9) segs.push(...orient({ start: from.p, segs: drawnBetween(uses, from, to, backBy === n) }, true).segs.map((d) => d.seg));
       if (dist(segs[segs.length - 1]!.to, from.p) > 1e-9) segs.push({ kind: 'line', to: from.p });
       e = back;
     }

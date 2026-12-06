@@ -129,6 +129,16 @@ const barUnderDisc = labelMap((x, y) => {
   if (x >= 150 && x < 940 && y >= 400 && y < 700) return plus(300, 550, x, y) ? 3 : plus(480, 550, x, y) ? 4 : plus(660, 550, x, y) ? 5 : 2;
   return inBadge(x, y) ? 1 : 0;
 });
+// A shape under one painted above it on its left, whose lower edge slants down to meet it, their top edges in line: where the shape may
+// reach under that one ends a little under a pixel below the shape's top-left corner. With `third`, a third shape painted above it lies on
+// its top edge from a pixel to its left, so a little under a pixel of its own outline lies between where it reaches under the two.
+const cornerUnder = (third: boolean) =>
+  labelMap((x, y) => {
+    if (y > 1000 || x < 150 || x > 900) return 0;
+    if (y < 300) return third && y >= 250 && x >= 544 ? 3 : 0;
+    if (x >= 545) return 1;
+    return y < 864.3 - 1.2 * (545 - x) ? 2 : 0;
+  });
 /** A path's points: its segments, contour by contour. */
 const pointsOf = (g: Geometry) => (g.kind === 'path' ? g.contours.reduce((n, c) => n + c.segments.length, 0) : 0);
 /** A path's widest contour: its outer outline. */
@@ -170,17 +180,17 @@ function fromLines(lines: Point[][], p: Point): number {
 
 /**
  * A stacked shape's continuations cover what it covers less its cut shape,
- * on points every 6 px away from the outlines, and their outlines lie
- * within 2 px of a shape painted above it everywhere: none runs along an
- * edge of the shape that shows, where the renderer would have to cancel two
- * drawings of one edge exactly.
+ * on the points given (by default every 6 px) away from the outlines, and
+ * their outlines lie within 2 px of a shape painted above it everywhere:
+ * none runs along an edge of the shape that shows, where the renderer would
+ * have to cancel two drawings of one edge exactly.
  */
-function expectContinuations(s: ReturnType<typeof fitAndStack>, layer: LabelLayer, label: number): void {
+function expectContinuations(s: ReturnType<typeof fitAndStack>, layer: LabelLayer, label: number, points = grid(50, 50, 1050, 1050, 6)): void {
   const shape = s.cut.shapes.find((x) => x.labelId === label)!;
   const stacked = polylines(geometryOf(s.stacked, label));
   const cut = polylines(geometryOf(s.cut, label));
   const gains = polylines(s.pieces.shapes.find((x) => x.id === `${shape.id}-continuations`)!.geometry);
-  for (const p of grid(50, 50, 1050, 1050, 6)) {
+  for (const p of points) {
     const was = inside(cut, p);
     const gained = inside(gains, p);
     if (inside(stacked, p) !== (was || gained) || (was && gained)) {
@@ -307,6 +317,28 @@ describe('stacking', { timeout: 120_000 }, () => {
     for (const p of [{ x: 470, y: 330 }, { x: 630, y: 770 }, { x: 738, y: 418 }, { x: 362, y: 682 }]) expect(covers(stacked, p), `(${p.x}, ${p.y})`).toBe(true);
     expect(covers(stacked, { x: 550, y: 550 })).toBe(false);
     expectContinuations(s, holed, 1);
+  });
+
+  it('meets its own outline at an anchor point where it would leave a piece of it under a pixel, and draws that outline as fitted', () => {
+    for (const third of [false, true]) {
+      const layer = cornerUnder(third);
+      const s = fitAndStack(traced(layer));
+      expect(s.notes).toEqual([]);
+      const stacked = geometryOf(s.stacked, 1);
+      if (stacked.kind !== 'path') throw new Error('The stacked shape is a path');
+      // Drawn as one region: its outline is straight, and it is carried on under the shapes above in lines.
+      expect(stacked.contours.every((c) => c.segments.every((g) => g.kind === 'line'))).toBe(true);
+      // No line under a pixel, which the measuring tools would read as drawing whatever edge it lies along.
+      for (const c of stacked.contours) {
+        let at = c.start;
+        for (const g of c.segments) {
+          expect(Math.hypot(g.to.x - at.x, g.to.y - at.y), `from (${at.x.toFixed(2)}, ${at.y.toFixed(2)})`).toBeGreaterThanOrEqual(1);
+          at = g.to;
+        }
+      }
+      // The cut shape with its continuations every half pixel round the corner, the shape's top edge drawn from the corner on.
+      expectContinuations(s, layer, 1, grid(530, 290, 800, 320, 0.5));
+    }
   });
 
   it('draws no circle the measuring tools read in lines: a shape whose outline would is carried on boundary by boundary', () => {
