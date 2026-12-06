@@ -91,7 +91,7 @@ When this project's `Exceptions` list names a shared rule, follow the exception 
 ## This project
 
 - Trunk: `main`
-- Worktree root: `logo-rewind-wt/`, beside the main checkout; on the Linux host, `/home/kansei/logo-rewind-wt/`.
+- Worktree root: `logo-rewind-wt/`, beside the main checkout; on the Linux host, `/home/kansei/LogoRewind-wt/`.
 
 ## Always read
 
