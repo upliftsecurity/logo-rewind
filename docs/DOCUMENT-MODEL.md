@@ -320,7 +320,14 @@ each side of it apart. Sizes here are in the map's pixels.
   is drawn as one line, or as arcs of one circle. Where the shapes either
   side of an edge find it as runs of different lengths, the longer is
   placed first and the shorter joins it, as the check lists that run once,
-  as the longer. A straight run that passes
+  as the longer. A straight run that visibly bows is drawn as one curve
+  instead, with no anchor point between its ends, that leaves and arrives in
+  the direction of the run's own curve; two such runs a few pixels apart
+  along one curve meet at one smooth anchor. It is drawn as one line where a
+  flat run shares more than a few of its pixels (only a line draws that
+  one), or where it lies along two boundaries, as a shape's outline is drawn
+  boundary by boundary and only lines join where boundaries meet. A
+  straight run that passes
   where another shape's corner meets it, or where another shape's point
   touches it, stays one line in its own shape's outline. A stretch between
   two corners that a line fits, or a circle fits as closely as the check's

@@ -1528,10 +1528,10 @@ function buildAtom(g: BoundaryGraph, work: ChainWork[], u: Unit, c: number, reve
     const m = Math.round((kn.k + along.reduce((a, x) => a + x, 0)) / (along.length + 1));
     knots[i] = { ...kn, k: m, pos: pts[m]!, tangent: polyTangent(pts, m) };
   }
-  // A smooth knot between two curves goes.
+  // A smooth knot between two curves goes, unless it ends a curve that must stay one (a straight run that bows).
   for (let i = knots.length - 2; i >= 1; i--) {
     const k = knots[i]!;
-    if (k.corner || k.junction >= 0 || pieces[i - 1]!.kind !== 'curve' || pieces[i]!.kind !== 'curve') continue;
+    if (k.corner || k.junction >= 0 || pieces[i - 1]!.kind !== 'curve' || pieces[i]!.kind !== 'curve' || pieces[i - 1]!.whole || pieces[i]!.whole) continue;
     knots.splice(i, 1);
     pieces.splice(i, 1);
   }

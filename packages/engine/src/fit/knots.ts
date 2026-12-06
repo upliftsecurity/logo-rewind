@@ -173,8 +173,8 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
       spans = [...spans.slice(1, -1), { a: last.a, b: first.b + n, f: first.f }];
     }
   }
-  const featureTangent = (f: number, k: number): Point => {
-    const F = features[f]!;
+  const featureTangent = (sp: { a: number; b: number; f: number }, k: number): Point => {
+    const F = features[sp.f]!;
     const i = Math.max(0, Math.min(closed ? n * 2 : n - 1, Math.round(k)));
     const ahead = cw.samples[mod(Math.min(closed ? i + 1 : n - 1, i + 1))]!;
     const behind = cw.samples[mod(Math.max(closed ? i - 1 : 0, i - 1))]!;
@@ -182,6 +182,13 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
     if (F.kind === 'line') {
       const d = { x: F.line!.dx, y: F.line!.dy };
       return dot(d, along) >= 0 ? d : scale(d, -1);
+    }
+    if (F.kind === 'bow') {
+      // A run that bows: its own curve's direction there, the way its span
+      // runs, as at a span's end the outline may already turn off it.
+      const at = (j: number) => cw.samples[closed ? mod(Math.round(j)) : Math.max(0, Math.min(n - 1, Math.round(j)))]!;
+      const t = curveTangent(F.curve!, cw.samples[mod(i)]!);
+      return dot(t, sub(at(sp.b), at(sp.a))) >= 0 ? t : scale(t, -1);
     }
     const C = F.circle!;
     const r = sub(cw.samples[mod(i)]!, { x: C.cx, y: C.cy });
@@ -204,6 +211,8 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
       // (a pixel further where it already reaches the junction's last pixel edge).
       const onIt = (j: number, reaches: boolean) => {
         const F = features[sp.f]!;
+        // A bowed run's curve follows the outline, which reaches the junction.
+        if (F.kind === 'bow') return true;
         const J = g.junctions[j]!;
         const off = F.line ? Math.abs(lineOffset(F.line, J)) : Math.abs(circleOffset(F.circle!, J));
         return off <= STRAIGHT_RUN.TOLERANCE + (reaches ? 1 : 0);
@@ -251,6 +260,25 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
     if (closed && q.a > q.b) q.b += n;
     found.push(mod(best));
   }
+  // Two runs that bow, a few samples apart along one curve, meet at one
+  // smooth knot halfway between: a stub drawn between them would turn
+  // corners. Not where a corner lies between them, or where their own curves,
+  // each the way its run goes, turn SMOOTH_ANGLE or more there (as at a
+  // narrow point, where the outline goes out along one and back along the other).
+  for (const [p, q] of pairs) {
+    if (features[p.f]!.kind !== 'bow' || features[q.f]!.kind !== 'bow' || p.f === q.f) continue;
+    let qa = q.a;
+    while (qa <= p.b) qa += closed ? n : Infinity;
+    const gap = qa - p.b - 1;
+    if (!Number.isFinite(gap) || gap > FIT.CREASE_GAP) continue;
+    const m = Math.round((p.b + qa) / 2);
+    let corner = false;
+    for (let k = p.b; k <= qa && !corner; k++) corner = found.includes(mod(k));
+    if (corner || angleBetween(featureTangent(p, m), featureTangent(q, m)) >= FIT.SMOOTH_ANGLE * DEG) continue;
+    p.b = m;
+    q.a = closed ? mod(m) : m;
+    if (closed && q.a > q.b) q.b += n;
+  }
   spans = spans.filter((sp) => sp.b > sp.a);
   const inSpan = (i: number) => spans.some((sp) => (closed ? [i, i + n].some((k) => k >= sp.a && k <= sp.b) : i >= sp.a && i <= sp.b));
 
@@ -266,16 +294,18 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
     const cornerA = found.some((i) => near(i, sp.a) === 0);
     const cornerB = found.some((i) => near(i, sp.b) === 0);
     let A = knotAt(ka);
-    if (!A) knots.push((A = { k: ka, junction: -1, corner: cornerA, tangent: cornerA ? null : featureTangent(sp.f, sp.a), pos: cw.samples[mod(ka)]!, opens: -1, closes: -1 }));
-    else if (A.junction >= 0 && !A.corner) {
-      A.tangent = featureTangent(sp.f, Math.max(0, sp.a));
+    // A line's or circle's direction is exact; a bowed run's comes from a curve fitted to its pixels, so it doesn't override a junction's.
+    const own = features[sp.f]!.kind !== 'bow';
+    if (!A) knots.push((A = { k: ka, junction: -1, corner: cornerA, tangent: cornerA ? null : featureTangent(sp, sp.a), pos: cw.samples[mod(ka)]!, opens: -1, closes: -1 }));
+    else if (A.junction >= 0 && !A.corner && own) {
+      A.tangent = featureTangent(sp, Math.max(0, sp.a));
       A.exact = true;
     }
     A.opens = s;
     let B = knotAt(kb);
-    if (!B) knots.push((B = { k: kb, junction: -1, corner: cornerB, tangent: cornerB ? null : featureTangent(sp.f, sp.b), pos: cw.samples[mod(kb)]!, opens: -1, closes: -1 }));
-    else if (B.junction >= 0 && !B.corner) {
-      B.tangent = featureTangent(sp.f, Math.min(n - 1, sp.b));
+    if (!B) knots.push((B = { k: kb, junction: -1, corner: cornerB, tangent: cornerB ? null : featureTangent(sp, sp.b), pos: cw.samples[mod(kb)]!, opens: -1, closes: -1 }));
+    else if (B.junction >= 0 && !B.corner && own) {
+      B.tangent = featureTangent(sp, Math.min(n - 1, sp.b));
       B.exact = true;
     }
     B.closes = s;
@@ -321,8 +351,27 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
     const p = knots[i]!;
     const q = knots[(i + 1) % knots.length]!;
     const f = p.opens >= 0 && p.opens === q.closes ? spans[p.opens]!.f : -1;
-    cw.pieces.push(f >= 0 ? { kind: 'feature', feature: f, line: features[f]!.line, circle: features[f]!.circle } : { kind: 'curve', feature: -1, line: null, circle: null });
+    if (f >= 0 && features[f]!.kind === 'bow') cw.pieces.push({ kind: 'curve', feature: -1, line: null, circle: null, whole: true });
+    else cw.pieces.push(f >= 0 ? { kind: 'feature', feature: f, line: features[f]!.line, circle: features[f]!.circle } : { kind: 'curve', feature: -1, line: null, circle: null });
   }
+}
+
+/**
+ * The direction of a run's own curve (the quadratic through its three
+ * points, across the chord from its first to its last) where p lies along it.
+ */
+function curveTangent(curve: readonly [Point, Point, Point], p: Point): Point {
+  const [c0, c1, c2] = curve;
+  const u = unit(sub(c2, c0));
+  const v = { x: -u.y, y: u.x };
+  const s = (q: Point) => dot(sub(q, c0), u);
+  const a = (q: Point) => dot(sub(q, c0), v);
+  const [s1, s2] = [s(c1), s(c2)];
+  const [a1, a2] = [a(c1), a(c2)];
+  // The slope at x of Lagrange's quadratic through (0, 0), (s1, a1), (s2, a2).
+  const x = s(p);
+  const slope = (a1 * (2 * x - s2)) / (s1 * (s1 - s2)) + (a2 * (2 * x - s1)) / (s2 * (s2 - s1));
+  return unit({ x: u.x + slope * v.x, y: u.y + slope * v.y });
 }
 
 /** How far sample i lies from sample k round a closed chain of n, signed the short way. */
@@ -362,7 +411,7 @@ export function classifyPieces(work: ChainWork[]): void {
       const q = cw.knots[(i + 1) % cw.knots.length]!;
       knots.push(p);
       pieces.push(piece);
-      if (piece.kind !== 'curve') continue;
+      if (piece.kind !== 'curve' || piece.whole) continue;
       const idx = between(cw, p, q);
       // A stub of a couple of pixel edges is a straight step between corners,
       // except in a fade, which has none.

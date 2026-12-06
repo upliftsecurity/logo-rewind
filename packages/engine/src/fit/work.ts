@@ -3,11 +3,18 @@
 import type { Point, Segment } from '../model/types.ts';
 import type { Circle, Ellipse, Line } from './curves.ts';
 
-/** One of #1's straight runs or circles, as the measuring tools find them, fitted once across the boundaries it covers. */
+/**
+ * One of #1's straight runs or circles, as the measuring tools find them,
+ * fitted once across the boundaries it covers; a run that visibly bows
+ * (REAL_GEOMETRY.VISIBLE_BOW) is a `bow`, with neither line nor circle, drawn
+ * as one curve (#91).
+ */
 export interface Feature {
-  kind: 'line' | 'circle';
+  kind: 'line' | 'circle' | 'bow';
   line: Line | null;
   circle: Circle | null;
+  /** A bow's own curve, at its start, middle and end: the quadratic its pixels follow (StraightRun.curve), in map pixels. */
+  curve?: readonly [Point, Point, Point];
 }
 
 /** A point where pieces meet along a chain, at sample `k` (or −0.5 / n − 0.5 at the chain's ends). */
@@ -35,6 +42,8 @@ export interface Piece {
   fixed?: number;
   /** The straight run a line draws, so the lines of one run join into one; a feature's own by default. */
   run?: number;
+  /** A curve drawn as one segment, never split: a straight run that visibly bows (#91). */
+  whole?: boolean;
 }
 
 /** One boundary as fitting works on it: its samples (pixel-edge midpoints), and the knots and pieces it is drawn by. */

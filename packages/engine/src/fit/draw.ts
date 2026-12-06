@@ -129,7 +129,9 @@ export function drawPiece(g: BoundaryGraph, cw: ChainWork, c: number, i: number,
   const held = kept.map((k) => !!cw.held?.[k]);
   if (!p.corner && before?.line && (chain.closed || i > 0)) for (let j = 0; j < Math.min(R, tol.length); j++) if (!held[j]) tol[j] = Math.max(tol[j]!, ease(p, j));
   if (!q.corner && after?.line && (chain.closed || i < count - 1)) for (let j = 0; j < Math.min(R, tol.length); j++) if (!held[tol.length - 1 - j]) tol[tol.length - 1 - j] = Math.max(tol[tol.length - 1 - j]!, ease(q, j));
-  for (const seg of fitGap(pts, tol, p.pos, q.pos, p.tangent, q.tangent)) segs.push({ seg, line: -1 });
+  // A straight run that visibly bows is one curve, never split (#91).
+  if (piece.whole) segs.push({ seg: wholeSegment(pts, tol, p.pos, q.pos, p.tangent, q.tangent), line: -1 });
+  else for (const seg of fitGap(pts, tol, p.pos, q.pos, p.tangent, q.tangent)) segs.push({ seg, line: -1 });
   return segs;
 }
 
@@ -291,6 +293,19 @@ function bestSegment(pts: Point[], tol: number[], p0: Point, p1: Point, t0: Poin
     fit = fitCubic(pts, p0, p1, a, b, tol);
   }
   return { seg: { kind: 'cubic', c1: fit.cubic.c1, c2: fit.cubic.c2, to: p1 }, error: fit.error };
+}
+
+/**
+ * One segment from p0 to p1 for a straight run that bows: leaving and
+ * arriving in the given directions (the run's own curve's) where it fits so,
+ * within tolerance and keeping to the outline; else with its ends free to turn,
+ * where that lies closer, as the pixels at a run's ends can lie off its curve.
+ */
+function wholeSegment(pts: Point[], tol: number[], p0: Point, p1: Point, t0: Point | null, t1: Point | null): Segment {
+  const given = bestSegment(pts, tol, p0, p1, t0, t1);
+  if (given.error <= 1 && keepsTo(p0, given.seg, pts, p1, tol)) return given.seg;
+  const free = bestSegment(pts, tol, p0, p1, null, null);
+  return free.error < given.error ? free.seg : given.seg;
 }
 
 /** bestSegment when it fits within tolerance and keeps to the outline all the way, else null; `force` returns it regardless. */

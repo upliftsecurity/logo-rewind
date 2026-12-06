@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FitError,
+  REAL_GEOMETRY,
   StepRegistry,
   arcToCenter,
   checkRealGeometry,
@@ -242,6 +243,40 @@ describe('fitting boundaries', { timeout: 60_000 }, () => {
     const layer = labelMap((x, y) => (x >= 300 && x <= 800 && y >= edge(x) && y <= 950 ? 2 : x >= 50 && x <= 1050 && y >= 50 && y <= 1000 ? 1 : 0));
     const report = checkRealGeometry(fitShapes(traced(layer)), layer);
     expect(report.straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+
+  it('draws an edge that bows gently as one curve per straight run, with no anchor inside any, and its flat edges as lines', () => {
+    // A band whose top bows like a circle of radius 1,560 px, rising 80 px to its ends; its sides and bottom flat.
+    const top = (x: number) => 400 + (x - 550) ** 2 / 3120;
+    const layer = labelMap((x, y) => (x >= 50 && x <= 1050 && y >= top(x) && y <= 800 ? 1 : 0));
+    const doc = fitShapes(traced(layer));
+    const report = checkRealGeometry(doc, layer);
+    expect(report.pass).toBe(true);
+    const bowed = report.straightRuns.filter((r) => r.bow >= REAL_GEOMETRY.VISIBLE_BOW);
+    const flat = report.straightRuns.filter((r) => r.bow < REAL_GEOMETRY.VISIBLE_BOW);
+    expect(bowed.length).toBeGreaterThanOrEqual(3);
+    // Each drawn by a curve (a corner's short line may touch an end run), with no anchor inside.
+    for (const r of bowed) expect([r.segmentKinds.includes('cubic'), r.anchorsInside]).toEqual([true, 0]);
+    for (const r of flat) expect(r.segmentKinds).toEqual(['line']);
+    // The top follows the curve, not chords of it: drawn as lines, one per run, it strays about 2 px.
+    const g = shapeOf(doc, 1).geometry;
+    if (g.kind !== 'path') throw new Error('a path');
+    let worst = 0;
+    let at = g.contours[0]!.start;
+    for (const s of g.contours[0]!.segments) {
+      for (let k = 1; k <= 20; k++) {
+        const t = k / 20;
+        const mt = 1 - t;
+        const p =
+          s.kind === 'cubic'
+            ? { x: mt ** 3 * at.x + 3 * mt * mt * t * s.c1.x + 3 * mt * t * t * s.c2.x + t ** 3 * s.to.x, y: mt ** 3 * at.y + 3 * mt * mt * t * s.c1.y + 3 * mt * t * t * s.c2.y + t ** 3 * s.to.y }
+            : { x: at.x + (s.to.x - at.x) * t, y: at.y + (s.to.y - at.y) * t };
+        if (p.x > 70 && p.x < 1030 && p.y < 700) worst = Math.max(worst, Math.abs(p.y - top(p.x)));
+      }
+      at = s.to;
+    }
+    require('node:fs').appendFileSync('/tmp/worst.out', `worst ${worst}\n`);
+    expect(worst).toBeLessThan(1);
   });
 
   it("keeps a shape's hole, filled the right way round", async () => {
