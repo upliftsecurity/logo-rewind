@@ -139,6 +139,16 @@ const cornerUnder = (third: boolean) =>
     if (x >= 545) return 1;
     return y < 864.3 - 1.2 * (545 - x) ? 2 : 0;
   });
+// A shape under one painted above it on its left, their shared edge straight and upright down to where both meet the background: the
+// upper shape's lower edge slants up and away from it, `wedge` degrees from the shared edge, the lower shape's down and away, `lower` px
+// down for each px across. `mirrored` swaps left and right, so the shape's outline comes to the shared edge where it went from it.
+const runToCorner = ({ wedge, lower, mirrored }: { wedge: number; lower: number; mirrored: boolean }) =>
+  labelMap((mx, y) => {
+    const x = mirrored ? SIZE - mx : mx;
+    if (x < 40 || x > 1060 || y < 200 || y > 1000) return 0;
+    if (x >= 545) return y < 860 + lower * (x - 545) ? 1 : 0;
+    return 545 - x < Math.tan((wedge * Math.PI) / 180) * (860 - y) ? 2 : 0;
+  });
 /** A path's points: its segments, contour by contour. */
 const pointsOf = (g: Geometry) => (g.kind === 'path' ? g.contours.reduce((n, c) => n + c.segments.length, 0) : 0);
 /** A path's widest contour: its outer outline. */
@@ -338,6 +348,37 @@ describe('stacking', { timeout: 120_000 }, () => {
       }
       // The cut shape with its continuations every half pixel round the corner, the shape's top edge drawn from the corner on.
       expectContinuations(s, layer, 1, grid(530, 290, 800, 320, 0.5));
+    }
+  });
+
+  it('carries on under the shape above from where their shared straight edge meets the background, so the two never only touch there', () => {
+    for (const c of [
+      { wedge: 45, lower: 1, mirrored: false },
+      { wedge: 50, lower: 1, mirrored: false },
+      { wedge: 52, lower: 1, mirrored: true },
+      { wedge: 55, lower: 0.6, mirrored: true },
+    ]) {
+      const name = JSON.stringify(c);
+      const layer = runToCorner(c);
+      const s = fitAndStack(traced(layer));
+      expect(s.notes, name).toEqual([]);
+      expect(checkRealGeometry(s.stacked, layer).pass, name).toBe(true);
+      const edge = c.mirrored ? SIZE - 545 : 545;
+      const stacked = geometryOf(s.stacked, 1);
+      if (stacked.kind !== 'path') throw new Error('The stacked shape is a path');
+      // Its outline at the corner where the three meet, and the point it runs to or from there along the shared edge's side.
+      const corner = { x: edge, y: 860 };
+      const near = stacked.contours.flatMap((ct) => {
+        const pts = ct.segments.map((g) => g.to);
+        return pts.map((p, i) => ({ p, up: [pts[(i + pts.length - 1) % pts.length]!, pts[(i + 1) % pts.length]!].reduce((a, b) => (b.y < a.y ? b : a)) }));
+      });
+      const at = near.reduce((a, b) => (Math.hypot(b.p.x - corner.x, b.p.y - corner.y) < Math.hypot(a.p.x - corner.x, a.p.y - corner.y) ? b : a));
+      expect(Math.hypot(at.p.x - corner.x, at.p.y - corner.y), name).toBeLessThan(1.5);
+      // It leaves the shared edge there, straight to a point beyond the measuring tools' 2 px of it, not a few px up the edge.
+      expect(Math.abs(at.up.x - edge), name).toBeGreaterThan(2);
+      // So from a few px up, half a pixel into the shape above, it is under it all along the edge: no sliver where the two only touch.
+      for (let h = 3; h <= 30; h += 0.5) expect(covers(stacked, { x: c.mirrored ? edge + 0.5 : edge - 0.5, y: 860 - h }), `${name} ${h} px up`).toBe(true);
+      expectContinuations(s, layer, 1, grid(edge - 30, 820, edge + 30, 870, 0.5));
     }
   });
 

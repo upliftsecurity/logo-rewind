@@ -400,12 +400,19 @@ boundary elsewhere.
   under the shapes above round it. Its outline follows its own fitted
   outline where that bounds the region, and under the shapes above runs in
   lines just inside where it may reach, with no anchor point on a straight
-  run and no line along a circle the measuring tools read. It leaves and
-  meets its own outline at an anchor point where it would otherwise leave a
-  piece of that outline under a pixel, and two new edges that would meet it
-  less than a pixel apart meet each other where the second leaves it. Where
-  it can't be drawn so, the shape is carried on boundary by boundary as
-  above.
+  run and no line along a circle the measuring tools read. Where it would
+  leave or meet its own outline partway along a straight run's line it
+  shares with a shape above, with its outline between there and where that
+  line ends running only along the line, it leaves or meets it where the
+  line ends instead, in one line to the first point off the run, where that
+  line stays hidden under the shapes above and puts no anchor point on a
+  straight run; otherwise where it would have. Two shapes that only touch
+  show the background between them, as the renderer smooths each edge on
+  its own. It leaves and meets its own outline at an anchor point where it
+  would otherwise leave a piece of that outline under a pixel, and two new
+  edges that would meet it less than a pixel apart meet each other where
+  the second leaves it. Where it can't be drawn so, the shape is carried on
+  boundary by boundary as above.
 - **How far.** A share of the way across the shapes above toward their edges
   with anything it may not go under (the background, shapes below it, shapes
   whose paint doesn't hide it), chosen for each pair of shapes from 0.35 to
