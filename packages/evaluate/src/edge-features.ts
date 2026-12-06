@@ -42,6 +42,10 @@ export interface EdgeRun {
   line: Line;
   t0: number;
   t1: number;
+  /** px: how far its middle stands off the line between its ends (StraightRun.bow). */
+  bow: number;
+  /** Its own curve, at its start, middle and end (StraightRun.curve). */
+  curve: readonly [Point, Point, Point];
   from: Point;
   to: Point;
   length: number;
@@ -297,7 +301,7 @@ export function edgeFeatures(f: Frame, original: ImageLayer, backgrounds: readon
     }
     const outline = l.closed ? l.pts : [...l.pts, ...[...l.pts].reverse()];
     for (const run of straightRuns(outline, STRAIGHT_RUN)) {
-      const r = { line: run.line, t0: run.t0, t1: run.t1 };
+      const r = { line: run.line, t0: run.t0, t1: run.t1, bow: run.bow, curve: run.curve };
       const k = runs.findIndex((q) => sameRun(q, r, band));
       const at = (t: number): Point => ({ x: r.line.cx + r.line.dx * t, y: r.line.cy + r.line.dy * t });
       const edge: EdgeRun = { ...r, from: at(r.t0), to: at(r.t1), length: r.t1 - r.t0 };
