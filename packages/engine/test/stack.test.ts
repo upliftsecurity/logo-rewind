@@ -122,6 +122,13 @@ const badge = labelMap((x, y) => {
 });
 // The badge and bars with a hole through the middle bar and the badge, in the background's colour, in place of the disc.
 const holed = labelMap((x, y) => (Math.hypot(x - 550, y - 550) <= 110 ? 0 : inSlantedBar(470, 330, 380, x, y) ? 2 : inSlantedBar(550, 550, 560, x, y) ? 3 : inSlantedBar(630, 770, 380, x, y) ? 4 : inBadge(x, y) ? 1 : 0));
+// A bar under three plus signs and a disc on its top edge, over a plate painted below it.
+const plus = (cx: number, cy: number, x: number, y: number) => (Math.abs(x - cx) <= 50 && Math.abs(y - cy) <= 15) || (Math.abs(x - cx) <= 15 && Math.abs(y - cy) <= 50);
+const barUnderDisc = labelMap((x, y) => {
+  if (Math.hypot(x - 820, y - 400) <= 90) return 6;
+  if (x >= 150 && x < 940 && y >= 400 && y < 700) return plus(300, 550, x, y) ? 3 : plus(480, 550, x, y) ? 4 : plus(660, 550, x, y) ? 5 : 2;
+  return inBadge(x, y) ? 1 : 0;
+});
 /** A path's points: its segments, contour by contour. */
 const pointsOf = (g: Geometry) => (g.kind === 'path' ? g.contours.reduce((n, c) => n + c.segments.length, 0) : 0);
 /** A path's widest contour: its outer outline. */
@@ -264,7 +271,7 @@ describe('stacking', { timeout: 120_000 }, () => {
     expect(pointsOf(stacked)).toBeLessThan(pointsOf(cut));
     for (const p of [{ x: 470, y: 330 }, { x: 550, y: 550 }, { x: 630, y: 770 }, { x: 600, y: 520 }]) expect(covers(stacked, p), `(${p.x}, ${p.y})`).toBe(true);
     expectContinuations(s, badge, 1);
-    // The middle bar, split by the disc, isn't drawn as one region: under the disc it would run along the disc's edge in lines, which the measuring tools read as the circle drawn without arcs. Boundary by boundary it takes few points.
+    // The middle bar, split by the disc, is drawn boundary by boundary, in two outlines of few points.
     const middle = geometryOf(s.stacked, 3);
     if (middle.kind !== 'path') throw new Error('The middle bar is a path');
     expect(middle.contours).toHaveLength(2);
@@ -300,6 +307,19 @@ describe('stacking', { timeout: 120_000 }, () => {
     for (const p of [{ x: 470, y: 330 }, { x: 630, y: 770 }, { x: 738, y: 418 }, { x: 362, y: 682 }]) expect(covers(stacked, p), `(${p.x}, ${p.y})`).toBe(true);
     expect(covers(stacked, { x: 550, y: 550 })).toBe(false);
     expectContinuations(s, holed, 1);
+  });
+
+  it('draws no circle the measuring tools read in lines: a shape whose outline would is carried on boundary by boundary', () => {
+    const s = fitAndStack(traced(barUnderDisc));
+    const check = checkRealGeometry(s.stacked, barUnderDisc);
+    // The disc's circle, drawn by arcs alone, by the disc and by whatever runs along it under the disc.
+    expect(check.circles).toHaveLength(1);
+    expect(check.circles[0]!.drawnBy.every((k) => k.endsWith('/arc'))).toBe(true);
+    expect(check.pass).toBe(true);
+    // The bar keeps a hole for each plus sign: it is carried on boundary by boundary, not drawn as one region.
+    const bar = geometryOf(s.stacked, 2);
+    if (bar.kind !== 'path') throw new Error('The bar is a path');
+    expect(bar.contours).toHaveLength(4);
   });
 
   it('carries the shape painted below on: the painting order decides', () => {
