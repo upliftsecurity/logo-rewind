@@ -233,9 +233,12 @@ frame.
   point and can report one straight edge as two runs, and a line drawn along
   the whole edge draws both. The run's segment is the one that draws most of
   it. A run passes when the
-  segments drawing it are all straight (lines, or a rectangle's sides), the
-  run's segment alone draws at least 90% of it, and no anchor point within
-  2 px of the line between its ends breaks it. An anchor breaks the run in
+  segments drawing it are all straight (lines, or a rectangle's sides), or,
+  where the run visibly bows, of any kind; the run's segment alone draws at
+  least 90% of it; and no anchor point within 2 px of the line between its
+  ends breaks it. Coverage is counted in 1 px bins along the run, each bin a
+  sample on the run lies in and those between two neighbouring samples on
+  it, as a curve's samples spread further apart where it moves faster. An anchor breaks the run in
   three cases, each a place where the run is drawn in two pieces: it is on
   the outline the run's segment belongs to; the run's segment doesn't draw
   the run on both sides of it, so another shape's outline carries the run
@@ -253,12 +256,44 @@ frame.
   far as the map's outline can lie off the edge it follows. A piece drawn
   almost in line with the run never leaves the band, and a corner drawn
   short of where the edge turns leaves it too soon, so each still breaks it.
+- **A run that visibly bows** may be drawn by one curve instead of one line,
+  with no anchor between its ends either way (#91). It visibly bows when its
+  middle stands at least 1 px off the line between its ends
+  (`REAL_GEOMETRY.VISIBLE_BOW`): the smallest offset a drawing at the
+  frame's 1,024 px shows. Under it, a line strays from the run's outline by
+  under 2/3 px, so a line and a curve there look the same. The bow is read
+  two ways that must agree (`steadyBow`): over the whole run, and over its
+  middle, a tenth of its length left off each end, scaled to the run's
+  length as a circle's sagitta scales. The smaller counts, or none where they
+  bow opposite ways, so neither a hook where a straight edge rounds into its
+  corner (which the whole reads as bow) nor a bump in its middle (which the
+  middle reads as bow) counts. No run under about 110 px can bow 1 px, since
+  a run bows at most its length squared over 12,000. Where real runs fall:
+  on made-up logos, straight edges read at most 0.55 px, but one that runs
+  smoothly on into a curve reads 0.97; curves meant as curves read 1.51 to
+  2.97 for most runs and 0.53 to 1.19 for a few, such as a horizon's tapered
+  tips; on the test logos some runs read just either side of 1 px (0.74 to
+  1.12), and the knot's diagonal bands, which look straight, really bow 1.1
+  to 3.3 px, so they may be curves.
+  A segment lies on a bowed run within 2 px of its line or of its own curve
+  (`StraightRun.curve`, the quadratic its outline follows), which a curve
+  drawing it follows up to 2 px off the line.
 - **Circles** are whole outlines within 2 px of a circle of radius 10 px or
-  more. A circle passes when the result draws it with arcs only (a circle or
-  round ellipse shape, or a path's arcs), at most four per shape, covering at
-  least 90% of it. Coverage is counted in one-degree bins, but none shorter
-  than 1 px of the circle: segments are sampled about 1 px apart, so a small
-  circle drawn whole fills every bin.
+  more that go at least 90% of the way round it (`CIRCLE.MIN_COVERAGE`, the
+  same share a circle's drawing must cover). A circle passes when the result
+  draws it with arcs only (a circle or round ellipse shape, or a path's
+  arcs), at most four per shape, covering at least 90% of it. Coverage is
+  counted in one-degree bins, but none shorter than 1 px of the circle
+  (`circleBins`): segments are sampled about 1 px apart, so a small circle
+  drawn whole fills every bin. An outline fills every bin each step between
+  neighbouring points crosses, as outlines along the original's edges are
+  sampled more sparsely. A thin strip, under 4 px thick, along part of a
+  large circle lies within 2 px of it but goes only part of the way round,
+  so it is no circle: its long edges are runs, which bow where its circle is
+  large (#91). A thin ring with a small gap, going 90% or more of the way
+  round, is still a circle, and stays checked as one. A thin arc going less
+  than 90% round whose radius is under 1,500 px is checked by neither rule,
+  as a thicker open arc never was.
 
 A run or circle two shapes share is listed once. Where two runs overlap,
 the longer is kept: a shape's long edge with a short one standing on part
