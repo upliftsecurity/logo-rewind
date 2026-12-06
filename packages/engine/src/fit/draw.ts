@@ -34,11 +34,11 @@ export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number, given?: Gi
     const arc = (to: Point): Segment => ({ kind: 'arc', rx: E.rx, ry: E.ry, rotation: (E.angle * 180) / Math.PI, largeArc: false, sweep, to });
     return { start: p0, segs: [{ seg: arc(p1), line: -1 }, { seg: arc(p0), line: -1 }] };
   }
-  if (!cw.knots.length) {
-    // A whole circle: two half arcs.
-    const C = cw.pieces[0]!.circle!;
+  const C = wholeCircle(chain.closed, cw);
+  if (C) {
+    // A whole circle: two half arcs, from its first knot where it has knots.
     const s = cw.samples;
-    const p0 = circleProject(C, s[0]!);
+    const p0 = circleProject(C, cw.knots.length ? cw.knots[0]!.pos : s[0]!);
     const p1 = { x: 2 * C.cx - p0.x, y: 2 * C.cy - p0.y };
     // Which way the chain runs round the circle.
     const sweep = cross(sub(s[0]!, { x: C.cx, y: C.cy }), sub(s[Math.min(s.length - 1, 3)]!, s[0]!)) > 0;
@@ -50,6 +50,19 @@ export function drawChain(g: BoundaryGraph, cw: ChainWork, c: number, given?: Gi
   const count = chain.closed ? K : K - 1;
   for (let i = 0; i < count; i++) segs.push(...drawPiece(g, cw, c, i, given));
   return { start: cw.knots[0]!.pos, segs };
+}
+
+/**
+ * The circle a chain is drawn as whole: its one piece where it has no knots
+ * and isn't an ellipse; a closed chain's every piece a solved arc of one
+ * circle (solve.ts), since an arc from a knot round to itself would draw
+ * nothing; else null.
+ */
+function wholeCircle(closed: boolean, cw: ChainWork): Circle | null {
+  if (!cw.knots.length) return cw.pieces[0]!.circle;
+  const C = cw.pieces[0]!.circle;
+  const on = (p: (typeof cw.pieces)[number]) => p.fixed !== undefined && p.kind !== 'ellipse' && !p.line && !!p.circle && p.circle.cx === C!.cx && p.circle.cy === C!.cy && p.circle.r === C!.r;
+  return closed && C && cw.pieces.every(on) ? C : null;
 }
 
 /** Piece `i` of a chain with knots drawn as segments from its first knot to its second, each tagged with the run it draws, if any; drawn as curves as `given` has it, where it does. */

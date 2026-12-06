@@ -325,7 +325,17 @@ connector) gets the same results.
   one width that holds them does, where one does, so the two can be
   accepted together, the rest (a missing gap's edge among them) each at its
   own width. Rings on its band are centred on it, and a broken circle
-  centred near it is centred on it, made circles as above. Sizes (`suggest/sizes.ts`): rounded corners, measured as
+  centred near it is centred on it, made circles as above. A whole edge (a
+  closed loop of an outline, whatever pieces draw it) that is no circle by
+  #1's rule but lies within its 2 px of an ellipse less than 1.15 times as
+  long as wide is offered as one exact circle, and a ring's two such edges
+  as two circles of one centre. Made-up designed near-round edges of radius
+  100 to 300 px (rounded squares, superellipses, discs with a flat or a
+  notch) lie further off any ellipse and aren't offered; a small one just
+  past the 2 px line can be: a disc of radius 35 or 40 px with a flat 8% of
+  its radius deep is. No other circle suggestion names that edge's pieces.
+  Accepted, a closed boundary solved onto one circle is drawn as a whole
+  circle, two half arcs. Sizes (`suggest/sizes.ts`): rounded corners, measured as
   `fit/corners.ts` would make them arcs; bands and gaps, found by going
   straight across from each piece on the label map, on through what is
   painted over it, to the outline opposite, at a steady width for at least

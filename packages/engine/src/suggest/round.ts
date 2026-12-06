@@ -1,8 +1,11 @@
 // Circles (upliftsecurity/logo-rewind#7): arcs and circles of nearly one
-// radius made one, circles of nearly one centre given one, and curves a
-// circle fits closely made arcs of it.
+// radius made one, circles of nearly one centre given one, curves a circle
+// fits closely made arcs of it, and edges a little out of round made one
+// exact circle (upliftsecurity/logo-rewind#84).
 import type { Constraint, Point } from '../model/types.ts';
-import { ellipseNearest, fitCircle, fitEllipse, type Circle, type Ellipse } from '../fit/curves.ts';
+import { ellipseNearest, fitCircle, fitConcentric, fitEllipse, type Circle, type Ellipse } from '../fit/curves.ts';
+import { pieceSamples } from '../fit/solve.ts';
+import { CIRCLE } from '../measure/outline.ts';
 import type { FoundBand, WidthGroup } from './sizes.ts';
 import { FIND, cap, count, placeKey, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
 
@@ -34,7 +37,7 @@ export const ROUND = {
   ELLIPSE_MAX: 12,
   /** ...where they go at least this far round it (degrees)... */
   ELLIPSE_ROUND: 180,
-  /** ...and it is at least this much longer than wide: rounder, it is a circle's. */
+  /** ...and it is at least this much longer than wide: rounder, it is a circle's (a whole edge so is offered as one: edgeCircles). */
   ELLIPSE_LONG: 1.15,
   /** Runs of bands along one boundary at most whose sides are each tried as an ellipse. */
   ELLIPSE_RUNS: 6,
@@ -103,12 +106,143 @@ function joinNearest<T>(items: T[], apart: (a: T, b: T) => number, fits: (g: T[]
 const centreApart = (a: Circle, b: Circle) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
 const keyOf = (prefix: string, ps: FoundPiece[]) => `${prefix}-${ps.map((p) => placeKey(p.ref.at)).join('-')}`;
 
-/** Arcs and circles of nearly one radius made one; circles of nearly one centre given one; curves nearly arcs made arcs. */
+/** Arcs and circles of nearly one radius made one; circles of nearly one centre given one; edges a little out of round made one circle; curves nearly arcs made arcs. */
 export function findRound(view: FitView, corners: ReadonlySet<FoundPiece>, bands: readonly FoundBand[], widths: (held: ReadonlySet<FoundBand>) => WidthGroup[], sides: readonly FoundBand[] = bands): { found: Found[]; held: Set<FoundBand>; circles: BrokenCircle[] } {
   const circles = circlesOf(view);
-  const arcs = curveArcs(view, corners, bands);
-  const ovals = ellipses(view, corners, bands, circles, arcs.circles, widths(arcs.held), sides);
-  return { found: [...radii(circles), ...centres(circles), ...arcs.found, ...ovals.found], held: new Set([...arcs.held, ...ovals.held]), circles: arcs.circles };
+  // An edge made one circle is one suggestion: no other curve or ellipse suggestion names its pieces.
+  const edges = edgeCircles(view, corners, bands);
+  const rest: FitView = { ...view, pieces: view.pieces.filter((p) => !edges.taken.has(p)) };
+  const arcs = curveArcs(rest, corners, bands);
+  const ovals = ellipses(rest, corners, bands, circles, arcs.circles, widths(new Set([...edges.held, ...arcs.held])), sides);
+  return { found: [...radii(circles), ...centres(circles), ...edges.found, ...arcs.found, ...ovals.found], held: new Set([...edges.held, ...arcs.held, ...ovals.held]), circles: arcs.circles };
+}
+
+/** A whole edge of the fit: one closed loop of an outline (a shape's outer edge or a hole's), the pieces drawing it, and the shapes whose outline it is (two where it parts two shapes all round). */
+interface Edge {
+  pieces: FoundPiece[];
+  owners: number[];
+}
+
+/** Every closed loop of the shapes' outlines, each once, whose every piece suggestions may name (pieces with no samples of their own aside). */
+function edgesOf(view: FitView): Edge[] {
+  const named = new Map(view.pieces.map((p) => [`${p.c}:${p.i}`, p]));
+  const byChains = new Map<string, { pieces: (FoundPiece | undefined)[]; owners: number[] }>();
+  for (const [label, loops] of view.g.outlines) {
+    for (const loop of loops) {
+      const chains = uniq(loop.map((u) => u.chain));
+      const had = byChains.get(chains.join(','));
+      if (had) had.owners.push(label);
+      else byChains.set(chains.join(','), { pieces: chains.flatMap((c) => view.work[c]!.pieces.flatMap((_, i) => (pieceSamples(view.work[c]!, i).length ? [named.get(`${c}:${i}`)] : []))), owners: [label] });
+    }
+  }
+  return [...byChains.values()].filter((e): e is Edge => e.pieces.length > 0 && e.pieces.every((p) => !!p));
+}
+
+/** Whether the fit draws an edge as one circle already: every piece an arc of it. */
+function oneCircle(e: Edge): boolean {
+  const on = new Set(e.pieces.map((p) => (p.piece.circle && !p.piece.line && (p.piece.kind === 'arc' || p.piece.kind === 'feature') ? `${p.piece.circle.cx},${p.piece.circle.cy},${p.piece.circle.r}` : null)));
+  return on.size === 1 && !on.has(null);
+}
+
+/**
+ * An edge drawn as an oval (`tol`: #1's CIRCLE.TOLERANCE in logo px;
+ * `frame`: measuring-frame px per logo px): no circle by #1's rule (some
+ * point further than `tol` off the circle that best fits it), but every
+ * point within `tol` of the ellipse that best fits it, that ellipse at least
+ * CIRCLE.MIN_RADIUS across its narrower half and less than ELLIPSE_LONG
+ * longer than wide. That circle and how far off it the edge lies; null for
+ * any other edge.
+ */
+function ovalEdge(e: Edge, tol: number, frame: number): { C: Circle; pts: Point[]; off: number } | null {
+  const pts = e.pieces.flatMap((p) => p.pts);
+  const C = fitCircle(pts);
+  const off = pts.reduce((m, p) => Math.max(m, Math.abs(Math.hypot(p.x - C.cx, p.y - C.cy) - C.r)), 0);
+  if (off <= tol) return null;
+  const E = fitEllipse(pts);
+  if (!E || Math.min(E.rx, E.ry) * frame < CIRCLE.MIN_RADIUS || Math.max(E.rx, E.ry) >= ROUND.ELLIPSE_LONG * Math.min(E.rx, E.ry)) return null;
+  return pts.every((p) => offEllipse(E, p) <= tol) ? { C, pts, off } : null;
+}
+
+/**
+ * Edges a little out of round made one exact circle: a whole closed loop of
+ * an outline, whatever pieces the fit draws it by, drawn as an oval
+ * (ovalEdge): within #1's tolerance of an ellipse rounder than ellipses()
+ * makes one, so a circle's. Made-up designed near-round edges of radius 100
+ * to 300 px (rounded squares, superellipses, discs with a flat or a notch)
+ * lie further off any ellipse than that and aren't offered; a small one just
+ * past #1's line can be (a disc of radius 35 px with a flat 8% of it deep).
+ * Nor is an edge with a rounded corner
+ * (`corners`) or one of #1's straight runs on it. Where such an edge is a
+ * side of a band across its shape (`bands`) whose other side is one other
+ * such edge, the two are one suggestion, made circles of one centre so the
+ * band keeps one width all round (a ring); where the other side is anything
+ * else, neither is offered, as that would leave the band uneven. Returns the
+ * suggestions, the bands they hold, and the pieces they name.
+ */
+function edgeCircles(view: FitView, corners: ReadonlySet<FoundPiece>, bands: readonly FoundBand[]): { found: Found[]; held: Set<FoundBand>; taken: Set<FoundPiece> } {
+  const found: Found[] = [];
+  const held = new Set<FoundBand>();
+  const taken = new Set<FoundPiece>();
+  const frame = view.frame;
+  if (frame === null) return { found, held, taken };
+  const ovals = edgesOf(view)
+    .filter((e) => !oneCircle(e) && !e.pieces.some((p) => corners.has(p) || (p.piece.kind === 'feature' && p.piece.line)))
+    .flatMap((e) => {
+      const o = ovalEdge(e, CIRCLE.TOLERANCE / frame, frame);
+      return o ? [{ ...e, ...o }] : [];
+    });
+  const edgeOf = new Map(ovals.flatMap((e, n) => e.pieces.map((p) => [p, n] as const)));
+  const across = bands.filter((b) => b.across !== 0);
+  // Each edge's bands across its shape, and the edges on their other sides (−1 for a side no such edge has); a band
+  // across the edge itself (a disc's diameter) is its own.
+  const bandsOf = (n: number) => across.filter((b) => edgeOf.get(b.a) === n || edgeOf.get(b.b) === n);
+  const othersOf = (n: number) => new Set(bandsOf(n).map((b) => edgeOf.get(edgeOf.get(b.a) === n ? b.b : b.a) ?? -1).filter((m) => m !== n));
+  const done = new Set<number>();
+  ovals.forEach((e, n) => {
+    if (done.has(n)) return;
+    done.add(n);
+    const others = [...othersOf(n)];
+    const m = others.length === 1 && others[0]! >= 0 && !done.has(others[0]!) && [...othersOf(others[0]!)].every((k) => k === n) ? others[0]! : null;
+    // A band's side whose other side is no such edge: made a circle, it would leave the band uneven.
+    if (others.length && m === null) return;
+    const f = m === null ? null : ovals[m]!;
+    if (m !== null) done.add(m);
+    for (const b of [...bandsOf(n), ...(m === null ? [] : bandsOf(m))]) held.add(b);
+    for (const p of [...e.pieces, ...(f?.pieces ?? [])]) taken.add(p);
+    const shapes = uniq([...e.pieces, ...(f?.pieces ?? [])].flatMap(shapesOf));
+    if (!f) {
+      const whose = e.owners.length === 1 ? `shape ${e.owners[0]}'s edge` : `the edge between ${shapeWords(uniq(e.owners))}`;
+      found.push({
+        key: keyOf('edge', [e.pieces[0]!]),
+        kind: 'round',
+        constraints: [{ kind: 'circle', pieces: e.pieces.map((p) => p.ref) }],
+        shapes,
+        off: e.off,
+        description: `${cap(e.owners.length === 1 ? `the edge of shape ${e.owners[0]}` : whose)} lies within ${px(e.off)} of a circle: make it one exact circle?`,
+        label: `Made ${whose} one circle`,
+      });
+      return;
+    }
+    // The outer edge first; how far both lie off two circles of one centre.
+    const [outer, inner] = e.C.r >= f.C.r ? [e, f] : [f, e];
+    const ring = fitConcentric([outer.pts, inner.pts]);
+    const off = Math.max(...[outer, inner].map((x, j) => x.pts.reduce((d, p) => Math.max(d, Math.abs(Math.hypot(p.x - ring.cx, p.y - ring.cy) - ring.radii[j]!)), 0)));
+    const shape = bandsOf(n)[0]!.across;
+    found.push({
+      key: keyOf('ring', [outer.pieces[0]!, inner.pieces[0]!]),
+      kind: 'round',
+      constraints: [
+        { kind: 'circle', pieces: outer.pieces.map((p) => p.ref) },
+        { kind: 'circle', pieces: inner.pieces.map((p) => p.ref) },
+        { kind: 'centre', pieces: [outer.pieces[0]!.ref, inner.pieces[0]!.ref] },
+      ],
+      shapes,
+      off,
+      description: `Both edges of shape ${shape}'s ring lie within ${px(off)} of two circles of one centre: make them exact circles, the ring keeping its width?`,
+      label: `Made shape ${shape}'s ring two circles of one centre`,
+    });
+  });
+  return { found, held, taken };
 }
 
 /**
