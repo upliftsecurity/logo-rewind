@@ -40,7 +40,7 @@ import { suggestionPreview } from '../src/worker/suggestions.ts';
 import { canvasImage, openedImage } from './helpers.ts';
 import { shown } from './history-helpers.ts';
 import { drawnAsInNode } from './picture-helpers.ts';
-import { TIMED_ROUNDS, correct, currentLabel, goTo, openDocument, timedClick, timedStep } from './shape-helpers.ts';
+import { SEPARATED, TIMED_ROUNDS, correct, currentLabel, goTo, inBestRound, openDocument, roundTimes, timedClick, timedStep, type Round } from './shape-helpers.ts';
 
 const rasterizer = new NodeRasterizer();
 const REPAINTED = /^Repainted \d+ shapes?$/;
@@ -54,7 +54,7 @@ const NEAR = 3;
 const DRAWN = 8;
 
 for (const id of fixtureIds()) {
-  test(`${id}: the Suggestions panel lists Node's suggestions and their conflicts; previewing one draws it over the original; accepting and reverting it each make Node's version, the reverted one drawn as before; finding, accepting and reverting each in no longer than separating (each the fastest of ${TIMED_ROUNDS} runs)`, async ({
+  test(`${id}: the Suggestions panel lists Node's suggestions and their conflicts; previewing one draws it over the original; accepting and reverting it each make Node's version, the reverted one drawn as before; finding, accepting and reverting each in no longer than separating takes right before them (in the best of ${TIMED_ROUNDS} rounds)`, async ({
     page,
   }) => {
     test.setTimeout(1_200_000);
@@ -64,7 +64,8 @@ for (const id of fixtureIds()) {
     await expect(page.getByTestId('version')).toHaveCount(1);
     const opened = await shown(page);
 
-    const separating = [await timedStep(page, 'separate', /^Separated into \d+ shapes?$/)];
+    await page.getByTestId('separate').click();
+    await expect(currentLabel(page)).toHaveText(SEPARATED, { timeout: 120_000 });
     await shown(page);
     await correct(page, id, await openDocument(page));
     await page.getByTestId('trace').click();
@@ -81,7 +82,8 @@ for (const id of fixtureIds()) {
     await shown(page);
     // Suggestions are found once asked for.
     await expect(page.getByTestId('suggestions')).toHaveAttribute('data-state', 'idle');
-    const finding = [await timedFind(page)];
+    await page.getByTestId('find-suggestions').click();
+    await expect(page.getByTestId('suggestions')).toHaveAttribute('data-state', 'listed', { timeout: 120_000 });
     const repainted = await openDocument(page);
     const pictureBefore = await canvasImage(page, 'image');
 
@@ -103,7 +105,8 @@ for (const id of fixtureIds()) {
     await previewsAsNode(page, id, repainted, s);
 
     // Accepting it, from the preview: Node's accepted document, the panel marking it accepted and blocking what it conflicts with.
-    const accepting = [await timedClick(page, '[data-testid=preview-accept]', exactly(s.label))];
+    await page.getByTestId('preview-accept').click();
+    await expect(currentLabel(page)).toHaveText(exactly(s.label), { timeout: 120_000 });
     await shown(page);
     await expect(page.getByTestId('preview')).toHaveCount(0);
     const accepted = await openDocument(page);
@@ -116,7 +119,8 @@ for (const id of fixtureIds()) {
     test.info().annotations.push({ type: 'accepted', description: `${s.label}${s.conflicts.length ? `; blocks ${s.conflicts.join(', ')}` : ''}` });
 
     // Reverting it: Node's reverted document, the repainted one again, drawn as it.
-    const reverting = [await timedClick(page, revertButton(s.id), exactly(`Reverted “${s.label}”`))];
+    await page.locator(revertButton(s.id)).click();
+    await expect(currentLabel(page)).toHaveText(exactly(`Reverted “${s.label}”`), { timeout: 120_000 });
     await shown(page);
     const reverted = await openDocument(page);
     expect(apart(reverted, repainted), 'reverted to the repainted document').toBeLessThanOrEqual(SAME);
@@ -124,29 +128,31 @@ for (const id of fixtureIds()) {
     await listsAsNode(page, reverted);
     expect(differing(await canvasImage(page, 'image'), pictureBefore), 'the reverted version drawn as the one before accepting').toBe(0);
 
-    // Timed again: separating the opened version, repainting the fitted one, and accepting and reverting there.
-    for (let round = 1; round < TIMED_ROUNDS; round++) {
+    // Timed in rounds: separating the opened version, then repainting the
+    // fitted one, finding its suggestions, and accepting and reverting there.
+    const rounds: Round[] = [];
+    for (let round = 0; round < TIMED_ROUNDS; round++) {
       await goTo(page, opened);
-      separating.push(await timedStep(page, 'separate', /^Separated into \d+ shapes?$/));
+      const separating = await timedStep(page, 'separate', SEPARATED);
       await shown(page);
       await goTo(page, fitted);
-      finding.push((await repaintAndFind(page)).ms);
-      accepting.push(await timedClick(page, acceptButton(s.id), exactly(s.label)));
+      const finding = (await repaintAndFind(page)).ms;
+      const accepting = await timedClick(page, acceptButton(s.id), exactly(s.label));
       await shown(page);
       // Revert is offered once the panel lists the accepted version's suggestions.
       await expect(page.locator(revertButton(s.id))).toBeEnabled({ timeout: 120_000 });
-      reverting.push(await timedClick(page, revertButton(s.id), exactly(`Reverted “${s.label}”`)));
+      const reverting = await timedClick(page, revertButton(s.id), exactly(`Reverted “${s.label}”`));
       await shown(page);
       // Going to another version waits behind finding this one's suggestions: let it finish.
       await expect(page.getByTestId('suggestions')).toHaveAttribute('data-state', 'listed', { timeout: 120_000 });
+      rounds.push({ separating, finding, accepting, reverting });
     }
-    const ms = (runs: number[]) => runs.map((t) => Math.round(t)).join(', ');
-    const runs = `separating ${ms(separating)} ms; finding ${ms(finding)} ms; accepting ${ms(accepting)} ms; reverting ${ms(reverting)} ms`;
+    const runs = roundTimes(rounds);
     test.info().annotations.push({ type: 'times', description: runs });
-    const sep = Math.min(...separating);
-    expect(Math.min(...finding), runs).toBeLessThanOrEqual(SOLVE_TIME_SHARE * sep);
-    expect(Math.min(...accepting), runs).toBeLessThanOrEqual(SOLVE_TIME_SHARE * sep);
-    expect(Math.min(...reverting), runs).toBeLessThanOrEqual(SOLVE_TIME_SHARE * sep);
+    for (const step of ['finding', 'accepting', 'reverting']) {
+      const times = inBestRound(rounds, step);
+      expect(times.step, `${step}: ${runs}`).toBeLessThanOrEqual(SOLVE_TIME_SHARE * times.separating);
+    }
   });
 }
 
@@ -154,24 +160,6 @@ const exactly = (label: string) => new RegExp(`^${label.replace(/[.*+?^${}()|[\]
 const row = (page: Page, id: string) => page.locator(`[data-testid=suggestion][data-suggestion="${id}"]`);
 const acceptButton = (id: string) => `[data-testid=suggestion][data-suggestion="${id}"] [data-testid=suggestion-accept]`;
 const revertButton = (id: string) => `[data-testid=suggestion][data-suggestion="${id}"] [data-testid=suggestion-revert]`;
-
-/** Clicks Find suggestions and times, in the page, until the panel lists the current version's suggestions. */
-function timedFind(page: Page): Promise<number> {
-  return page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        const version = document.querySelector('[data-testid=version][data-current=true]')?.getAttribute('data-version');
-        const observer = new MutationObserver(() => {
-          if (!document.querySelector(`[data-testid=suggestions][data-version="${version}"][data-state=listed]`)) return;
-          observer.disconnect();
-          resolve(performance.now() - t0);
-        });
-        observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-        const t0 = performance.now();
-        document.querySelector<HTMLButtonElement>('[data-testid=find-suggestions]')!.click();
-      }),
-  );
-}
 
 /**
  * Clicks Repaint and times, in the page, from the repainted version being
