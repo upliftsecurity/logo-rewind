@@ -68,10 +68,11 @@ connector) gets the same results.
   background whole. Where the shapes span fewer than the label contract's
   1,000 px, because the background took the faint outskirts the crop took
   in, such as a glow's far reach, it crops again to the box the shapes fill.
-  It joins pieces of one shape that another shape cuts apart, though not,
-  by a straight or cut join, two shapes that only pass on either side of a
-  third. It finds how see-through each shape is and where its outline
-  fades out, finds glows that run across several shapes, and fits each
+  It joins pieces of one shape that another shape cuts apart. A straight or
+  cut join needs the pieces to line up across the shape that cuts them,
+  which keeps apart two shapes that only pass on either side of a third, or
+  a stripe and the next one over. It finds how see-through each shape is
+  and where its outline fades out, finds glows that run across several shapes, and fits each
   shape's paint under any glow. It writes a
   document cropped to the logo, holding the opened image, the paint samples
   (with that transparency), the shape-label map with each label's paint and

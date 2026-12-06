@@ -17,8 +17,10 @@
 // must also run on past the stroke on both sides, and, where it has a
 // direction there, run across the stroke, not alongside it: a band crossing
 // over it. A cut piece with a direction near its face must run on along the
-// line between the faces. So a straight or cut join leaves apart two stripes
-// that only pass on either side of a shape, each meeting it along its length.
+// line between the faces. Where a piece runs in a direction near its end,
+// the other piece lies on its line. So a straight or cut join leaves apart
+// two stripes that only pass on either side of a shape, each meeting it
+// along its length, or whose ends a slanted cut turns toward each other.
 //
 // See-through patch: where a band crosses a stroke in a colour between the
 // two (the band drawn see-through over it), those pixels are the band.
@@ -78,6 +80,8 @@ export const JOIN = {
   CUT_DEG: 30,
   /** Cut: a piece's direction near its face is taken over this many stroke widths from it. */
   CUT_REACH: 3,
+  /** A piece runs in a direction near an end when its pixels there are at least this many times as long as they are wide. */
+  RUNS: 1.5,
 };
 
 type Vec = [number, number];
@@ -157,6 +161,40 @@ function principalAxis(pts: Vec[]): { d: Vec; ratio: number } | null {
   const tr = (sxx + syy) / 2;
   const det = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
   return { d: [Math.cos(th), Math.sin(th)], ratio: (tr + det) / Math.max(1e-9, tr - det) };
+}
+
+/** The 5th-to-95th-percentile spread of some points along unit vector u. */
+function spreadAlong(pts: Vec[], u: Vec): number {
+  const v = sortedNumbers(pts.map(([x, y]) => x * u[0] + y * u[1]));
+  return v[Math.floor(0.95 * v.length)]! - v[Math.floor(0.05 * v.length)]!;
+}
+
+/**
+ * The direction some points run in: the one across which they are
+ * narrowest, their 5th-to-95th-percentile spread taken every 5 degrees and
+ * then every degree about the least. With that spread (width) and the spread
+ * along it (length). Null for fewer than 10 points. Over 4,000 points, every
+ * k-th is taken.
+ */
+function narrowest(all: Vec[]): { d: Vec; width: number; length: number } | null {
+  if (all.length < 10) return null;
+  const k = Math.ceil(all.length / 4000);
+  const pts = k > 1 ? all.filter((_, i) => i % k === 0) : all;
+  const across = (t: number): Vec => [-Math.sin((t * Math.PI) / 180), Math.cos((t * Math.PI) / 180)];
+  let best = 0;
+  let least = Infinity;
+  const tryAt = (t: number) => {
+    const w = spreadAlong(pts, across(t));
+    if (w < least) {
+      least = w;
+      best = t;
+    }
+  };
+  for (let t = 0; t < 180; t += 5) tryAt(t);
+  const coarse = best;
+  for (let t = coarse - 4; t <= coarse + 4; t++) if (t !== coarse) tryAt(t);
+  const d: Vec = [Math.cos((best * Math.PI) / 180), Math.sin((best * Math.PI) / 180)];
+  return { d, width: least, length: spreadAlong(pts, d) };
 }
 
 /**
@@ -607,10 +645,25 @@ interface Judged {
 
 type SameColour = (a: number, b: number) => boolean;
 type Crosses = (c: number, mid: Vec, strokeDir: Vec, width: number, facePx?: number[]) => boolean;
+type LinedUp = (A: End, B: End, width: number) => boolean;
+
+/** Each piece's pixels, as indices. */
+function piecePixels(labels: Int32Array, P: Map<number, Piece>): Map<number, number[]> {
+  const px = new Map<number, number[]>();
+  for (let i = 0; i < labels.length; i++) {
+    const l = labels[i]!;
+    if (!l || !P.has(l)) continue;
+    let list = px.get(l);
+    if (!list) px.set(l, (list = []));
+    list.push(i);
+  }
+  return px;
+}
 
 /** Every candidate join between the pieces of `ids`, each with whether it holds. */
 export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: number, ids: number[]): { pieces: Map<number, Piece>; joins: Join[] } {
   const P = pieces(lab, labels, W, H, ids);
+  const px = piecePixels(labels, P);
   const sameCache = new Map<number, boolean>();
   const same: SameColour = (a, b) => {
     const key = a * 65536 + b;
@@ -738,6 +791,44 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
     }
     return n ? cov / n : 0;
   };
+  // A piece's pixels within r of a point.
+  const nearPx = (piece: number, at: Vec, r: number): Vec[] => {
+    const out: Vec[] = [];
+    for (const i of px.get(piece)!) {
+      const x = i % W;
+      const y = (i - x) / W;
+      if (Math.hypot(x - at[0], y - at[1]) <= r) out.push([x, y]);
+    }
+    return out;
+  };
+  // The middle of some points across direction u: halfway between their 5th and 95th percentiles.
+  const middle = (pts: Vec[], u: Vec) => {
+    const v = sortedNumbers(pts.map(([x, y]) => x * u[0] + y * u[1]));
+    return (v[Math.floor(0.05 * v.length)]! + v[Math.floor(0.95 * v.length)]!) / 2;
+  };
+  // Where E's piece runs in a direction near E, F's piece lies on its line:
+  // across that direction, the middle of F's piece within a width of F is at
+  // most LATERAL widths from the middle of E's piece within CUT_REACH widths
+  // of E, plus a tenth of the distance between the ends, as a straight
+  // join's end lines must pass.
+  // A slanted cut bends a skeleton end toward its sharp corner, so the end's
+  // own direction can point at the next stripe over; the direction E's
+  // pixels within CUT_REACH widths are narrowest across says where the
+  // stroke runs, since every pixel of a straight stroke lies in its band,
+  // whatever cuts its outline. The width is the pieces' stroke width when
+  // that is more than the ends' (a slanted cut also narrows a skeleton end).
+  const onLine = (E: End, F: End, endWidth: number): boolean => {
+    const wd = Math.max(endWidth, P.get(E.piece)!.width, P.get(F.piece)!.width);
+    const e = nearPx(E.piece, E.p, JOIN.CUT_REACH * wd);
+    const run = narrowest(e);
+    if (!run || run.length < JOIN.RUNS * run.width) return true;
+    const u: Vec = [-run.d[1], run.d[0]];
+    const f = nearPx(F.piece, F.p, wd);
+    if (f.length < 10) return true;
+    const L = Math.hypot(F.p[0] - E.p[0], F.p[1] - E.p[1]);
+    return Math.abs(middle(e, u) - middle(f, u)) <= JOIN.LATERAL * wd + 0.1 * L;
+  };
+  const linedUp: LinedUp = (A, B, wd) => onLine(A, B, wd) && onLine(B, A, wd);
 
   const ends = [...P.values()].flatMap((p) => p.ends);
   const joins: Join[] = [];
@@ -759,6 +850,7 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
         if (latA <= JOIN.LATERAL * wd + 0.1 * L && latB <= JOIN.LATERAL * wd + 0.1 * L) {
           const j = judge(A, B, [A.p, B.p]);
           if (j.ok) j.ok = crosses(j.mainOccluder!, [(A.p[0] + B.p[0]) / 2, (A.p[1] + B.p[1]) / 2], [v[0] / L, v[1] / L], wd);
+          if (j.ok) j.ok = linedUp(A, B, wd);
           joins.push({ type: 'straight', a: A, b: B, ok: j.ok, occluders: j.occluders });
           continue;
         }
@@ -809,8 +901,8 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
       }
     }
   }
-  joins.push(...stubJoins(labels, W, H, P, ends, same, judge, crosses));
-  joins.push(...cutFaces(labels, W, H, P, same, crosses));
+  joins.push(...stubJoins(W, P, px, ends, same, judge, crosses, linedUp));
+  joins.push(...cutFaces(labels, W, H, P, px, same, crosses, linedUp));
   return { pieces: P, joins };
 }
 
@@ -822,21 +914,20 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
  * straight join's.
  */
 function stubJoins(
-  labels: Int32Array,
   W: number,
-  H: number,
   P: Map<number, Piece>,
+  px: Map<number, number[]>,
   ends: End[],
   same: SameColour,
   judge: (A: End, B: End, pts: Vec[]) => Judged,
   crosses: Crosses,
+  linedUp: LinedUp,
 ): Join[] {
-  const stubPx = new Map<number, number[]>();
-  for (const B of P.values()) if (!B.ends.length || B.aspect < JOIN.STUB_ASPECT) stubPx.set(B.id, []);
-  if (!stubPx.size) return [];
-  for (let i = 0; i < W * H; i++) stubPx.get(labels[i]!)?.push(i);
   const out: Join[] = [];
-  for (const [bid, bpx] of stubPx) {
+  for (const B of P.values()) {
+    if (B.ends.length && B.aspect >= JOIN.STUB_ASPECT) continue;
+    const bid = B.id;
+    const bpx = px.get(bid)!;
     if (bpx.length < 10) continue;
     for (const A of ends) {
       if (A.piece === bid || !same(A.piece, bid)) continue;
@@ -876,6 +967,7 @@ function stubJoins(
       };
       const j = judge(A, Bend, [A.p, Bend.p]);
       if (j.ok) j.ok = crosses(j.mainOccluder!, [(A.p[0] + Bend.p[0]) / 2, (A.p[1] + Bend.p[1]) / 2], A.d, wd);
+      if (j.ok) j.ok = linedUp(A, Bend, wd);
       out.push({ type: 'straight', a: A, b: Bend, ok: j.ok, occluders: j.occluders });
     }
   }
@@ -888,15 +980,16 @@ function stubJoins(
  * of C, lined up across it, with nothing between them but C and narrow
  * margins: a stroke that C crosses, however short the pieces are.
  */
-function cutFaces(labels: Int32Array, W: number, H: number, P: Map<number, Piece>, same: SameColour, crosses: Crosses): Join[] {
-  const px = new Map<number, number[]>();
-  for (let i = 0; i < W * H; i++) {
-    const l = labels[i]!;
-    if (!l || !P.has(l)) continue;
-    let list = px.get(l);
-    if (!list) px.set(l, (list = []));
-    list.push(i);
-  }
+function cutFaces(
+  labels: Int32Array,
+  W: number,
+  H: number,
+  P: Map<number, Piece>,
+  px: Map<number, number[]>,
+  same: SameColour,
+  crosses: Crosses,
+  linedUp: LinedUp,
+): Join[] {
   // Whether a pixel is within MARGIN of piece c: a distance transform over
   // c's box grown by MARGIN + 1, since no pixel outside it is that close.
   const nearCache = new Map<number, (i: number) => boolean>();
@@ -995,15 +1088,13 @@ function cutFaces(labels: Int32Array, W: number, H: number, P: Map<number, Piece
           const a = principalAxis(near);
           return !a || a.ratio < JOIN.ELONGATED || lineAngle(a.d, n) <= JOIN.CUT_DEG;
         };
+        const a: End = { piece: A.id, p: cA, d: n, width: A.width, circle: null };
+        const b: End = { piece: B.id, p: cB, d: [-n[0], -n[1]], width: B.width, circle: null };
+        const wd = Math.max(A.width, B.width);
         let ok = overlap >= 0.5 * Math.min(lenA, lenB) && faceOk(lenA, A) && faceOk(lenB, B) && runsOn(A, cA) && runsOn(B, cB);
-        if (ok) ok = crosses(c, [(cA[0] + cB[0]) / 2, (cA[1] + cB[1]) / 2], n, Math.max(A.width, B.width), zA.concat(zB));
-        out.push({
-          type: 'cut',
-          a: { piece: A.id, p: cA, d: n, width: A.width, circle: null },
-          b: { piece: B.id, p: cB, d: [-n[0], -n[1]], width: B.width, circle: null },
-          ok,
-          occluders: [c],
-        });
+        if (ok) ok = crosses(c, [(cA[0] + cB[0]) / 2, (cA[1] + cB[1]) / 2], n, wd, zA.concat(zB));
+        if (ok) ok = linedUp(a, b, wd);
+        out.push({ type: 'cut', a, b, ok, occluders: [c] });
       }
     }
   }

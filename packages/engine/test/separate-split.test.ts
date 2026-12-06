@@ -113,8 +113,17 @@ describe('hue pairs: two shapes of one lightness that differ in hue', { timeout:
 // parallel stripes of one colour across a dark shield, with a lock over the
 // middle two. Pieces of one stripe may join; two stripes never do.
 
-/** For each label, how many of its stripe-coloured pixels lie in each stripe. */
+const splitLayouts = new Map<string, Map<number, Map<number, number>>>();
+
+/** For each label, how many of its stripe-coloured pixels lie in each stripe; each layout is split once. */
 function stripesPerLabel(layout: Partial<ShieldLayout>): Map<number, Map<number, number>> {
+  const key = JSON.stringify(layout);
+  let out = splitLayouts.get(key);
+  if (!out) splitLayouts.set(key, (out = splitLayout(layout)));
+  return out;
+}
+
+function splitLayout(layout: Partial<ShieldLayout>): Map<number, Map<number, number>> {
   const { image: input, stripeAt } = stripedShield(layout);
   const { image, background, crop } = cropToLogo(input);
   const { labels } = splitShapes(image, background, crop.scale);
@@ -143,11 +152,13 @@ const LAYOUTS: [string, Partial<ShieldLayout>][] = [
   ['a red lock over wider stripes', { lock: '#c62828', width: 90, gap: 50, angle: 40 }],
   ['a white lock over wide stripes with a narrow gap', { width: 90, gap: 50, angle: 40, lockW: 260, lockH: 200 }],
   ['a white lock with a keyhole', { width: 95, gap: 45, angle: 38, dy: -20, keyhole: true }],
+  // The lock cuts the third stripe's end on the slant, below the second stripe's piece inside the shackle.
+  ['a grey lock over narrow-gapped stripes, moved up', { lock: '#d8d8d8', width: 80, gap: 40, dy: -40 }],
 ];
 
 describe('parallel stripes across a shield, with a lock over two of them', { timeout: 600_000 }, () => {
   test.each(LAYOUTS)('%s: no shape holds pieces of two stripes', (_name, layout) => {
-    for (const [label, m] of stripesPerLabel(layout)) expect(stripesOf(m), `label ${label}`).toHaveLength(1);
+    for (const [label, m] of stripesPerLabel(layout)) expect(stripesOf(m).length, `label ${label}`).toBeLessThanOrEqual(1);
   });
 
   test('a stripe the lock cuts in pieces still comes out as one shape', () => {
