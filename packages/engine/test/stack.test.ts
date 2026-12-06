@@ -9,6 +9,7 @@ import {
   fitAndStack,
   pointOnCenterArc,
   typedToPath,
+  type Contour,
   type Geometry,
   type LabelLayer,
   type LogoDocument,
@@ -103,6 +104,92 @@ const bar = (x: number, y: number) => x >= 50 && x < 1060 && y >= 500 && y < 700
 const block = (x: number, y: number) => x >= 300 && x < 800 && y >= 300 && y < 500;
 const blockOnBar = labelMap((x, y) => (bar(x, y) ? 1 : block(x, y) ? 2 : 0));
 
+// A badge under three slanted bars and a disc over the middle one, with a speck of the badge left inside the disc.
+const inBadge = (x: number, y: number) => {
+  if (x < 50 || x > 1050 || y < 50 || y > 1050) return false;
+  return Math.hypot(x - Math.min(Math.max(x, 130), 970), y - Math.min(Math.max(y, 130), 970)) <= 80;
+};
+const slant = (-35 * Math.PI) / 180;
+const inSlantedBar = (cx: number, cy: number, len: number, x: number, y: number) =>
+  Math.abs((x - cx) * Math.cos(slant) + (y - cy) * Math.sin(slant)) <= len / 2 && Math.abs(-(x - cx) * Math.sin(slant) + (y - cy) * Math.cos(slant)) <= 40;
+const badge = labelMap((x, y) => {
+  if (Math.abs(x - 600) <= 6 && Math.abs(y - 520) <= 6) return 1;
+  if (Math.hypot(x - 550, y - 550) <= 110) return 5;
+  if (inSlantedBar(470, 330, 380, x, y)) return 2;
+  if (inSlantedBar(550, 550, 560, x, y)) return 3;
+  if (inSlantedBar(630, 770, 380, x, y)) return 4;
+  return inBadge(x, y) ? 1 : 0;
+});
+// The badge and bars with a hole through the middle bar and the badge, in the background's colour, in place of the disc.
+const holed = labelMap((x, y) => (Math.hypot(x - 550, y - 550) <= 110 ? 0 : inSlantedBar(470, 330, 380, x, y) ? 2 : inSlantedBar(550, 550, 560, x, y) ? 3 : inSlantedBar(630, 770, 380, x, y) ? 4 : inBadge(x, y) ? 1 : 0));
+/** A path's points: its segments, contour by contour. */
+const pointsOf = (g: Geometry) => (g.kind === 'path' ? g.contours.reduce((n, c) => n + c.segments.length, 0) : 0);
+/** A path's widest contour: its outer outline. */
+const outerOf = (contours: Contour[]) => {
+  const width = (c: Contour) => Math.max(...c.segments.map((g) => g.to.x)) - Math.min(...c.segments.map((g) => g.to.x));
+  return contours.reduce((a, b) => (width(b) > width(a) ? b : a));
+};
+
+/** Whether contours drawn as polylines cover point p, by the nonzero rule. */
+function inside(lines: Point[][], p: Point): boolean {
+  let w = 0;
+  for (const pts of lines) {
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % pts.length]!;
+      const side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
+      if (a.y <= p.y) {
+        if (b.y > p.y && side > 0) w++;
+      } else if (b.y <= p.y && side < 0) w--;
+    }
+  }
+  return w !== 0;
+}
+
+/** How far p lies from contours drawn as polylines. */
+function fromLines(lines: Point[][], p: Point): number {
+  let d = Infinity;
+  for (const pts of lines) {
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % pts.length]!;
+      const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+      const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2)) : 0;
+      d = Math.min(d, Math.hypot(p.x - a.x - t * (b.x - a.x), p.y - a.y - t * (b.y - a.y)));
+    }
+  }
+  return d;
+}
+
+/**
+ * A stacked shape's continuations cover what it covers less its cut shape,
+ * on points every 6 px away from the outlines, and their outlines lie
+ * within 2 px of a shape painted above it everywhere: none runs along an
+ * edge of the shape that shows, where the renderer would have to cancel two
+ * drawings of one edge exactly.
+ */
+function expectContinuations(s: ReturnType<typeof fitAndStack>, layer: LabelLayer, label: number): void {
+  const shape = s.cut.shapes.find((x) => x.labelId === label)!;
+  const stacked = polylines(geometryOf(s.stacked, label));
+  const cut = polylines(geometryOf(s.cut, label));
+  const gains = polylines(s.pieces.shapes.find((x) => x.id === `${shape.id}-continuations`)!.geometry);
+  for (const p of grid(50, 50, 1050, 1050, 6)) {
+    const was = inside(cut, p);
+    const gained = inside(gains, p);
+    if (inside(stacked, p) !== (was || gained) || (was && gained)) {
+      expect(Math.min(fromLines(stacked, p), fromLines(cut, p), fromLines(gains, p)), `(${p.x}, ${p.y})`).toBeLessThan(0.05);
+    }
+  }
+  const above = new Set(s.cut.shapes.filter((x) => x.order > shape.order && x.labelId !== undefined).map((x) => x.labelId!));
+  for (const p of gains.flat()) {
+    let near = false;
+    for (let y = Math.floor(p.y - 2); y <= Math.floor(p.y + 2) && !near; y++) {
+      for (let x = Math.floor(p.x - 2); x <= Math.floor(p.x + 2) && !near; x++) near = above.has(layer.data[y * SIZE + x]!);
+    }
+    expect(near, `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`).toBe(true);
+  }
+}
+
 describe('stacking', { timeout: 120_000 }, () => {
   it('carries the lower shape on under the upper one, only under it and no further than a 16 px icon\'s pixel', () => {
     const s = fitAndStack(traced(waves));
@@ -161,6 +248,58 @@ describe('stacking', { timeout: 120_000 }, () => {
     const s = fitAndStack(traced(blockOnBar, {}, { 2: 0.5 }));
     expect(geometryOf(s.stacked, 1)).toEqual(geometryOf(s.cut, 1));
     expect(s.pieces.shapes.some((p) => p.id.endsWith('-continuations'))).toBe(false);
+  });
+
+  it('draws a shape under several others as one region: no holes repeating their outlines, no specks', () => {
+    const s = fitAndStack(traced(badge));
+    expect(s.notes).toEqual([]);
+    expect(checkRealGeometry(s.stacked, badge).pass).toBe(true);
+    const cut = geometryOf(s.cut, 1);
+    const stacked = geometryOf(s.stacked, 1);
+    if (cut.kind !== 'path' || stacked.kind !== 'path') throw new Error('The badge is a path');
+    // Cut, it has a hole for each bar, one for the middle bar and the disc together, and the speck.
+    expect(cut.contours).toHaveLength(5);
+    // Stacked, it is its outer outline as fitted, and nothing more.
+    expect(stacked.contours).toEqual([outerOf(cut.contours)]);
+    expect(pointsOf(stacked)).toBeLessThan(pointsOf(cut));
+    for (const p of [{ x: 470, y: 330 }, { x: 550, y: 550 }, { x: 630, y: 770 }, { x: 600, y: 520 }]) expect(covers(stacked, p), `(${p.x}, ${p.y})`).toBe(true);
+    expectContinuations(s, badge, 1);
+    // The middle bar, split by the disc, isn't drawn as one region: under the disc it would run along the disc's edge in lines, which the measuring tools read as the circle drawn without arcs. Boundary by boundary it takes few points.
+    const middle = geometryOf(s.stacked, 3);
+    if (middle.kind !== 'path') throw new Error('The middle bar is a path');
+    expect(middle.contours).toHaveLength(2);
+    for (const c of middle.contours) expect(c.segments.length).toBeLessThanOrEqual(24);
+  });
+
+  it('keeps one hole where the background shows through a shape under others, carried on under them', () => {
+    const s = fitAndStack(traced(holed));
+    expect(s.notes).toEqual([]);
+    expect(checkRealGeometry(s.stacked, holed).pass).toBe(true);
+    const cut = geometryOf(s.cut, 1);
+    const stacked = geometryOf(s.stacked, 1);
+    if (cut.kind !== 'path' || stacked.kind !== 'path') throw new Error('The badge is a path');
+    // Cut, it has a hole for each outer bar and one for the middle bar and the hole together.
+    expect(cut.contours).toHaveLength(4);
+    // Stacked, its outer outline as fitted and the one hole. Boundary by boundary it took over four times the cut's points, in eleven outlines.
+    expect(stacked.contours).toHaveLength(2);
+    expect(stacked.contours).toContainEqual(outerOf(cut.contours));
+    expect(pointsOf(stacked)).toBeLessThanOrEqual(2 * pointsOf(cut));
+    let carried = 0;
+    for (const p of grid(60, 60, 1040, 1040, 6)) {
+      const was = covers(cut, p);
+      const is = covers(stacked, p);
+      if (was) expect(is, `(${p.x}, ${p.y})`).toBe(true);
+      if (is && !was) {
+        carried++;
+        // Whatever it gains lies under the bars or on its own pixels, never where the background shows.
+        expect(holed.data[Math.floor(p.y) * SIZE + Math.floor(p.x)], `(${p.x}, ${p.y})`).not.toBe(0);
+      }
+    }
+    expect(carried).toBeGreaterThan(1000);
+    // Under the outer bars whole; under the middle bar up to the hole.
+    for (const p of [{ x: 470, y: 330 }, { x: 630, y: 770 }, { x: 738, y: 418 }, { x: 362, y: 682 }]) expect(covers(stacked, p), `(${p.x}, ${p.y})`).toBe(true);
+    expect(covers(stacked, { x: 550, y: 550 })).toBe(false);
+    expectContinuations(s, holed, 1);
   });
 
   it('carries the shape painted below on: the painting order decides', () => {

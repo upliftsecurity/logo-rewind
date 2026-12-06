@@ -138,7 +138,9 @@ connector) gets the same results.
   shares with shapes above it, and draws a continuation at the depth chosen
   for each shape above (`balance.ts`, which models the coverage at 16 and
   32 px over placements across a pixel), keeping straight runs one line and
-  its anchor points off the runs the measuring tools read. The test logos
+  its anchor points off the runs the measuring tools read. Where it takes
+  fewer points, it instead draws the shape as one region, everything it may
+  cover, so a shape under several others has no hole for each. The test logos
   are stacked and checked in Node (`packages/fixtures/test/stack.test.ts`)
   against the limits in `packages/fixtures/src/stack.ts`.
 - **Lettering.** The fit also finds the lettering (`lettering.ts`; see

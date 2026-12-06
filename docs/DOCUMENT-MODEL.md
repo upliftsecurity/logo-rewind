@@ -391,6 +391,17 @@ boundary elsewhere.
 - **Elsewhere** its outline leaves the shared boundary and runs under the
   shapes above at the continuation's depth, crossing a straight run's line
   straight where one ends there.
+- **As one region**, where that takes fewer points, the lower shape is
+  drawn as everything it may cover: its own pixels and wherever it may reach
+  under the shapes above. So a shape under several others keeps no hole
+  repeating their outlines and no specks between them (#82). A hole in it
+  that holds only shapes above that hide it is covered whole; a hole where
+  the background or a shape it may not go under shows stays, carried on
+  under the shapes above round it. Its outline follows its own fitted
+  outline where that bounds the region, and under the shapes above runs in
+  lines just inside where it may reach, with no anchor point on a straight
+  run and no line along a circle the measuring tools read. Where it can't
+  be drawn so, the shape is carried on boundary by boundary as above.
 - **How far.** A share of the way across the shapes above toward their edges
   with anything it may not go under (the background, shapes below it, shapes
   whose paint doesn't hide it), chosen for each pair of shapes from 0.35 to
