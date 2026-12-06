@@ -17,6 +17,8 @@ import {
   documentToSvg,
   frameFromLabels,
   imageToLab,
+  prepareImage,
+  separate,
   separateStep,
   svgToDocument,
   validateDocument,
@@ -25,7 +27,7 @@ import {
   type LogoDocument,
   type RgbaImage,
 } from '../src/index.ts';
-import { CROSS_BG, SQUARES, crossingImages, touchingSquares } from './separate-helpers.ts';
+import { CROSS_BG, SQUARES, crossingImages, ringedMark, touchingSquares } from './separate-helpers.ts';
 
 /** The band-cuts-bar synthetic in the middle of a wide empty border. */
 function bordered(): RgbaImage {
@@ -195,5 +197,58 @@ describe('clean-ups', () => {
     const lab = paint(labels, { 0: [255, 255, 255], 1: [200, 30, 30], 2: [30, 200, 30], 3: [30, 30, 200] });
     expect(cleanUp(lab, labels, W, H, { r: 255, g: 255, b: 255 })).toBe(0);
     expect(CLEANUP.BLEND_DE).toBe(5);
+  });
+});
+
+// A logo whose outermost pixels stand out from the background but which
+// separation gives to it: a disc inside a faint hairline ring. The crop takes
+// the ring in, so the disc alone would span about half the frame; separation
+// crops again to the disc, so its map still meets the label contract.
+describe('a disc inside a faint hairline ring', { timeout: 300_000 }, () => {
+  let found: { doc: LogoDocument; labels: LabelLayer } | undefined;
+  const separated = () => {
+    if (!found) {
+      const doc = separate(createDocument(prepareImage(ringedMark()).image, 'ringed'));
+      found = { doc, labels: doc.layers.find((l) => l.id === SEPARATION_LAYERS.labels) as LabelLayer };
+    }
+    return found;
+  };
+
+  test('the first crop takes the ring in', () => {
+    // The ring's box, not the disc's: the disc would span about 560 px.
+    expect(cropToLogo(ringedMark()).crop.box.width).toBeGreaterThan(900);
+  });
+
+  test('separation crops again, so the shapes span the logo size, as measuring needs', () => {
+    const { doc, labels } = separated();
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    for (let i = 0; i < labels.data.length; i++) {
+      if (!labels.data[i]) continue;
+      x0 = Math.min(x0, i % labels.width);
+      x1 = Math.max(x1, i % labels.width);
+    }
+    expect(x1 - x0 + 1).toBeGreaterThanOrEqual(FRAME.MIN_LABEL_SIZE);
+    expect(x1 - x0 + 1).toBeLessThanOrEqual(SEPARATE_FRAME.LOGO_SIZE);
+    expect(() => frameFromLabels(labels)).not.toThrow();
+    expect(doc.width).toBe(SEPARATE_FRAME.LOGO_SIZE + 2 * SEPARATE_FRAME.MARGIN);
+  });
+
+  test('the opened image is placed where the disc is', () => {
+    // The disc's centre, (500, 500) in the image, is the labels' centre.
+    const { doc, labels } = separated();
+    const src = doc.layers.find((l) => l.id === SOURCE_LAYER_ID) as ImageLayer;
+    const s = src.bounds.width / src.image.width;
+    let sx = 0;
+    let sy = 0;
+    let n = 0;
+    for (let i = 0; i < labels.data.length; i++) {
+      if (!labels.data[i]) continue;
+      sx += i % labels.width;
+      sy += Math.floor(i / labels.width);
+      n++;
+    }
+    expect(Math.abs(sx / n + 0.5 - (src.bounds.x + 500 * s))).toBeLessThan(1);
+    expect(Math.abs(sy / n + 0.5 - (src.bounds.y + 500 * s))).toBeLessThan(1);
   });
 });
