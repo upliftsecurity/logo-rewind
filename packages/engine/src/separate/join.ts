@@ -10,8 +10,9 @@
 //             stroke wide, on opposite sides of it, lined up across it;
 //   corner:   the ends' lines meet at a point another shape covers (on it, or
 //             inside an outline it closes, like an eye's white);
-//   arc:      each end lies on the circle the other's skeleton fits (a
-//             broken ring).
+//   arc:      each end lies on the circle the other's skeleton fits where
+//             its stroke is at full width, and runs along it (a broken
+//             ring).
 // The bridge (the line, corner path or arc between the ends) must cross
 // another shape and no third piece of the same colour, so letters that only
 // share a colour stay apart. For straight and cut joins the crossing shape
@@ -23,7 +24,7 @@
 // two stripes that only pass on either side of a shape, each meeting it
 // along its length, or whose ends a slanted cut turns toward each other; an
 // arc join leaves apart two stripes whose ends a slanted cut bends onto one
-// curve.
+// curve, and joins a ring a band cuts on the slant.
 //
 // See-through patch: where a band crosses a stroke in a colour between the
 // two (the band drawn see-through over it), those pixels are the band.
@@ -554,7 +555,17 @@ export function pieces(lab: Float32Array, labels: Int32Array, W: number, H: numb
       const endWidth = 2 * sortedNumbers(path.slice(0, back).map((j) => dt[j]!))[Math.min(back, path.length) >> 1]!;
       // The end point: on the fitted line, level with the skeleton's end, plus the half-width there.
       const along = (ex - mx) * d[0] + (ey - my) * d[1] + dt[i]!;
-      ends.push({ piece: l, p: [mx + d[0] * along, my + d[1] * along], d, width: endWidth, circle: circleFit(pts) });
+      // The circle: fitted to the skeleton where the stroke is at its full
+      // width, from the first to the last point as wide as the piece's
+      // stroke. A slanted cut bends the skeleton toward its sharp corner as
+      // the stroke narrows into it, and a circle fitted to that bend makes a
+      // straight stroke read as an arc, or an arc as one of another circle.
+      const first = path.findIndex((j) => 2 * dt[j]! >= width);
+      let last = path.length - 1;
+      while (last > first && 2 * dt[path[last]!]! < width) last--;
+      const full = first < 0 ? [] : pts.slice(first, last + 1);
+      const circle = full.length >= Math.min(back, 10) ? circleFit(full) : null;
+      ends.push({ piece: l, p: [mx + d[0] * along, my + d[1] * along], d, width: endWidth, circle });
     }
     // Elongation: the square root of the ratio of the pixel spread's two axes.
     let n = 0;
@@ -640,11 +651,23 @@ function bridgeCounts(labels: Int32Array, W: number, H: number, pts: Vec[]): { c
   return { counts, n };
 }
 
+/** An end's direction along its own circle there, the way its skeleton's end points; that end direction when it has no circle. */
+function alongCircle(E: End): Vec {
+  const c = E.circle;
+  if (!c) return E.d;
+  const r = Math.hypot(E.p[0] - c.cx, E.p[1] - c.cy);
+  if (!r) return E.d;
+  const t: Vec = [-(E.p[1] - c.cy) / r, (E.p[0] - c.cx) / r];
+  return t[0] * E.d[0] + t[1] * E.d[1] >= 0 ? t : [-t[0], -t[1]];
+}
+
 /**
  * The arc from E to F on the circle E's skeleton fits, as a polyline: when
  * that circle is fitted well and wide enough for the stroke, F lies on it,
  * the arc runs from E in E's direction at most ARC_SWEEP, and F points back
- * along it. Null otherwise.
+ * along it. F's direction is along F's own circle, where it has one: the end
+ * of a skeleton a slanted cut bends can point well off the stroke. Null
+ * otherwise.
  */
 function arcBetween(E: End, F: End, wd: number): Vec[] | null {
   const c = E.circle;
@@ -659,7 +682,7 @@ function arcBetween(E: End, F: End, wd: number): Vec[] | null {
   while (sweep >= 2 * Math.PI) sweep -= 2 * Math.PI;
   if (deg(sweep) > JOIN.ARC_SWEEP) return null;
   const backToE: Vec = [Math.sin(aF) * sense, -Math.cos(aF) * sense];
-  if (angle(F.d, backToE) > JOIN.ARC_DEG) return null;
+  if (angle(alongCircle(F), backToE) > JOIN.ARC_DEG) return null;
   const pts: Vec[] = [];
   for (let s = 0; s <= 40; s++) {
     const t = aE + (sense * sweep * s) / 40;

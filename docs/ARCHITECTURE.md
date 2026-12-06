@@ -72,9 +72,10 @@ connector) gets the same results.
   cut join needs the pieces to line up across the shape that cuts them,
   which keeps apart two shapes that only pass on either side of a third, or
   a stripe and the next one over; an arc join needs each piece's end to lie
-  on the circle the other's fits. It finds how see-through each shape is and where its outline
-  fades out, finds glows that run across several shapes, and fits each
-  shape's paint under any glow. It writes a
+  on the circle the other's fits where its stroke is at full width. It
+  finds how see-through each shape is and where its outline fades out,
+  finds glows that run across several shapes, and fits each shape's paint
+  under any glow. It writes a
   document cropped to the logo, holding the opened image, the paint samples
   (with that transparency), the shape-label map with each label's paint and
   its warnings (where shading decides which shape is on top; texture,

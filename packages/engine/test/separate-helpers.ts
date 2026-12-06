@@ -524,6 +524,35 @@ export function stripedShield(layout: Partial<ShieldLayout> = {}): { image: Rgba
 }
 
 // ---------------------------------------------------------------------------
+// A navy ring centred on a 1000 px square, with a red band across it below
+// its centre that cuts it into a long arc above and a short one below.
+
+export interface RingLayout {
+  /** The ring's radius to the middle of its stroke, and the stroke's width, px. */
+  R: number;
+  stroke: number;
+  /** How far below the centre the band's middle runs, and how tall the band is, px. */
+  off: number;
+  band: number;
+}
+
+export function brokenRing(o: RingLayout): RgbaImage {
+  return drawn(
+    1000,
+    (ctx) => {
+      ctx.strokeStyle = '#1b2a4a';
+      ctx.lineWidth = o.stroke;
+      ctx.beginPath();
+      ctx.arc(500, 500, o.R, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.fillStyle = '#c62828';
+      ctx.fillRect(500 - o.R - 120, 500 + o.off - o.band / 2, 2 * o.R + 240, o.band);
+    },
+    23,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // A half sun (radius 260, flat side down at y = 560) sitting just above a
 // horizon line, 1000 px square: the line's top edge runs `gap` px below the
 // sun's flat side at the middle and curves down 60 px more at its ends,
