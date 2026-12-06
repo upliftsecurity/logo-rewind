@@ -76,7 +76,7 @@ describe('outlines', () => {
     { name: 'a thin strip along part of a large circle', w: 560, h: 70, inside: band(280, 1580, 1538.75, 1541.25, 260.5, 279.5), circle: false },
   ])('takes $name as a circle only if it goes 90% of the way round it: $circle', ({ w, h, inside, circle }) => {
     const [outline] = outlines(w, h, inside);
-    // Every point lies within TOLERANCE of one circle at least MIN_RADIUS across, as the outline-circle test asked before #91.
+    // Every point lies within TOLERANCE of one circle of radius at least MIN_RADIUS: only how far round it goes decides.
     const fit = fitCircle(outline!);
     expect(fit.max).toBeLessThanOrEqual(CIRCLE.TOLERANCE);
     expect(fit.r).toBeGreaterThanOrEqual(CIRCLE.MIN_RADIUS);
@@ -375,10 +375,12 @@ describe('real geometry', { timeout: 60_000 }, () => {
       shape('corner-a', 3, { kind: 'rect', x: 100, y: 100, width: 40, height: 40, rotation: 0 }, solid(0, 150, 0), 3),
       shape('corner-b', 4, { kind: 'rect', x: 1260, y: 1260, width: 40, height: 40, rotation: 0 }, solid(0, 150, 0), 4),
     ]);
-  const arc = (x: number, y: number, sweep = true): Segment => ({ kind: 'arc', rx: 2204, ry: 2204, rotation: 0, largeArc: false, sweep, to: { x, y } });
+  const arc = (x: number, y: number, r = 2204): Segment => ({ kind: 'arc', rx: r, ry: r, rotation: 0, largeArc: false, sweep: true, to: { x, y } });
   const cubic = (x: number, y: number): Segment => ({ kind: 'cubic', c1: { x: x - 153, y }, c2: { x: x - 77, y }, to: { x, y } });
   it.each([
     { name: 'the bowed top as one arc', bowed: [arc(530, 600)], flat: [line(930, 600)], pass: true, kinds: ['arc'], anchors: 0 },
+    // Radius 1,400 bows 4 px on the frame: its middle lies over 2 px off the run's line, under 2 px off the run's own curve.
+    { name: 'the bowed top as one arc bowing further', bowed: [arc(530, 600, 1400)], flat: [line(930, 600)], pass: true, kinds: ['arc'], anchors: 0 },
     { name: 'the bowed top as one line', bowed: [line(530, 600)], flat: [line(930, 600)], pass: true, kinds: ['line'], anchors: 0 },
     { name: 'the bowed top as two arcs', bowed: [arc(415, 597), arc(530, 600)], flat: [line(930, 600)], pass: false, kinds: ['arc'], anchors: 1 },
     { name: 'the flat top as one curve', bowed: [arc(530, 600)], flat: [cubic(930, 600)], pass: false, kinds: ['cubic'], anchors: 0, which: 'flat' },
