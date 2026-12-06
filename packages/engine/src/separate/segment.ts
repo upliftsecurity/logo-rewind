@@ -7,6 +7,11 @@
 // 3. Seeds that run together through a gap in an edge are split (below).
 // 4. Everything else (hard edges, anti-aliasing, the faint end of a fade)
 //    joins the neighbouring seed whose mean colour is closest.
+// 5. A strip of the background's colour between two shapes holds no seed
+//    where it is thin, so step 4 gives it to whichever shape reaches it
+//    first, leaving blobs of background along it. Those pixels go back to the
+//    background (returnStrips), but for the tip of a wedge of background
+//    closing into a corner where the two shapes meet.
 //
 // The leak split. Where a weak edge meets a much stronger one, or where two
 // colours differ mostly in hue, the edge test can drop a few px of the edge,
@@ -47,6 +52,14 @@ export const SEGMENT = {
   LEAK_RADII: [1, 2, 3],
   /** Leak split: a colour jump (CIEDE2000) over this splits a seed; the same-colour limit. */
   LEAK_DE: 8,
+  /**
+   * Strips: a pixel a shape grew into, between it and another shape, goes
+   * back to the background when it is this much closer (CIE76) to the
+   * background's colour than to the colour of each shape's nearest seed ...
+   */
+  STRIP_DE: 10,
+  /** ... each seed within this many px, across a hard edge. */
+  STRIP_REACH: 10,
 };
 
 const median = (a: number[]) => Float64Array.from(a).sort()[a.length >> 1]!;
@@ -382,8 +395,143 @@ export function segmentRegions(
   const means = new Float64Array((n + 1) * 3);
   means.set(bg, 0);
   for (let l = 1; l <= n; l++) for (let c = 0; c < 3; c++) means[l * 3 + c] = sum[l * 4 + c]! / sum[l * 4 + 3]!;
+  const seeded = Int32Array.from(labels);
   growInto(labels, w, h, (i, l) =>
     deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!),
   );
+  returnStrips(labels, seeded, lab, smooth, band, means, w, h);
   return renumberByArea(labels);
+}
+
+
+/**
+ * Gives back to the background the pixels a shape grew into (-1 in
+ * `seeded`) that lie in a strip between two shapes: within
+ * SEGMENT.STRIP_REACH px of a seed of that shape and of another, each across
+ * a hard edge (`band`), and SEGMENT.STRIP_DE closer to the background's
+ * colour (`means` 0) than to either seed's. The background takes them back
+ * where it reaches them through such pixels: the whole strip, from its ends
+ * or from the pieces of it that seeded the background. A shape that fades or
+ * darkens into the background keeps its faint end, which no hard edge parts
+ * from its seeds. Where the two shapes meet each other within
+ * SEGMENT.STRIP_REACH px, other than across such pixels, the background
+ * between them is a wedge closing into that corner, not a strip, and its
+ * pixels there stay with the shapes. Changes `labels`.
+ */
+function returnStrips(
+  labels: Int32Array,
+  seeded: Int32Array,
+  lab: Float32Array,
+  smooth: Float32Array,
+  band: Uint8Array,
+  means: Float64Array,
+  w: number,
+  h: number,
+): void {
+  const r = SEGMENT.STRIP_REACH;
+  // Whether a hard edge lies on the line from pixel (x, y) to pixel j, ends left out.
+  const edgeBetween = (x: number, y: number, j: number): boolean => {
+    const jx = j % w;
+    const jy = (j - jx) / w;
+    const steps = Math.max(Math.abs(jx - x), Math.abs(jy - y));
+    for (let k = 1; k < steps; k++) {
+      if (band[Math.round(y + ((jy - y) * k) / steps) * w + Math.round(x + ((jx - x) * k) / steps)]) return true;
+    }
+    return false;
+  };
+  // For a pixel a shape grew into, in a strip between that shape and another
+  // (above): the other shape's nearest seed; else -1.
+  const stripSeed = (i: number): number => {
+    const l = labels[i]!;
+    const L = lab[i * 3]!;
+    const A = lab[i * 3 + 1]!;
+    const B = lab[i * 3 + 2]!;
+    const toBackground = deltaE76(L, A, B, means[0]!, means[1]!, means[2]!);
+    const x = i % w;
+    const y = (i - x) / w;
+    // The nearest seed of its shape, and of any other shape.
+    let own = -1;
+    let ownD = Infinity;
+    let other = -1;
+    let otherD = Infinity;
+    for (let dy = -r; dy <= r; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= w) continue;
+        const j = ny * w + nx;
+        const s = seeded[j]!;
+        if (s <= 0) continue;
+        const d = dx * dx + dy * dy;
+        if (s === l ? d < ownD : d < otherD) {
+          if (s === l) [own, ownD] = [j, d];
+          else [other, otherD] = [j, d];
+        }
+      }
+    }
+    if (own < 0 || other < 0) return -1;
+    // Further from both shapes' colours than from the background's, and
+    // parted from each by a hard edge: a strip between them.
+    for (const j of [own, other]) {
+      const toShape = deltaE76(L, A, B, smooth[j * 3]!, smooth[j * 3 + 1]!, smooth[j * 3 + 2]!);
+      if (toShape - toBackground <= SEGMENT.STRIP_DE || !edgeBetween(x, y, j)) return -1;
+    }
+    return other;
+  };
+  // stripSeed, worked out once per pixel: 0 until then, else the seed + 1, or -1.
+  const known = new Int32Array(w * h);
+  const inStrip = (i: number): number => {
+    if (seeded[i] !== -1 || labels[i]! <= 0) return -1;
+    if (!known[i]) {
+      const s = stripSeed(i);
+      known[i] = s < 0 ? -1 : s + 1;
+    }
+    return known[i]! < 0 ? -1 : known[i]! - 1;
+  };
+  // Whether shapes a and b meet within r px of (x, y), pixel by pixel, other
+  // than across pixels in a strip.
+  const meetNear = (x: number, y: number, a: number, b: number): boolean => {
+    for (let qy = Math.max(0, y - r); qy <= Math.min(h - 1, y + r); qy++) {
+      for (let qx = Math.max(0, x - r); qx <= Math.min(w - 1, x + r); qx++) {
+        const q = qy * w + qx;
+        if (labels[q] !== a) continue;
+        for (let ny = Math.max(0, qy - 1); ny <= Math.min(h - 1, qy + 1); ny++) {
+          for (let nx = Math.max(0, qx - 1); nx <= Math.min(w - 1, qx + 1); nx++) {
+            const n = ny * w + nx;
+            if (labels[n] === b && inStrip(q) < 0 && inStrip(n) < 0) return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+  const goesBack = (i: number): boolean => {
+    const other = inStrip(i);
+    if (other < 0) return false;
+    const x = i % w;
+    return !meetNear(x, (i - x) / w, labels[i]!, seeded[other]!);
+  };
+  const queue: number[] = [];
+  for (let i = 0; i < w * h; i++) if (labels[i] === 0) queue.push(i);
+  const tried = new Uint8Array(w * h);
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q]!;
+    const x = i % w;
+    const y = (i - x) / w;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if ((!dx && !dy) || nx < 0 || nx >= w) continue;
+        const j = ny * w + nx;
+        if (labels[j]! <= 0 || seeded[j] !== -1 || tried[j]) continue;
+        tried[j] = 1;
+        if (!goesBack(j)) continue;
+        labels[j] = 0;
+        queue.push(j);
+      }
+    }
+  }
 }

@@ -19,12 +19,18 @@ describe.each(FIXTURES)('$id', { timeout: 300_000 }, ({ id, background }) => {
   let png: Int32Array | undefined;
   const pngSplit = () => (png ??= splitShapes(prepared, background).labels);
 
-  test("splits as phase 0's fixture, pixel for pixel", () => {
+  // A thin strip of background colour between two shapes goes to the
+  // background (segment.ts, step 5), where phase 0 gave it to the shapes.
+  test("splits as phase 0's fixture, pixel for pixel, but for thin strips between shapes", () => {
     const labels = pngSplit();
     const ref = phase0Labels(id);
-    let differ = 0;
-    for (let i = 0; i < ref.length; i++) if (ref[i] !== labels[i]) differ++;
-    expect(differ).toBe(0);
+    let strips = 0;
+    for (let i = 0; i < ref.length; i++) {
+      if (ref[i] === labels[i]) continue;
+      expect([ref[i], labels[i]], `pixel ${i}`).toEqual([expect.any(Number), 0]);
+      strips++;
+    }
+    expect(strips).toBeLessThan(100);
   });
 
   test("meets measuring's label contract: enlarged at most 2.4%, every shape kept", () => {
