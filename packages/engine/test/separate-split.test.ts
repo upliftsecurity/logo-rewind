@@ -1,7 +1,8 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
-// JPEG at quality 75 with 4:2:0 and 4:4:4 chroma.
+// JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on a made-up logo:
+// stripes a lock cuts.
 import { describe, expect, test } from 'vitest';
-import { SEGMENT, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
+import { SEGMENT, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import {
   CROSS_BG,
   HUE_BG,
@@ -12,8 +13,10 @@ import {
   huePair,
   matchRegions,
   paintImages,
+  stripedShield,
   viaJpeg,
   type Sampling,
+  type ShieldLayout,
 } from './separate-helpers.ts';
 
 const rgb = ([r, g, b]: number[]): Color => ({ r: r!, g: g!, b: b! });
@@ -98,5 +101,55 @@ describe('hue pairs: two shapes of one lightness that differ in hue', { timeout:
     const img = huePair(8);
     expect(splitShapes(img, bg).count).toBe(1);
     for (const s of SAMPLINGS) expect(splitShapes(await viaJpeg(img, s), bg).count, s).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Joining pieces of one shape that another cuts apart, on a made-up logo:
+// parallel stripes of one colour across a dark shield, with a lock over the
+// middle two. Pieces of one stripe may join; two stripes never do.
+
+/** For each label, how many of its stripe-coloured pixels lie in each stripe. */
+function stripesPerLabel(layout: Partial<ShieldLayout>): Map<number, Map<number, number>> {
+  const { image: input, stripeAt } = stripedShield(layout);
+  const { image, background, crop } = cropToLogo(input);
+  const { labels } = splitShapes(image, background, crop.scale);
+  const out = new Map<number, Map<number, number>>();
+  for (let i = 0; i < labels.length; i++) {
+    const l = labels[i]!;
+    // Only pixels painted the stripes' yellow count: the lock covers some.
+    const [r, g, b] = [image.data[i * 4]!, image.data[i * 4 + 1]!, image.data[i * 4 + 2]!];
+    if (!l || r < 200 || g < 140 || b > 100) continue;
+    const x = (i % image.width) / crop.scale + crop.originX;
+    const y = Math.floor(i / image.width) / crop.scale + crop.originY;
+    const s = stripeAt(x, y);
+    if (!s) continue;
+    let m = out.get(l);
+    if (!m) out.set(l, (m = new Map()));
+    m.set(s, (m.get(s) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** Stripes with a real part of a label (500 px or more). */
+const stripesOf = (m: Map<number, number>) => [...m].filter(([, n]) => n >= 500).map(([s]) => s);
+
+const LAYOUTS: [string, Partial<ShieldLayout>][] = [
+  ['a grey lock', { lock: '#d8d8d8' }],
+  ['a red lock over wider stripes', { lock: '#c62828', width: 90, gap: 50, angle: 40 }],
+  ['a white lock over wide stripes with a narrow gap', { width: 90, gap: 50, angle: 40, lockW: 260, lockH: 200 }],
+  ['a white lock with a keyhole', { width: 95, gap: 45, angle: 38, dy: -20, keyhole: true }],
+];
+
+describe('parallel stripes across a shield, with a lock over two of them', { timeout: 600_000 }, () => {
+  test.each(LAYOUTS)('%s: no shape holds pieces of two stripes', (_name, layout) => {
+    for (const [label, m] of stripesPerLabel(layout)) expect(stripesOf(m), `label ${label}`).toHaveLength(1);
+  });
+
+  test('a stripe the lock cuts in pieces still comes out as one shape', () => {
+    // The grey lock is a shape of its own, so the second stripe's pieces on
+    // either side of it, and the piece inside its shackle, join across it.
+    const labels = [...stripesPerLabel({ lock: '#d8d8d8' })].filter(([, m]) => stripesOf(m).includes(2));
+    expect(labels).toHaveLength(1);
   });
 });
