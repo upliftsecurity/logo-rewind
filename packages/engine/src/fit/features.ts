@@ -2,6 +2,7 @@
 // one line and as arcs of one circle (the real-geometry check).
 import { LabelContractError, frameFromLabels, labelsOnFrame, type Frame } from '../measure/frame.ts';
 import { CIRCLE, STRAIGHT_RUN, outlineCircle, straightRuns, traceOutlines, type Circle as OutlineCircle, type Line as OutlineLine } from '../measure/outline.ts';
+import { REAL_GEOMETRY, sameRun } from '../measure/real-geometry.ts';
 import type { LabelLayer, Point } from '../model/types.ts';
 import { fitCircle, fitLine, lineAlong, lineOffset, unit, type Line } from './curves.ts';
 import type { BoundaryGraph, ChainUse } from './graph.ts';
@@ -160,7 +161,21 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
       }
     }
   }
-  for (const r of runs) {
+  // One run seen from the shapes either side of it, which the measuring tools
+  // check once as the longer: the longer goes first, so it takes the stretch
+  // whole and the shorter joins it. Otherwise runs keep their order.
+  const ordered: typeof runs = [];
+  const placed = new Set<number>();
+  runs.forEach((r, i) => {
+    if (placed.has(i)) return;
+    const group = runs.flatMap((q, j) => (!placed.has(j) && (j === i || sameRun(r, q, REAL_GEOMETRY.BAND)) ? [j] : []));
+    group.sort((a, b) => runs[b]!.t1 - runs[b]!.t0 - (runs[a]!.t1 - runs[a]!.t0));
+    for (const j of group) {
+      placed.add(j);
+      ordered.push(runs[j]!);
+    }
+  });
+  for (const r of ordered) {
     let best: Ref[] = [];
     for (const { refs, onFrame } of loopData(r.label)) {
       const n = onFrame.length;
