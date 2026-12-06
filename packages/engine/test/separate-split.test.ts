@@ -1,6 +1,7 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
 // JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
-// stripes a lock cuts, and a thin strip of background between two shapes.
+// stripes a lock cuts, a ring a band cuts, and a thin strip of background
+// between two shapes.
 import { describe, expect, test } from 'vitest';
 import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import {
@@ -10,6 +11,7 @@ import {
   SEE_THROUGH,
   SUNRISE,
   areas,
+  brokenRing,
   crossingImages,
   horizonTop,
   huePair,
@@ -18,6 +20,7 @@ import {
   stripedShield,
   sunrise,
   viaJpeg,
+  type RingLayout,
   type Sampling,
   type ShieldLayout,
   type SunriseOptions,
@@ -154,6 +157,9 @@ const LAYOUTS: [string, Partial<ShieldLayout>][] = [
   ['a white lock with a keyhole', { width: 95, gap: 45, angle: 38, dy: -20, keyhole: true }],
   // The lock cuts the third stripe's end on the slant, below the second stripe's piece inside the shackle.
   ['a grey lock over narrow-gapped stripes, moved up', { lock: '#d8d8d8', width: 80, gap: 40, dy: -40 }],
+  // The lock cuts the third and fourth stripes' ends on the slant, bending them toward one curve.
+  ['a grey lock over shallow stripes', { lock: '#d8d8d8', width: 90, gap: 50, angle: 25 }],
+  ['a white lock over shallow stripes', { width: 90, gap: 50, angle: 25 }],
 ];
 
 describe('parallel stripes across a shield, with a lock over two of them', { timeout: 600_000 }, () => {
@@ -161,11 +167,35 @@ describe('parallel stripes across a shield, with a lock over two of them', { tim
     for (const [label, m] of stripesPerLabel(layout)) expect(stripesOf(m).length, `label ${label}`).toBeLessThanOrEqual(1);
   });
 
-  test('a stripe the lock cuts in pieces still comes out as one shape', () => {
-    // The grey lock is a shape of its own, so the second stripe's pieces on
-    // either side of it, and the piece inside its shackle, join across it.
-    const labels = [...stripesPerLabel({ lock: '#d8d8d8' })].filter(([, m]) => stripesOf(m).includes(2));
+  // The grey lock is a shape of its own, so a stripe's pieces on either side
+  // of it, and the piece inside its shackle, join across it.
+  test.each<[string, Partial<ShieldLayout>, number]>([
+    ['the second stripe under a grey lock', { lock: '#d8d8d8' }, 2],
+    ['the third stripe under a grey lock over shallow stripes', { lock: '#d8d8d8', width: 90, gap: 50, angle: 25 }, 3],
+  ])('a stripe the lock cuts in pieces still comes out as one shape: %s', (_name, layout, stripe) => {
+    const labels = [...stripesPerLabel(layout)].filter(([, m]) => stripesOf(m).includes(stripe));
     expect(labels).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A ring a band cuts into two arcs, on a made-up logo: through its centre,
+// or off it, cutting the short arc's ends on the slant. The arcs join
+// across the band.
+
+describe('a ring a band cuts into two arcs', { timeout: 300_000 }, () => {
+  test.each<RingLayout>([
+    { R: 160, stroke: 40, band: 50, off: 0, angle: 0 },
+    { R: 300, stroke: 60, band: 80, off: 180, angle: 30 },
+    { R: 160, stroke: 40, band: 50, off: 100, angle: 0 },
+    { R: 200, stroke: 50, band: 60, off: 120, angle: 0 },
+  ])('radius $R, stroke $stroke, a band $band px tall $off px off the centre, turned $angle degrees: the ring is one shape', (o) => {
+    const { image: input, arcs } = brokenRing(o);
+    const { image, background, crop } = cropToLogo(input);
+    const { labels } = splitShapes(image, background, crop.scale);
+    const at = ([x, y]: [number, number]) => labels[Math.floor((y - crop.originY) * crop.scale) * image.width + Math.floor((x - crop.originX) * crop.scale)]!;
+    expect(at(arcs[0])).not.toBe(0);
+    expect(at(arcs[1])).toBe(at(arcs[0]));
   });
 });
 

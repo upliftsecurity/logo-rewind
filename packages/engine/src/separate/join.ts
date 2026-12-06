@@ -10,7 +10,9 @@
 //             stroke wide, on opposite sides of it, lined up across it;
 //   corner:   the ends' lines meet at a point another shape covers (on it, or
 //             inside an outline it closes, like an eye's white);
-//   arc:      the ends lie on one circle (a broken ring).
+//   arc:      one circle fits both pieces' skeletons where their strokes are
+//             at full width, each end lies on it, and the ends run toward
+//             each other along it (a broken ring).
 // The bridge (the line, corner path or arc between the ends) must cross
 // another shape and no third piece of the same colour, so letters that only
 // share a colour stay apart. For straight and cut joins the crossing shape
@@ -20,7 +22,9 @@
 // line between the faces. Where a piece runs in a direction near its end,
 // the other piece lies on its line. So a straight or cut join leaves apart
 // two stripes that only pass on either side of a shape, each meeting it
-// along its length, or whose ends a slanted cut turns toward each other.
+// along its length, or whose ends a slanted cut turns toward each other; an
+// arc join leaves apart two straight stripes whose ends a slanted cut bends
+// onto one curve, since no one circle fits both stripes.
 //
 // See-through patch: where a band crosses a stroke in a colour between the
 // two (the band drawn see-through over it), those pixels are the band.
@@ -44,12 +48,10 @@ export const JOIN = {
   LATERAL: 0.8,
   /** Corner: the ends' lines meet at no less than this angle (and no more than 180 minus it). */
   CORNER_DEG: 25,
-  /** Arc: the end's skeleton fits a circle within this many widths RMS. */
+  /** Arc: the two ends' full-width skeletons fit one circle within this many widths RMS. */
   ARC_FIT: 0.15,
-  /** Arc: the other end lies within this many widths of that circle. */
+  /** Arc: each end lies within this many widths of that circle. */
   ARC_RADIAL: 0.8,
-  /** Arc: the other end's direction within this angle of the circle's, in degrees. */
-  ARC_DEG: 25,
   /** Arc: at most this many degrees of arc between the ends. */
   ARC_SWEEP: 110,
   /** A knockout margin around a crossing shape is at most this wide, in px. */
@@ -94,13 +96,17 @@ interface Circle {
   rms: number;
 }
 
-/** One end of a piece: its point, outward direction and stroke width there. */
+/**
+ * One end of a piece: its point, outward direction and stroke width there,
+ * and the skeleton behind it where the stroke is at the piece's full width,
+ * nearest the end first (empty for an end found some other way).
+ */
 export interface End {
   piece: number;
   p: Vec;
   d: Vec;
   width: number;
-  circle: Circle | null;
+  run: Vec[];
 }
 
 /** A region as a piece of a shape: its flat colour, stroke width, skeleton ends, box and elongation. */
@@ -551,7 +557,15 @@ export function pieces(lab: Float32Array, labels: Int32Array, W: number, H: numb
       const endWidth = 2 * sortedNumbers(path.slice(0, back).map((j) => dt[j]!))[Math.min(back, path.length) >> 1]!;
       // The end point: on the fitted line, level with the skeleton's end, plus the half-width there.
       const along = (ex - mx) * d[0] + (ey - my) * d[1] + dt[i]!;
-      ends.push({ piece: l, p: [mx + d[0] * along, my + d[1] * along], d, width: endWidth, circle: circleFit(pts) });
+      // The run: from the first to the last skeleton point as wide as the
+      // piece's stroke. A slanted cut bends the skeleton toward its sharp
+      // corner as the stroke narrows into it, off the line or circle the
+      // stroke follows.
+      const first = path.findIndex((j) => 2 * dt[j]! >= width);
+      let last = path.length - 1;
+      while (last > first && 2 * dt[path[last]!]! < width) last--;
+      const run = first < 0 ? [] : pts.slice(first, last + 1);
+      ends.push({ piece: l, p: [mx + d[0] * along, my + d[1] * along], d, width: endWidth, run });
     }
     // Elongation: the square root of the ratio of the pixel spread's two axes.
     let n = 0;
@@ -635,6 +649,46 @@ function bridgeCounts(labels: Int32Array, W: number, H: number, pts: Vec[]): { c
     }
   }
   return { counts, n };
+}
+
+/** An angle in radians, wrapped to [-pi, pi). */
+const wrap = (t: number) => t - 2 * Math.PI * Math.floor((t + Math.PI) / (2 * Math.PI));
+
+/**
+ * The arc from E to F of a broken ring, as a polyline: when one circle fits
+ * both ends' runs, wide enough for the stroke, each end lies on it, and each
+ * run reaches its end going toward the other end, at most ARC_SWEEP away.
+ * Null otherwise. Two straight stripes fit no one circle, however a slanted
+ * cut bends their ends, and both runs together pin the circle down where
+ * each alone is too short an arc to.
+ */
+function arcBetween(E: End, F: End, wd: number): Vec[] | null {
+  // At least 10 points each, as an end's skeleton has.
+  if (E.run.length < 10 || F.run.length < 10) return null;
+  const c = circleFit(E.run.concat(F.run));
+  if (!c || c.rms > JOIN.ARC_FIT * wd || c.R < 3 * wd || c.R > 3000) return null;
+  const off = (p: Vec) => Math.abs(Math.hypot(p[0] - c.cx, p[1] - c.cy) - c.R);
+  if (off(E.p) > JOIN.ARC_RADIAL * wd || off(F.p) > JOIN.ARC_RADIAL * wd) return null;
+  const at = (p: Vec) => Math.atan2(p[1] - c.cy, p[0] - c.cx);
+  // The way round the circle each run goes toward its end: the sign of the
+  // angle it turns through, from its far point to its end.
+  const sense = (X: End) => {
+    let turn = wrap(at(X.p) - at(X.run[0]!));
+    for (let k = 1; k < X.run.length; k++) turn += wrap(at(X.run[k - 1]!) - at(X.run[k]!));
+    return turn >= 0 ? 1 : -1;
+  };
+  const s = sense(E);
+  if (sense(F) !== -s) return null;
+  // The gap: from E round the way E's run goes, to F.
+  const aE = at(E.p);
+  const gap = wrap(s * (at(F.p) - aE) - Math.PI) + Math.PI;
+  if (deg(gap) > JOIN.ARC_SWEEP) return null;
+  const pts: Vec[] = [];
+  for (let k = 0; k <= 40; k++) {
+    const t = aE + (s * gap * k) / 40;
+    pts.push([c.cx + c.R * Math.cos(t), c.cy + c.R * Math.sin(t)]);
+  }
+  return pts;
 }
 
 interface Judged {
@@ -872,32 +926,11 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
           }
         }
       }
-      // Arc.
-      for (const [E, F] of [
-        [A, B],
-        [B, A],
-      ] as [End, End][]) {
-        const c = E.circle;
-        if (!c || c.rms > JOIN.ARC_FIT * wd || c.R < 3 * wd || c.R > 3000) continue;
-        if (Math.abs(Math.hypot(F.p[0] - c.cx, F.p[1] - c.cy) - c.R) > JOIN.ARC_RADIAL * wd) continue;
-        // The sweep from E to F in E's direction, and the tangent at F.
-        const aE = Math.atan2(E.p[1] - c.cy, E.p[0] - c.cx);
-        const aF = Math.atan2(F.p[1] - c.cy, F.p[0] - c.cx);
-        const sense = -Math.sin(aE) * E.d[0] + Math.cos(aE) * E.d[1] >= 0 ? 1 : -1;
-        let sweep = sense * (aF - aE);
-        while (sweep < 0) sweep += 2 * Math.PI;
-        while (sweep >= 2 * Math.PI) sweep -= 2 * Math.PI;
-        if (deg(sweep) > JOIN.ARC_SWEEP) continue;
-        const backToE: Vec = [Math.sin(aF) * sense, -Math.cos(aF) * sense];
-        if (angle(F.d, backToE) > JOIN.ARC_DEG) continue;
-        const pts: Vec[] = [];
-        for (let s = 0; s <= 40; s++) {
-          const t = aE + (sense * sweep * s) / 40;
-          pts.push([c.cx + c.R * Math.cos(t), c.cy + c.R * Math.sin(t)]);
-        }
-        const j = judge(A, B, pts);
-        joins.push({ type: 'arc', a: E, b: F, ok: j.ok, occluders: j.occluders });
-        break;
+      // Arc: one circle fits both ends' runs.
+      const arc = arcBetween(A, B, wd);
+      if (arc) {
+        const j = judge(A, B, arc);
+        joins.push({ type: 'arc', a: A, b: B, ok: j.ok, occluders: j.occluders });
       }
     }
   }
@@ -963,7 +996,7 @@ function stubJoins(
         p: [A.p[0] + L * A.d[0] - mid * A.d[1], A.p[1] + L * A.d[1] + mid * A.d[0]],
         d: [-A.d[0], -A.d[1]],
         width: wB,
-        circle: null,
+        run: [],
       };
       const j = judge(A, Bend, [A.p, Bend.p]);
       if (j.ok) j.ok = crosses(j.mainOccluder!, [(A.p[0] + Bend.p[0]) / 2, (A.p[1] + Bend.p[1]) / 2], A.d, wd);
@@ -1088,8 +1121,8 @@ function cutFaces(
           const a = principalAxis(near);
           return !a || a.ratio < JOIN.ELONGATED || lineAngle(a.d, n) <= JOIN.CUT_DEG;
         };
-        const a: End = { piece: A.id, p: cA, d: n, width: A.width, circle: null };
-        const b: End = { piece: B.id, p: cB, d: [-n[0], -n[1]], width: B.width, circle: null };
+        const a: End = { piece: A.id, p: cA, d: n, width: A.width, run: [] };
+        const b: End = { piece: B.id, p: cB, d: [-n[0], -n[1]], width: B.width, run: [] };
         const wd = Math.max(A.width, B.width);
         let ok = overlap >= 0.5 * Math.min(lenA, lenB) && faceOk(lenA, A) && faceOk(lenB, B) && runsOn(A, cA) && runsOn(B, cB);
         if (ok) ok = crosses(c, [(cA[0] + cB[0]) / 2, (cA[1] + cB[1]) / 2], n, wd, zA.concat(zB));

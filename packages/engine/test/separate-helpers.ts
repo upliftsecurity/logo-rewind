@@ -524,6 +524,49 @@ export function stripedShield(layout: Partial<ShieldLayout> = {}): { image: Rgba
 }
 
 // ---------------------------------------------------------------------------
+// A navy ring centred on a 1000 px square, with a red band across it that
+// cuts it into two arcs: through its centre, two halves; off it, a long arc
+// and a short one, the short one's ends cut on the slant.
+
+export interface RingLayout {
+  /** The ring's radius to the middle of its stroke, and the stroke's width, px. */
+  R: number;
+  stroke: number;
+  /** How tall the band is and how far below the centre its middle runs, px, both before it is turned clockwise by `angle` degrees about the centre. */
+  band: number;
+  off: number;
+  angle: number;
+}
+
+/** The ring, and the middle of each arc: the one above the band (turned with it) first. */
+export function brokenRing(o: RingLayout): { image: RgbaImage; arcs: [[number, number], [number, number]] } {
+  const image = drawn(
+    1000,
+    (ctx) => {
+      ctx.strokeStyle = '#1b2a4a';
+      ctx.lineWidth = o.stroke;
+      ctx.beginPath();
+      ctx.arc(500, 500, o.R, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.translate(500, 500);
+      ctx.rotate((o.angle * Math.PI) / 180);
+      ctx.fillStyle = '#c62828';
+      ctx.fillRect(-o.R - 120, o.off - o.band / 2, 2 * o.R + 240, o.band);
+    },
+    23,
+  );
+  const th = (o.angle * Math.PI) / 180;
+  const below: [number, number] = [-Math.sin(th), Math.cos(th)];
+  return {
+    image,
+    arcs: [
+      [500 - o.R * below[0], 500 - o.R * below[1]],
+      [500 + o.R * below[0], 500 + o.R * below[1]],
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // A half sun (radius 260, flat side down at y = 560) sitting just above a
 // horizon line, 1000 px square: the line's top edge runs `gap` px below the
 // sun's flat side at the middle and curves down 60 px more at its ends,
