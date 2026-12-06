@@ -317,7 +317,10 @@ each side of it apart. Sizes here are in the map's pixels.
   left out, as tracing leaves them out; a shape's largest piece always stays.
 - **Lines and circles.** Every straight run and every whole circle the
   real-geometry check finds ([MEASURING.md](MEASURING.md), "Real geometry")
-  is drawn as one line, or as arcs of one circle. A straight run that passes
+  is drawn as one line, or as arcs of one circle. Where the shapes either
+  side of an edge find it as runs of different lengths, the longer is
+  placed first and the shorter joins it, as the check lists that run once,
+  as the longer. A straight run that passes
   where another shape's corner meets it, or where another shape's point
   touches it, stays one line in its own shape's outline. A stretch between
   two corners that a line fits, or a circle fits as closely as the check's
@@ -353,7 +356,11 @@ each side of it apart. Sizes here are in the map's pixels.
   wider corner moves only between sides drawn as lines or arcs, when where
   they meet lies within that reach of its outline, not of the pixel where
   it turns most: rounded off, a wide corner turns most some way along from
-  where its sides meet.
+  where its sides meet. Where its outline passes within 1 px of where they
+  meet, and its pixel edges past there follow the other side, it goes there
+  whatever the way out: past a corner that turns little, the next side
+  stays within a straight run's 2 px of the first side's line for some way,
+  and the run along the first side takes those pixels in.
 - **Fades.** Where the `outlines` layer marks a fade, the outline may lie
   2 px off, and turns no sharp corner, except where two straight runs meet:
   a curve between them would lie along each for over half its length, which
