@@ -1,16 +1,21 @@
 // Repainting (#13) on hand-made documents: which pixels a shape covers, the
 // fill each shape keeps, fading out read apart from shading, a shape others
-// carry on under kept opaque, complex shading flagged, and the step.
+// carry on under kept opaque, complex shading flagged, the step, and a glow
+// that fades into the background drawn with no hard edge at its outline (#86).
 import { describe, expect, it } from 'vitest';
 import {
+  OUTLINE,
   REPAINT,
   RepaintError,
+  SEPARATION_LAYERS,
   StepRegistry,
+  applyToPoint,
   chooseFill,
   chooseGradient,
   coverOf,
   coverShapes,
   documentToSvg,
+  gradientRgbaAt,
   ownGradientToLogoSpace,
   repaintAndReport,
   repaintStep,
@@ -270,5 +275,118 @@ describe('repainting', () => {
     expect(() => repaintAndReport(bare)).toThrow(RepaintError);
     expect(() => repaintAndReport(bare)).toThrow('Separate the logo into shapes before repainting them.');
     expect(() => repaintAndReport({ ...logo(), shapes: [] })).toThrow('Trace the logo and fit its shapes before repainting them.');
+  });
+});
+
+const GW = 200;
+const YELLOW: Color = { r: 255, g: 190, b: 60 };
+const ORANGE: Color = { r: 230, g: 90, b: 30 };
+
+/**
+ * A separated and fitted logo over white: a yellow glow (label 1) that fades
+ * from opaque at its centre to nothing 100 px out, its region running out to
+ * where it is 10% opaque, 90 px out, as separation's does; and an orange sun
+ * (label 2) over its middle. `marks` is separation's outline marks: 'fade'
+ * where the glow meets the background, 'all' on all of the glow's outline,
+ * 'hard' on none of it, or 'none' for no marks at all.
+ */
+function glowLogo(marks: 'fade' | 'all' | 'hard' | 'none'): LogoDocument {
+  const source: RgbaImage = { width: GW, height: GW, data: new Uint8ClampedArray(GW * GW * 4) };
+  const samples: RgbaImage = { width: GW, height: GW, data: new Uint8ClampedArray(GW * GW * 4) };
+  const labels = new Uint16Array(GW * GW);
+  for (let y = 0; y < GW; y++) {
+    for (let x = 0; x < GW; x++) {
+      const i = y * GW + x;
+      const r = Math.hypot(x + 0.5 - 100, y + 0.5 - 100);
+      const glow = Math.max(0, 1 - r / 100);
+      const [label, colour, a] = r < 25 ? [2, ORANGE, 1] : [glow >= 0.1 ? 1 : 0, YELLOW, glow];
+      labels[i] = label;
+      const c = [colour.r, colour.g, colour.b];
+      for (let k = 0; k < 3; k++) {
+        source.data[i * 4 + k] = Math.round(255 + a * (c[k]! - 255));
+        samples.data[i * 4 + k] = label ? c[k]! : 0;
+      }
+      source.data[i * 4 + 3] = 255;
+      samples.data[i * 4 + 3] = label ? Math.round(a * 255) : 0;
+    }
+  }
+  const edges = new Uint8Array(GW * GW);
+  for (let i = 0; i < GW * GW; i++) {
+    const beside = [i - 1, i + 1, i - GW, i + GW].map((j) => labels[j]);
+    if (labels[i] && beside.some((l) => l !== labels[i])) {
+      const fades = marks === 'all' ? labels[i] === 1 : marks === 'fade' ? labels[i] === 1 && beside.includes(0) : false;
+      edges[i] = fades ? OUTLINE.FADE : OUTLINE.HARD;
+    }
+  }
+  const solid = (c: Color) => ({ kind: 'solid' as const, color: c, opacity: 1 });
+  const shape = (l: number, colour: Color, r: number): Shape => ({ id: `shape-${l}`, order: l, geometry: { kind: 'circle', cx: 100, cy: 100, r }, paint: solid(colour), flat: solid(colour), labelId: l });
+  const shapes = [shape(1, YELLOW, 90), shape(2, ORANGE, 25)];
+  const paints = shapes.map((s) => ({ labelId: s.labelId!, flat: s.flat, kind: 'solid' as const, fit: s.flat, fitMean: 0, fitP95: 0 }));
+  const box = { x: 0, y: 0, width: GW, height: GW };
+  return {
+    version: 'fitted',
+    width: GW,
+    height: GW,
+    background: WHITE,
+    layers: [
+      { kind: 'image', id: 'source', role: 'source', bounds: box, image: source },
+      { kind: 'image', id: 'paint-samples', role: 'paint', bounds: box, image: samples },
+      { kind: 'labels', id: 'shapes', bounds: box, width: GW, height: GW, data: labels, paints },
+      ...(marks === 'none' ? [] : [{ kind: 'edges' as const, id: SEPARATION_LAYERS.edges, bounds: box, width: GW, height: GW, data: edges }]),
+    ],
+    gradients: [],
+    shapes,
+    regions: [],
+  };
+}
+
+/** The opacity a repainted shape is drawn at on each of `pixels`, at the pixel's centre. */
+function drawnOpacity(doc: LogoDocument, id: string, pixels: number[]): number[] {
+  const s = doc.shapes.find((q) => q.id === id)!;
+  if (s.paint.kind !== 'gradient') return pixels.map(() => (s.paint.kind === 'solid' ? s.paint.opacity : NaN));
+  const g = ownGradientToLogoSpace(s.geometry, s.paint.gradient);
+  return pixels.map((i) => gradientRgbaAt(g, (i % GW) + 0.5, Math.floor(i / GW) + 0.5)[3]);
+}
+
+describe('a shape that fades into the background at its outline', () => {
+  const input = glowLogo('fade');
+  const labels = (input.layers[2] as { data: Uint16Array }).data;
+  // The glow's outline where it meets the background.
+  const rim: number[] = [];
+  for (let i = 0; i < GW * GW; i++) if (labels[i] === 1 && [i - 1, i + 1, i - GW, i + GW].some((j) => labels[j] === 0)) rim.push(i);
+
+  it('runs its gradient out to its outline at almost no opacity, so it leaves no hard edge there, and still meets the colour target', () => {
+    const { doc, shapes } = repaintAndReport(input);
+    expect(validateDocument(doc)).toEqual([]);
+    expect(shapes.map((s) => [s.shapeId, s.reading, s.kind])).toEqual([
+      ['shape-1', 'fading', 'fade'],
+      ['shape-2', 'covering', 'solid'],
+    ]);
+    // The gradient's last stop lies on the glow's outline, 90 px from its centre, to within a pixel.
+    const glow = doc.shapes[0]!;
+    const g = glow.paint.kind === 'gradient' ? ownGradientToLogoSpace(glow.geometry, glow.paint.gradient) : null;
+    if (g?.kind !== 'radial') throw new Error('The glow should be painted with a circular or oval gradient');
+    for (let k = 0; k < 16; k++) {
+      const th = (k * Math.PI) / 8;
+      const p = { x: g.cx + g.r * Math.cos(th), y: g.cy + g.r * Math.sin(th) };
+      const q = g.transform ? applyToPoint(g.transform, p) : p;
+      expect(Math.abs(Math.hypot(q.x - 100, q.y - 100) - 90)).toBeLessThanOrEqual(1);
+    }
+    // At 5% the yellow is under 4 ΔE from white: half the step the hard-edge detector finds.
+    expect(Math.max(...drawnOpacity(doc, 'shape-1', rim))).toBeLessThanOrEqual(0.05);
+    expect(shapes[0]!.mean).toBeLessThanOrEqual(REPAINT.MEAN);
+    expect(shapes[0]!.p95).toBeLessThanOrEqual(REPAINT.P95);
+  });
+
+  it('keeps the edge where no fade is marked: the glow stops as opaque as its region ends, a step a person sees', () => {
+    for (const marks of ['hard', 'none'] as const) {
+      const { doc } = repaintAndReport(glowLogo(marks));
+      // At 10% the yellow is over 7 ΔE from white, a hard edge.
+      expect(Math.min(...drawnOpacity(doc, 'shape-1', rim)), marks).toBeGreaterThanOrEqual(0.1);
+    }
+  });
+
+  it('reads the fade only where the outline meets the background, not where it meets another shape', () => {
+    expect(repaintAndReport(glowLogo('all')).doc.shapes).toEqual(repaintAndReport(input).doc.shapes);
   });
 });
