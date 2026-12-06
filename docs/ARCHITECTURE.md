@@ -16,8 +16,8 @@ phase works on has its own page, [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md).
 | `apps/web` | `@logo-rewind/web`: the browser app, with its browser tests in `e2e/`. |
 | `fixtures/logos/` | The test logos: each logo's image and manifest ([README](../fixtures/logos/README.md)). |
 | `fixtures/exports/` | The clean SVGs and favicon sets exported from the model fixtures, for the owner's check in Figma, Inkscape and browser tabs ([README](../fixtures/exports/README.md)). |
-| `scripts/` | Repository checks: the engine's import boundary and the license allowlist, with their own tests. |
-| `docs/` | This page, the document model, how results are measured, exporting, the small-size check, and the evaluation and its scorecard. |
+| `scripts/` | Repository checks: the engine's import boundary and the license allowlist, with their own tests, and agent-basis's check of the shared AI rules (`check_agent_basis.py`), which agent-basis's sync replaces. |
+| `docs/` | This page, the document model, how results are measured, exporting, the small-size check, and the evaluation and its scorecard. `agent-rules/` holds the AI agents' rules for this project, and `agent-memory/` their notes. |
 | `experiments/` | Experiments (phase 0). Each has its own `package.json` and CI workflow and is not part of the product's build. |
 
 ## Tools
@@ -660,6 +660,8 @@ check, the engine import check, typechecking and the build. A last job,
 `check`, passes only when all four parts passed, so one check stands for them
 all. The `browser` job installs Chromium and Firefox and runs the browser
 tests, with half as many browsers at once as the CPUs Node says it may use.
+The `agent-rules` job runs `python3 scripts/check_agent_basis.py`, which fails
+when the shared AI rules in `AGENTS.md` or `CLAUDE.md` were edited by hand.
 
 Every job runs on our own runners. Where is set by variables in GitHub's
 settings, each a JSON list of runner labels such as `["self-hosted","forge"]`:

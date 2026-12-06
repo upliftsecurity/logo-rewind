@@ -1,5 +1,6 @@
 # The product's CI: licenses, the engine's import boundary, types, tests and
-# the build, and the app's browser tests, on every pull request and on main.
+# the build, the app's browser tests, and the shared AI rules, on every pull
+# request and on main.
 # Phase 0's experiment has its own workflow (phase-0.yml).
 name: CI
 
@@ -88,3 +89,15 @@ jobs:
         run: npx playwright install --with-deps chromium firefox
       - name: Browser tests
         run: npm run test:e2e
+
+  agent-rules:
+    # Fails when the shared AI rules in AGENTS.md or CLAUDE.md were edited by
+    # hand, or AGENTS.md, docs/agent-rules/ and docs/agent-memory/ don't match
+    # one another. The checker is agent-basis's, copied in by its sync. It
+    # needs only Python 3, so it runs on its own on the org's Linux runners
+    # rather than in a test part.
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shared AI rules
+        run: python3 scripts/check_agent_basis.py
