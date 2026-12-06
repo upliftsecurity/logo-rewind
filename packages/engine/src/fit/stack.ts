@@ -1387,6 +1387,24 @@ function thinAlongRuns(r: Reach, reach: Uint8Array): void {
   if (dropped) keepConnected(r, reach);
 }
 
+/** Points along segments drawn from `from`, EDGE_STEP apart or less, from `from` to their end: each with its segment and where along it. */
+function samplesAlong(from: Point, segs: Segment[]): { i: number; t: number; p: Point }[] {
+  const out = [{ i: 0, t: 0, p: from }];
+  let at = from;
+  segs.forEach((s, i) => {
+    const steps = Math.max(1, Math.ceil(approxLength(at, s) / EDGE_STEP));
+    for (let k = 1; k <= steps; k++) out.push({ i, t: k / steps, p: pointOn(at, s, k / steps) });
+    at = s.to;
+  });
+  return out;
+}
+
+/** Whether point p lies beyond a straight run's band of the line through a and b. */
+function offLine(r: Reach, p: Point, a: Point, b: Point): boolean {
+  const len = dist(a, b);
+  return !len || Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len > r.runs.band + RUN_SLACK;
+}
+
 /** Where a corner of the shape's outline lies: which loop, and which use of that loop starts at it or runs through it. */
 interface CornerAt {
   loop: number;
@@ -1397,6 +1415,18 @@ interface CornerAt {
 interface PlaceAt extends CornerAt {
   place: Place;
   p: Point;
+}
+
+/**
+ * A stretch of a shape's stacked outline along its own drawing, from a to b,
+ * and the new edge from b to where the next such stretch starts. `bent`
+ * where foldRunEnds moved an end of that edge.
+ */
+interface Leg {
+  a: PlaceAt;
+  b: PlaceAt;
+  edge: Segment[];
+  bent: boolean;
 }
 
 /**
@@ -1508,6 +1538,121 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
     }
     return best;
   };
+  /** Where a place lies along its loop's drawing, in segments from the loop's start. */
+  const along = (x: PlaceAt) => x.place.seg + x.place.t + drawingOf(x.loop).uses.slice(0, x.use).reduce((m, d) => m + d.segs.length, 0);
+  /** How far along their loop's drawing place y lies after place x, in segments: from none up to less than the whole loop. */
+  const ahead = (x: PlaceAt, y: PlaceAt) => {
+    const n = drawingOf(x.loop).uses.reduce((m, d) => m + d.segs.length, 0);
+    return (((along(y) - along(x)) % n) + n) % n;
+  };
+  /**
+   * Where the straight run's line that place x lies on starts (end false) or
+   * ends (end true) on the shape's drawing, where that line draws a boundary
+   * it shares with a shape above that hides it, and the outline may leave it
+   * there: null where x lies on no such line, or at that end of it.
+   */
+  const runEnd = (x: PlaceAt, end: boolean): PlaceAt | null => {
+    if (x.place.t === (end ? 1 : 0)) return null;
+    const u = loops[x.loop]![x.use]!;
+    const c = g.chains[u.chain]!;
+    if (!covered(u.reversed ? c.right : c.left)) return null;
+    const d = drawingOf(x.loop).uses[x.use]!;
+    const s = d.segs[x.place.seg]!;
+    if (s.seg.kind !== 'line' || s.line < 0) return null;
+    const p = end ? s.seg.to : x.place.seg > 0 ? d.segs[x.place.seg - 1]!.seg.to : d.start;
+    if (!offRuns(r, p) && !onSharedLine(r, g, drawn, covered, p)) return null;
+    return { loop: x.loop, use: x.use, place: { seg: x.place.seg, t: end ? 1 : 0 }, p };
+  };
+  /** Legs with leg j's new edge leaving where the straight run's line it leaves starts (foldRunEnds); null where it may not. */
+  const leaveAtRunEnd = (legs: Leg[], j: number): Leg[] | null => {
+    const m = legs.length;
+    const L = legs[j]!.b;
+    const T = runEnd(L, false);
+    if (!T) return null;
+    // Back to the leg whose own outline the line starts on, past legs wholly on the line, whose edges lie along it.
+    const span = ahead(T, L);
+    let q = j;
+    for (;;) {
+      const leg = legs[q]!;
+      if (leg.a.loop !== T.loop) return null;
+      if (ahead(leg.a, T) <= ahead(leg.a, leg.b)) break;
+      if (ahead(T, leg.a) > span) return null;
+      q = (q + m - 1) % m;
+      if (q === j || legs[q]!.bent || samplesAlong(legs[q]!.b.p, legs[q]!.edge).some(({ p }) => offLine(r, p, T.p, L.p))) return null;
+    }
+    // In one line to the edge's first point off the line's band and the straight runs, then on as the edge went.
+    const edge = legs[j]!.edge;
+    const x = samplesAlong(L.p, edge).find(({ p }) => offLine(r, p, T.p, L.p) && offRuns(r, p));
+    if (!x) return null;
+    const from = x.i > 0 ? edge[x.i - 1]!.to : L.p;
+    const rest = x.t < 1 ? [splitSegment(from, edge[x.i]!, x.t)[1]] : [];
+    const bent = withoutTiny(T.p, [{ kind: 'line', to: x.p }, ...rest, ...edge.slice(x.i + 1)]);
+    if (underFault(r, T.p, bent, reach)) return null;
+    // Legs j + 1 round to q, with q's ending where the line starts and taking the edge.
+    return Array.from({ length: (q - j + m) % m || m }, (_, k) => {
+      const i = (j + 1 + k) % m;
+      return i === q ? { ...legs[q]!, b: T, edge: bent, bent: true } : legs[i]!;
+    });
+  };
+  /** Legs with leg j's new edge meeting its own outline where the straight run's line it meets ends (foldRunEnds); null where it may not. */
+  const meetAtRunEnd = (legs: Leg[], j: number): Leg[] | null => {
+    const m = legs.length;
+    const M = legs[(j + 1) % m]!.a;
+    const T = runEnd(M, true);
+    if (!T) return null;
+    // On to the leg whose own outline the line ends on, past legs wholly on the line, whose edges lie along it.
+    const span = ahead(M, T);
+    let q = (j + 1) % m;
+    for (;;) {
+      const leg = legs[q]!;
+      if (leg.a.loop !== T.loop) return null;
+      if (ahead(leg.a, T) <= ahead(leg.a, leg.b)) break;
+      if (q === j || ahead(M, leg.b) > span || leg.bent || samplesAlong(leg.b.p, leg.edge).some(({ p }) => offLine(r, p, M.p, T.p))) return null;
+      q = (q + 1) % m;
+    }
+    // The edge as it went to its last point off the line's band and the straight runs, then in one line to where the line ends.
+    const edge = legs[j]!.edge;
+    const start = legs[j]!.b.p;
+    const x = samplesAlong(start, edge).findLast(({ p }) => offLine(r, p, M.p, T.p) && offRuns(r, p));
+    if (!x) return null;
+    const from = x.i > 0 ? edge[x.i - 1]!.to : start;
+    const head = x.t >= 1 ? [edge[x.i]!] : x.t > 0 ? [splitSegment(from, edge[x.i]!, x.t)[0]] : [];
+    const bent = withoutTiny(start, [...edge.slice(0, x.i), ...head, { kind: 'line', to: T.p }]);
+    if (underFault(r, start, bent, reach)) return null;
+    // Legs q round to j, with q's starting where the line ends and j's taking the edge.
+    return Array.from({ length: ((j - q + m) % m) + 1 }, (_, k) => {
+      const i = (q + k) % m;
+      let leg = legs[i]!;
+      if (i === q) leg = { ...leg, a: T };
+      if (i === j) leg = { ...leg, edge: bent, bent: true };
+      return leg;
+    });
+  };
+  /**
+   * Its legs with each new edge that leaves its own outline partway along a
+   * straight run's line it shares with a shape above, where its outline
+   * between there and where that line starts runs along the line (each edge
+   * there within the run's band), leaving where the line starts instead: in
+   * one line to the edge's first point off the straight runs. Likewise each
+   * that meets its own outline partway along such a line, meeting it where
+   * the line ends. So it carries on under the shape above all along their
+   * shared line: where the two shapes only touch, the renderer smooths each
+   * edge apart and lets the background show between them. A leg is kept as
+   * it was where underFault finds a fault in the new line.
+   */
+  const foldRunEnds = (legs: Leg[]): Leg[] => {
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (let j = 0; j < legs.length && !changed; j++) {
+        const next = leaveAtRunEnd(legs, j) ?? meetAtRunEnd(legs, j);
+        if (next) {
+          legs = next;
+          changed = true;
+        }
+      }
+    }
+    return legs;
+  };
   const contours: Contour[] = [];
   // Each new edge, from where it leaves the shape's own outline to where it meets it again, and the edge after it on its outline; and the
   // loops its outlines run along anywhere.
@@ -1559,41 +1704,34 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
         rims.set(i, own.length && underPixel(a.p, own) ? { a: b, b } : { a, b });
       }
     }
-    const pieces: Drawn[] = [];
-    const firstEdge = edges.length;
-    let start: Point | null = null;
-    let at: Point | null = null;
-    let left: PlaceAt | null = null;
-    for (let k = 0; k < n; k++) {
+    // Its legs, from the first stretch along its own outline. Stretches along its own outline and new edges alternate.
+    let legs: Leg[] = [];
+    for (let k = 0; k < n; k += 2) {
       const i = (firstRim + k) % n;
-      const st = stretches[i]!;
-      if (st.other === 2) {
-        const { a, b } = rims.get(i)!;
-        if (!start) start = a.p;
-        else if (!at || dist(at, a.p) > 1e-9) return null;
-        // Where it leaves its own outline on a straight run, the shape above's line draws on across it.
-        if (k > 0 && !offRuns(r, a.p) && !onSharedLine(r, g, drawn, covered, a.p)) return null;
-        if (!offRuns(r, b.p) && !onSharedLine(r, g, drawn, covered, b.p)) return null;
-        const { uses } = drawingOf(a.loop);
-        pieces.push(...drawnBetween(uses, a, b));
-        at = b.p;
-        left = b;
-        rimmed.add(a.loop);
-        continue;
-      }
-      const meets = rims.get((i + 1) % n)?.a;
-      if (!at || !left || !meets) return null;
-      const found = regionEdge(r, st.pts, reach, at, meets.p);
+      const rim = rims.get(i);
+      const st = stretches[(i + 1) % n]!;
+      const meets = rims.get((i + 2) % n)?.a;
+      if (!rim || st.other !== 3 || !meets) return null;
+      const { a, b } = rim;
+      // Where it leaves its own outline on a straight run, the shape above's line draws on across it.
+      if (k > 0 && !offRuns(r, a.p) && !onSharedLine(r, g, drawn, covered, a.p)) return null;
+      if (!offRuns(r, b.p) && !onSharedLine(r, g, drawn, covered, b.p)) return null;
+      const found = regionEdge(r, st.pts, reach, b.p, meets.p);
       if (!found) return null;
       // Its pieces under a pixel folded into it, where the continuations draw it too.
-      const edge = withoutTiny(at, found);
-      pieces.push(...edge.map((seg) => ({ seg, line: -1 })));
-      edges.push({ from: left, to: meets, segs: edge, next: edges.length + 1 });
-      at = meets.p;
+      legs.push({ a, b, edge: withoutTiny(b.p, found), bent: false });
     }
-    if (!start || !at || dist(at, start) > 1e-6) return null;
-    if (edges.length > firstEdge) edges[edges.length - 1]!.next = firstEdge;
-    const contour = assembleDrawn([{ start, segs: pieces }]);
+    legs = foldRunEnds(legs);
+    const pieces: Drawn[] = [];
+    const firstEdge = edges.length;
+    legs.forEach(({ a, b, edge }, k) => {
+      pieces.push(...drawnBetween(drawingOf(a.loop).uses, a, b));
+      rimmed.add(a.loop);
+      pieces.push(...edge.map((seg) => ({ seg, line: -1 })));
+      edges.push({ from: b, to: legs[(k + 1) % legs.length]!.a, segs: edge, next: edges.length + 1 });
+    });
+    edges[edges.length - 1]!.next = firstEdge;
+    const contour = assembleDrawn([{ start: legs[0]!.a.p, segs: pieces }]);
     if (crossesItself(contour.start, contour.segments)) return null;
     contours.push(contour);
   }
@@ -1601,7 +1739,6 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
   // What it gains on its own: what it covers, less its own outlines. Where its outlines follow its own, neither is drawn here, so
   // nothing of it lies along an edge that shows: each new edge, then back along its own outline, under the shapes above, to where
   // the edge before it on that loop left it.
-  const along = (x: PlaceAt) => x.place.seg + x.place.t + drawingOf(x.loop).uses.slice(0, x.use).reduce((m, d) => m + d.segs.length, 0);
   const pieces: Contour[] = [];
   const done = new Set<number>();
   for (let e0 = 0; e0 < edges.length; e0++) {
