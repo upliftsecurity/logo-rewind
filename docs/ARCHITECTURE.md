@@ -62,10 +62,17 @@ connector) gets the same results.
 - **Separation.** The `separate` step (`separateStep`, code in
   `packages/engine/src/separate/`) crops the opened image to its logo at the
   measuring scale and splits it into shapes along its hard edges (on a
-  small image enlarged more than twice, judged as if enlarged twice). It joins
-  pieces of one shape that another shape cuts apart, finds how see-through
-  each shape is and where its outline fades out, finds glows that run across
-  several shapes, and fits each shape's paint under any glow. It writes a
+  small image enlarged more than twice, judged as if enlarged twice). A thin
+  strip of the background's colour between two shapes, which the split gives
+  to the shapes where it is too thin to hold a seed, goes back to the
+  background whole. Where the shapes span fewer than the label contract's
+  1,000 px, because the background took the faint outskirts the crop took
+  in, such as a glow's far reach, it crops again to the box the shapes fill.
+  It joins pieces of one shape that another shape cuts apart, though not,
+  by a straight or cut join, two shapes that only pass on either side of a
+  third. It finds how see-through each shape is and where its outline
+  fades out, finds glows that run across several shapes, and fits each
+  shape's paint under any glow. It writes a
   document cropped to the logo, holding the opened image, the paint samples
   (with that transparency), the shape-label map with each label's paint and
   its warnings (where shading decides which shape is on top; texture,
@@ -79,7 +86,8 @@ connector) gets the same results.
   (`SEPARATION_CORRECTIONS` in `packages/fixtures/src/separation.ts`):
   `packages/fixtures/test/separation.test.ts`. The steps follow phase 0's
   separation (`experiments/phase-0`); the engine's tests check that it still
-  gives phase 0's results on phase 0's fixtures.
+  gives phase 0's results on phase 0's fixtures, but for thin strips between
+  shapes, which phase 0 left to the shapes.
 - **Tracing.** The `trace` step (`traceStep`, code in
   `packages/engine/src/trace/`) traces a separated version's shape-label map
   with VTracer 1.0 into rough outlines: one path shape per label, keeping

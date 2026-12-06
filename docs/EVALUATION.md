@@ -131,6 +131,8 @@ shape-label map to have at least 1,000 pixels across the logo
 coarser one, it is measured enlarged pixel for pixel (`measuringLabels`),
 each label pixel a block, so its outlines stay where they were but are
 placed no more finely than its own pixels. The scorecard says where.
+Separation now crops again where its shapes would span fewer (#89), so its
+maps meet the contract; the enlargement stays for any map that doesn't.
 
 ## What the owner does
 
