@@ -382,9 +382,10 @@ export function groupOutlines(layer: LabelLayer, edges: EdgesLayer | undefined, 
 }
 
 /**
- * The straight runs the measuring tools read on a label map (#1's, each
- * listed once), in map pixels, with their band and end margin in map pixels:
- * where an anchor point would break a run, and where it would not. None for a
+ * The straight runs and circles the measuring tools read on a label map
+ * (#1's, each listed once), in map pixels, with their band and end margin in
+ * map pixels: where an anchor point would break a run, and where it would
+ * not, and where a segment other than an arc would draw a circle. None for a
  * map coarser than the label contract, which has no measuring frame.
  */
 function measuredRuns(layer: LabelLayer): MeasuredRuns {
@@ -392,19 +393,20 @@ function measuredRuns(layer: LabelLayer): MeasuredRuns {
   try {
     frame = frameFromLabels(layer);
   } catch (e) {
-    if (e instanceof LabelContractError) return { runs: [], band: 0, endMargin: 0 };
+    if (e instanceof LabelContractError) return { runs: [], circles: [], band: 0, endMargin: 0 };
     throw e;
   }
   const sx = layer.bounds.width / layer.width;
   const sy = layer.bounds.height / layer.height;
   const fromFrame = (p: Point): Point => ({ x: (p.x / frame.scale + frame.originX - layer.bounds.x) / sx, y: (p.y / frame.scale + frame.originY - layer.bounds.y) / sy });
-  const { runs } = outlineFeatures(labelsOnFrame(frame, layer), frame.width, frame.height);
+  const { runs, circles } = outlineFeatures(labelsOnFrame(frame, layer), frame.width, frame.height);
   const toMap = 1 / (frame.scale * Math.max(sx, sy));
   return {
     runs: runs.map(({ line, t0, t1 }) => ({
       a: fromFrame({ x: line.cx + line.dx * t0, y: line.cy + line.dy * t0 }),
       b: fromFrame({ x: line.cx + line.dx * t1, y: line.cy + line.dy * t1 }),
     })),
+    circles: circles.map(({ cx, cy, r }) => ({ c: fromFrame({ x: cx, y: cy }), r: r * toMap })),
     band: REAL_GEOMETRY.BAND * toMap,
     endMargin: REAL_GEOMETRY.END_MARGIN * toMap,
   };

@@ -13,12 +13,21 @@
 // edges by a margin that keeps it hidden at the sizes the measuring tools
 // draw. Where there is no room, as where a shape above narrows to a point,
 // there is none.
+//
+// Where that takes fewer points, the lower shape is instead drawn as one
+// region: its own pixels and every pixel under the shapes above it may reach
+// from them, its outline running along its own fitted outline where that
+// bounds the region and in lines just inside the region under the shapes
+// above. So a shape under several others keeps no hole repeating their
+// outlines and no specks between them, and no curve or anchor point lands on
+// a straight run.
 import { arcToCenter, pointOnCenterArc } from '../model/geometry.ts';
 import type { Contour, Point, Segment } from '../model/types.ts';
 import { squaredDistance } from '../small/distance.ts';
 import { cubicAt, dist, toSegment, unit } from './curves.ts';
 import { assemble, assembleDrawn, fitGap, orient, type ChainDrawing } from './draw.ts';
-import type { BoundaryGraph, ChainUse } from './graph.ts';
+import { boundaryGraph, cornersOf, type BoundaryGraph, type ChainUse } from './graph.ts';
+import type { Drawn } from './work.ts';
 
 export const STACK = {
   /** Share of the logo's longer side a continuation reaches at most: a pixel of a 16 px icon. */
@@ -131,9 +140,10 @@ function nearestIn(grid: PointGrid, q: Point, within: number): number {
   return best;
 }
 
-/** The straight runs the measuring tools read on the map (#1's), from end to end, with the band and end margin they read them in; map pixels. */
+/** The straight runs the measuring tools read on the map (#1's), from end to end, and its circles, with the band and end margin they read them in; map pixels. */
 export interface MeasuredRuns {
   runs: { a: Point; b: Point }[];
+  circles: { c: Point; r: number }[];
   band: number;
   endMargin: number;
 }
@@ -223,7 +233,7 @@ export function reachOf(label: number, data: Uint16Array, w: number, h: number, 
     b[k] = Math.sqrt(b[k]!);
     ins[k] = Math.sqrt(ins[k]!);
   }
-  return { label, x0, y0, w: ww, h: wh, kind, a, b, share, ins, cap, longer, lines: [], runs: { runs: [], band: 0, endMargin: 0 } };
+  return { label, x0, y0, w: ww, h: wh, kind, a, b, share, ins, cap, longer, lines: [], runs: { runs: [], circles: [], band: 0, endMargin: 0 } };
 }
 
 /** How far a pixel of the window lies inside where the shape may carry on (negative outside): positive on its own pixels. */
@@ -433,21 +443,53 @@ function atRunEnd(a: Point, b: Point, id: number, r: Reach): boolean {
 /**
  * Shape `r.label`'s outlines stacked (stack.ts' opening), in map pixels: its
  * fitted outline, where it shares boundaries with shapes above it carried on
+ * under them, as everything it may cover in one region (regionStack) or
+ * boundary by boundary (stackEach), whichever takes fewer points. A region
+ * that takes no more points than the shape's cut outline is drawn without
+ * trying the other way, which carries that outline on and so rarely takes
+ * fewer, and on a shape under many others takes long. `pieces` holds what it
+ * gains, on its own.
+ */
+export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, notes: StackNote[]): { contours: Contour[]; pieces: Contour[] } {
+  r.edges = fittedEdges(r, g, drawn, covered);
+  const region = regionStack(r, g, drawn, covered);
+  const most = region ? pointsIn(region.contours) : Infinity;
+  if (region && most <= pointsIn((g.outlines.get(r.label) ?? []).map((loop) => assemble(loop, drawn)))) return region;
+  const kept: StackNote[] = [];
+  const each = stackEach(r, g, drawn, covered, kept, most);
+  if (!each) return region!;
+  if (region && most <= pointsIn(each.contours)) return region;
+  notes.push(...kept);
+  return each;
+}
+
+/** Contours' points: their segments. */
+function pointsIn(cs: Contour[]): number {
+  return cs.reduce((n, c) => n + c.segments.length, 0);
+}
+
+/**
+ * Shape `r.label`'s outlines stacked boundary by boundary, in map pixels: its
+ * fitted outline, where it shares boundaries with shapes above it carried on
  * under them. Along a straight run the outline keeps its line, and the
  * continuation is an outline of its own in the same path (runPieces); between
  * straight runs the outline leaves the shared boundary itself (offsetRun).
  * `pieces` holds each continuation on its own. A loop the shape shares with
- * shapes above all the way round keeps its cut outline, with a note.
+ * shapes above all the way round keeps its cut outline, with a note. Null
+ * once it has drawn more than `most` segments, counted before lines of one
+ * run are joined.
  */
-export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, notes: StackNote[]): { contours: Contour[]; pieces: Contour[] } {
+function stackEach(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, notes: StackNote[], most = Infinity): { contours: Contour[]; pieces: Contour[] } | null {
   const otherOf = (u: ChainUse) => (u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left);
   const contours: Contour[] = [];
   const pieces: Contour[] = [];
   const own: Contour[] = [];
-  r.edges = fittedEdges(r, g, drawn, covered);
   const runs = sharedParts(r, g, drawn, covered);
   let next = 0;
+  /** Whether what it has drawn, with `drawings` of the loop it is on, takes more than `most` segments. */
+  const over = (drawings: ChainDrawing[]) => pointsIn(contours) + pointsIn(own) + drawings.reduce((n, d) => n + d.segs.length, 0) > most;
   for (const loop of g.outlines.get(r.label) ?? []) {
+    if (over([])) return null;
     const shared = loop.map((u) => covered(otherOf(u)));
     if (!shared.some(Boolean) || shared.every(Boolean)) {
       if (shared.every(Boolean)) notes.push({ label: r.label, reason: 'a loop it shares with shapes above all the way round keeps its cut outline' });
@@ -468,19 +510,19 @@ export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], co
       const parts = runs[next++]!;
       const after = orient(drawn[loop[(start + i) % loop.length]!.chain]!, loop[(start + i) % loop.length]!.reversed);
       const before = drawings[drawings.length - 1]!;
-      parts.forEach((part, k) => {
-        if (!part.straight) {
-          drawings.push(offsetRun(part.drawing, r, pieces));
-          return;
+      for (const [k, part] of parts.entries()) {
+        if (over(drawings)) return null;
+        if (!part.straight) drawings.push(offsetRun(part.drawing, r, pieces));
+        else {
+          drawings.push(part.drawing);
+          // Its way in and out may start on the stretches either side, so it covers where they meet.
+          const prev = alongDrawing(parts[k - 1]?.drawing ?? before, STACK.STEP);
+          const next = alongDrawing(parts[k + 1]?.drawing ?? after, STACK.STEP);
+          const core = alongDrawing(part.drawing, STACK.STEP);
+          const lead = prev.slice(Math.max(0, prev.length - 1 - LEAD), -1);
+          own.push(...runPieces([...lead, ...core, ...next.slice(1, 1 + LEAD)], lead.length, lead.length + core.length - 1, r));
         }
-        drawings.push(part.drawing);
-        // Its way in and out may start on the stretches either side, so it covers where they meet.
-        const prev = alongDrawing(parts[k - 1]?.drawing ?? before, STACK.STEP);
-        const next = alongDrawing(parts[k + 1]?.drawing ?? after, STACK.STEP);
-        const core = alongDrawing(part.drawing, STACK.STEP);
-        const lead = prev.slice(Math.max(0, prev.length - 1 - LEAD), -1);
-        own.push(...runPieces([...lead, ...core, ...next.slice(1, 1 + LEAD)], lead.length, lead.length + core.length - 1, r));
-      });
+      }
     }
     contours.push(assembleDrawn(drawings));
   }
@@ -1179,4 +1221,539 @@ function pointOn(at: Point, s: Segment, t: number): Point {
     if (c) return pointOnCenterArc(c, c.startAngle + c.sweepAngle * t);
   }
   return { x: at.x + (s.to.x - at.x) * t, y: at.y + (s.to.y - at.y) * t };
+}
+
+/** Whether a loop of a shape's outline is a hole in it: the shape on its right, it runs anticlockwise on screen (y down). */
+function isHole(g: BoundaryGraph, loop: ChainUse[]): boolean {
+  let area = 0;
+  for (const u of loop) {
+    const pts = cornersOf(g.chains[u.chain]!, u.reversed);
+    for (let i = 0; i + 1 < pts.length; i++) area += pts[i]!.x * pts[i + 1]!.y - pts[i + 1]!.x * pts[i]!.y;
+    const c = g.chains[u.chain]!;
+    if (c.closed && pts.length) area += pts[pts.length - 1]!.x * pts[0]!.y - pts[0]!.x * pts[pts.length - 1]!.y;
+  }
+  return area < 0;
+}
+
+/** Label px at most a new edge may lie inside where the shape may reach past a corner it skips, so it takes few lines. */
+const HOLE_SLACK = 3;
+/** Label px from each end of a new edge in which its lines may cross pixels the shapes above don't hide, as it leaves its own outline. */
+const ENDS = 2.5;
+/** How many corners past the last one a line may reach that a new edge's lines look ahead. */
+const LOOKAHEAD = 12;
+/** A new edge's line turning more than this (radians) from the one before skips the corner between them where it may. */
+const SHARP_TURN = (120 * Math.PI) / 180;
+/** Label px from a new edge's ends in which it may cross where the shape's room falls to none, leaving its own outline. */
+const END_FREE = 3;
+/** Label px from an anchor point of its own outline within which a shape's outline leaves it there. */
+const SNAP = STACK.RUN_END;
+
+/** A closed contour's segments run the other way, from its start. */
+function reverseContour(c: Contour): Segment[] {
+  const ends = [c.start, ...c.segments.map((s) => s.to)];
+  if (dist(ends[ends.length - 1]!, c.start) > 1e-9) {
+    ends.push(c.start);
+  }
+  const segs = [...c.segments];
+  if (segs.length + 1 < ends.length) segs.push({ kind: 'line', to: c.start });
+  const out: Segment[] = [];
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const s = segs[i]!;
+    const to = ends[i]!;
+    out.push(s.kind === 'line' ? { kind: 'line', to } : s.kind === 'cubic' ? { kind: 'cubic', c1: s.c2, c2: s.c1, to } : { ...s, sweep: !s.sweep, to });
+  }
+  return out;
+}
+
+/** The shape's drawing of one loop from place a to place b, through the uses between, in order, each segment with the run it draws, if any. */
+function drawnBetween(uses: ChainDrawing[], a: { use: number; place: Place }, b: { use: number; place: Place }): Drawn[] {
+  const part = (d: ChainDrawing, p: Place, q: Place): Drawn[] => {
+    if (q.seg < p.seg || (q.seg === p.seg && q.t <= p.t)) return [];
+    const out: Drawn[] = [];
+    for (let i = p.seg; i <= q.seg; i++) {
+      const t0 = i === p.seg ? p.t : 0;
+      const t1 = i === q.seg ? q.t : 1;
+      if (t1 - t0 <= 1e-9) continue;
+      const [seg] = between(d, { seg: i, t: t0 }, { seg: i, t: t1 });
+      if (seg) out.push({ seg, line: d.segs[i]!.line });
+    }
+    return out;
+  };
+  const endOf = (d: ChainDrawing): Place => ({ seg: d.segs.length - 1, t: 1 });
+  if (a.use === b.use && (a.place.seg < b.place.seg || (a.place.seg === b.place.seg && a.place.t <= b.place.t))) return part(uses[a.use]!, a.place, b.place);
+  const out: Drawn[] = [...part(uses[a.use]!, a.place, endOf(uses[a.use]!))];
+  for (let u = (a.use + 1) % uses.length; u !== b.use; u = (u + 1) % uses.length) out.push(...uses[u]!.segs);
+  out.push(...part(uses[b.use]!, { seg: 0, t: 0 }, b.place));
+  return out;
+}
+
+/**
+ * Where a new edge of what a shape covers, from p0, fails: a point beyond
+ * END_FREE of its ends not over a shape above where the shape may reach (the
+ * room, or its margins' slack, onHiding), a point on a pixel's edge counting
+ * by the pixels it touches, or not clear of their fitted far edges at the
+ * fine sizes (clearOfEdges); an anchor point on a straight run the measuring
+ * tools read; or a segment lying along a circle they read, which they would
+ * read as drawing that circle without an arc. Null where none.
+ */
+function underFault(r: Reach, p0: Point, segs: Segment[], reach: Uint8Array): Point | null {
+  const p1 = segs.length ? segs[segs.length - 1]!.to : p0;
+  /** Whether the pixel at (x, y), map px, lies over a shape above where the shape may reach. */
+  const hiddenAt = (x: number, y: number, q: Point) => {
+    const px = Math.floor(x) - r.x0;
+    const py = Math.floor(y) - r.y0;
+    if (px < 0 || py < 0 || px >= r.w || py >= r.h) return false;
+    const k = py * r.w + px;
+    return r.kind[k] === 2 && (reach[k] === 1 || onHiding(r, q));
+  };
+  const E = 1e-6;
+  let at = p0;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i]!;
+    if (i > 0 && !offRuns(r, at)) return at;
+    const steps = Math.max(1, Math.ceil(approxLength(at, s) / 0.25));
+    let along = 0;
+    for (let k = 0; k <= steps; k++) {
+      const q = pointOn(at, s, k / steps);
+      if (r.runs.circles.some(({ c, r: radius }) => Math.abs(dist(q, c) - radius) <= r.runs.band + RUN_SLACK)) along++;
+      if (dist(q, p0) < END_FREE || dist(q, p1) < END_FREE) continue;
+      if (![[0, 0], [E, E], [-E, E], [E, -E], [-E, -E]].some(([dx, dy]) => hiddenAt(q.x + dx!, q.y + dy!, q))) return q;
+      if (kindAt(r, q) === 2 && !clearOfEdges(r, q)) return q;
+    }
+    if (along >= LINE_SHARE * (steps + 1)) return pointOn(at, s, 0.5);
+    at = s.to;
+  }
+  return null;
+}
+
+/**
+ * Leaves out of `reach` its pixels within a straight run's band beside a
+ * line of the fit that draws one, where it doesn't reach across the band
+ * along the line's normal; then what that cuts off from the shape's own
+ * pixels.
+ */
+function thinAlongRuns(r: Reach, reach: Uint8Array): void {
+  const { w, h, x0, y0 } = r;
+  const band = STACK.LINE_BAND + 0.5;
+  let dropped = false;
+  for (const l of r.lines) {
+    const len = dist(l.a, l.b);
+    if (!len) continue;
+    const ux = (l.b.x - l.a.x) / len;
+    const uy = (l.b.y - l.a.y) / len;
+    const xa = Math.max(0, Math.floor(Math.min(l.a.x, l.b.x) - band) - x0);
+    const xb = Math.min(w - 1, Math.ceil(Math.max(l.a.x, l.b.x) + band) - x0);
+    const ya = Math.max(0, Math.floor(Math.min(l.a.y, l.b.y) - band) - y0);
+    const yb = Math.min(h - 1, Math.ceil(Math.max(l.a.y, l.b.y) + band) - y0);
+    for (let y = ya; y <= yb; y++) {
+      for (let x = xa; x <= xb; x++) {
+        const k = y * w + x;
+        if (!reach[k]) continue;
+        const px = x + x0 + 0.5 - l.a.x;
+        const py = y + y0 + 0.5 - l.a.y;
+        const t = px * ux + py * uy;
+        const across = px * uy - py * ux;
+        // Near its ends, where a corner turns, the measuring tools read no anchor point.
+        if (t < STACK.RUN_END || t > len - STACK.RUN_END || Math.abs(across) > band) continue;
+        // Out across the band, away from the line, either side of it: the fit's line may lie a pixel off the map's edge.
+        const across2 = (sgn: number) => {
+          const qx = Math.floor(l.a.x + ux * t + uy * sgn * (band + 1)) - x0;
+          const qy = Math.floor(l.a.y + uy * t - ux * sgn * (band + 1)) - y0;
+          return qx >= 0 && qy >= 0 && qx < w && qy < h && reach[qy * w + qx] === 1;
+        };
+        if (!across2(1) && !across2(-1)) {
+          reach[k] = 0;
+          dropped = true;
+        }
+      }
+    }
+  }
+  if (dropped) keepConnected(r, reach);
+}
+
+/** Where a corner of the shape's outline lies: which loop, and which use of that loop starts at it or runs through it. */
+interface CornerAt {
+  loop: number;
+  use: number;
+}
+
+/** A place on the shape's drawing: which loop, which use of it, where along that use, and the point there. */
+interface PlaceAt extends CornerAt {
+  place: Place;
+  p: Point;
+}
+
+/**
+ * Shape `r.label` stacked as everything it may cover, in map pixels: its own
+ * pixels and, under the shapes above it that hide it, every pixel it may
+ * reach from them (the reach's room); and all of a hole of it that holds only
+ * shapes above that hide it. Its outlines run along its own fitted
+ * boundaries wherever those bound that, and under the shapes above in few
+ * lines just inside where it may reach (regionEdge), so a shape under
+ * others keeps no hole for each and no specks, and puts no curve or anchor
+ * point on a straight run. `pieces` is what it gains, on its own. Null where
+ * that can't be drawn cleanly; stackShape then carries it on boundary by
+ * boundary.
+ */
+function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean): { contours: Contour[]; pieces: Contour[] } | null {
+  const { x0, y0, w, h } = r;
+  const loops = g.outlines.get(r.label) ?? [];
+  // Each loop's corners, and where each lies.
+  const cornersAt = new Map<string, CornerAt[]>();
+  loops.forEach((loop, li) => {
+    loop.forEach((u, ui) => {
+      const c = g.chains[u.chain]!;
+      const pts = cornersOf(c, u.reversed);
+      for (const p of c.closed ? pts : pts.slice(0, -1)) {
+        const key = `${p.x},${p.y}`;
+        const at = cornersAt.get(key);
+        if (at) at.push({ loop: li, use: ui });
+        else cornersAt.set(key, [{ loop: li, use: ui }]);
+      }
+    });
+  });
+  // Where it may reach, from its own pixels.
+  const reach = new Uint8Array(w * h);
+  for (let k = 0; k < reach.length; k++) if (r.kind[k] === 2 && room(r, k) >= 0) reach[k] = 1;
+  keepConnected(r, reach);
+  // A hole holding only shapes above that hide it, and specks of the shape, is covered whole: under them nothing of it shows.
+  for (const loop of loops) {
+    if (!loop.some((u) => covered(u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left)) || !isHole(g, loop)) continue;
+    const inside = new Uint8Array(w * h);
+    fillPolygon(
+      loop.flatMap((u) => cornersOf(g.chains[u.chain]!, u.reversed)),
+      r,
+      inside,
+    );
+    let only = true;
+    for (let k = 0; k < inside.length && only; k++) if (inside[k] && r.kind[k] !== 2 && r.kind[k] !== 1) only = false;
+    if (only) for (let k = 0; k < inside.length; k++) if (inside[k]) reach[k] = 1;
+  }
+  // Beside a straight run's line, where it reaches less than across the line's band, it doesn't: a new edge there would lie along the run.
+  thinAlongRuns(r, reach);
+  // Without spurs a pixel wide, which its new edges would have to go out to and back from.
+  openReach(r, reach);
+  // What its outlines part: 2 its own pixels, 3 where it reaches, 1 the rest.
+  const parts = new Uint8Array(w * h);
+  for (let k = 0; k < parts.length; k++) parts[k] = r.kind[k] === 1 ? 2 : reach[k] ? 3 : 1;
+  const pg = boundaryGraph(parts, w, h);
+  // Each loop's drawing, use by use, and points along each, made when first needed.
+  const usesOf = new Map<number, { uses: ChainDrawing[]; along: RunPoint[][] }>();
+  const drawingOf = (li: number) => {
+    let d = usesOf.get(li);
+    if (!d) {
+      const uses = loops[li]!.map((u) => orient(drawn[u.chain]!, u.reversed));
+      d = { uses, along: uses.map((x) => alongDrawing(x, 0.25)) };
+      usesOf.set(li, d);
+    }
+    return d;
+  };
+  /** The place on the shape's drawing nearest a corner of its outline, on the loop given or any. */
+  const placeOf = (p: Point, loop?: number): { loop: number; use: number; place: Place; p: Point } | null => {
+    const at = (cornersAt.get(`${p.x},${p.y}`) ?? []).filter((c) => loop === undefined || c.loop === loop);
+    let best: { loop: number; use: number; place: Place; p: Point } | null = null;
+    let bestD = Infinity;
+    for (const c of at) {
+      const { along } = drawingOf(c.loop);
+      const n = along.length;
+      // The corner's use, or the one before where it is that use's first corner.
+      for (const u of [c.use, (c.use + n - 1) % n]) {
+        for (const q of along[u]!) {
+          const d = dist(q.p, p);
+          if (d < bestD) {
+            bestD = d;
+            best = { loop: c.loop, use: u, place: q.place, p: q.p };
+          }
+        }
+      }
+    }
+    if (!best) return best;
+    // Near an anchor point of its own outline, where the sliver of a curve between would lie along a straight run's line, at that point.
+    const d = drawingOf(best.loop).uses[best.use]!;
+    const seg = d.segs[best.place.seg]!.seg;
+    const from = best.place.seg > 0 ? d.segs[best.place.seg - 1]!.seg.to : d.start;
+    if (seg.kind === 'cubic') {
+      const sliver = (t0: number, t1: number) => {
+        let on = 0;
+        for (let k = 0; k <= 8; k++) if (r.lines.some((l) => nearLine(pointOn(from, seg, t0 + ((t1 - t0) * k) / 8), l))) on++;
+        return on >= LINE_SHARE * 9;
+      };
+      if (dist(best.p, from) < SNAP && sliver(0, best.place.t)) best = { ...best, place: { seg: best.place.seg, t: 0 }, p: from };
+      else if (dist(best.p, seg.to) < SNAP && sliver(best.place.t, 1)) best = { ...best, place: { seg: best.place.seg, t: 1 }, p: seg.to };
+    }
+    return best;
+  };
+  const contours: Contour[] = [];
+  // Each new edge, from where it leaves the shape's own outline to where it meets it again; and the loops its outlines run along anywhere.
+  const edges: { from: PlaceAt; to: PlaceAt; segs: Segment[] }[] = [];
+  const rimmed = new Set<number>();
+  for (const kl of pg.outlines.get(1) ?? []) {
+    // Run with what the shape covers on the right.
+    const rev = [...kl].reverse().map((u) => ({ chain: u.chain, reversed: !u.reversed }));
+    const stretches: { other: number; closed: boolean; pts: Point[] }[] = [];
+    for (const u of rev) {
+      const c = pg.chains[u.chain]!;
+      const st = { other: u.reversed ? c.left : c.right, closed: c.closed, pts: cornersOf(c, u.reversed).map((p) => ({ x: p.x + x0, y: p.y + y0 })) };
+      // Stretches of one kind that follow on, where reach or its own pixels touch only diagonally, are one.
+      const last = stretches[stretches.length - 1];
+      if (last && last.other === st.other && !st.closed) last.pts.push(...st.pts.slice(1));
+      else stretches.push(st);
+    }
+    if (stretches.length > 1 && stretches[0]!.other === stretches[stretches.length - 1]!.other) {
+      const last = stretches.pop()!;
+      stretches[0]!.pts = [...last.pts, ...stretches[0]!.pts.slice(1)];
+    }
+    if (stretches.every((st) => st.other !== 2 && st.other !== 3)) continue;
+    if (stretches.some((st) => st.other !== 2 && st.other !== 3)) return null;
+    if (stretches.every((st) => st.other === 2)) {
+      // Its own outline, as fitted.
+      const first = placeOf(stretches[0]!.pts[0]!);
+      if (!first) return null;
+      const loop = loops[first.loop]!;
+      if (stretches.reduce((m, st) => m + st.pts.length - (st.closed ? 0 : 1), 0) !== loop.reduce((m, u) => m + g.chains[u.chain]!.corners.length - (g.chains[u.chain]!.closed ? 0 : 1), 0)) return null;
+      contours.push(assemble(loop, drawn));
+      rimmed.add(first.loop);
+      continue;
+    }
+    if (stretches.some((st) => st.closed)) return null;
+    const n = stretches.length;
+    const firstRim = stretches.findIndex((st) => st.other === 2);
+    // Wholly under the shapes above: a hole of what it covers that its own outline nowhere bounds.
+    if (firstRim < 0) return null;
+    const pieces: Drawn[] = [];
+    let start: Point | null = null;
+    let at: Point | null = null;
+    let left: PlaceAt | null = null;
+    for (let k = 0; k < n; k++) {
+      const i = (firstRim + k) % n;
+      const st = stretches[i]!;
+      if (st.other === 2) {
+        const a = placeOf(st.pts[0]!);
+        const b = a && placeOf(st.pts[st.pts.length - 1]!, a.loop);
+        if (!a || !b) return null;
+        if (!start) start = a.p;
+        else if (!at || dist(at, a.p) > 1e-9) return null;
+        // Where it leaves its own outline on a straight run, the shape above's line draws on across it.
+        if (k > 0 && !offRuns(r, a.p) && !onSharedLine(r, g, drawn, covered, a.p)) return null;
+        if (!offRuns(r, b.p) && !onSharedLine(r, g, drawn, covered, b.p)) return null;
+        const { uses } = drawingOf(a.loop);
+        pieces.push(...drawnBetween(uses, a, b));
+        at = b.p;
+        left = b;
+        rimmed.add(a.loop);
+        continue;
+      }
+      const next = stretches[(i + 1) % n]!;
+      const meets = placeOf(next.pts[0]!);
+      if (!at || !left || !meets) return null;
+      const edge = regionEdge(r, st.pts, reach, at, meets.p);
+      if (!edge) return null;
+      pieces.push(...edge.map((seg) => ({ seg, line: -1 })));
+      edges.push({ from: left, to: meets, segs: edge });
+      at = meets.p;
+    }
+    if (!start || !at || dist(at, start) > 1e-6) return null;
+    const contour = assembleDrawn([{ start, segs: pieces }]);
+    contour.segments = withoutTiny(contour.start, contour.segments);
+    if (crossesItself(contour.start, contour.segments)) return null;
+    contours.push(contour);
+  }
+  if (!contours.length) return null;
+  // What it gains on its own: what it covers, less its own outlines. Where its outlines follow its own, neither is drawn here, so
+  // nothing of it lies along an edge that shows: each new edge, then back along its own outline, under the shapes above, to where
+  // the edge before it on that loop left it.
+  const along = (x: PlaceAt) => x.place.seg + x.place.t + drawingOf(x.loop).uses.slice(0, x.use).reduce((m, d) => m + d.segs.length, 0);
+  const pieces: Contour[] = [];
+  const done = new Set<number>();
+  for (let e0 = 0; e0 < edges.length; e0++) {
+    const start = edges[e0]!.from.p;
+    const segs: Segment[] = [];
+    let e = e0;
+    while (!done.has(e)) {
+      done.add(e);
+      const { to, segs: edge } = edges[e]!;
+      segs.push(...edge);
+      const { uses } = drawingOf(to.loop);
+      const n = uses.reduce((m, d) => m + d.segs.length, 0);
+      let back = -1;
+      let backBy = Infinity;
+      edges.forEach((x, k) => {
+        if (x.from.loop !== to.loop) return;
+        const by = (((along(to) - along(x.from)) % n) + n) % n;
+        if (by < backBy) [back, backBy] = [k, by];
+      });
+      if (back < 0) return null;
+      const from = edges[back]!.from;
+      if (backBy > 1e-9) segs.push(...orient({ start: from.p, segs: drawnBetween(uses, from, to) }, true).segs.map((d) => d.seg));
+      if (dist(segs[segs.length - 1]!.to, from.p) > 1e-9) segs.push({ kind: 'line', to: from.p });
+      e = back;
+    }
+    // Each edge is on one piece: a walk from one already drawn draws nothing; one that ends on another piece's edge can't be drawn.
+    if (segs.length && e !== e0) return null;
+    if (segs.length) pieces.push({ start, segments: segs, closed: true });
+  }
+  // A loop of its own its outlines nowhere run along, a hole it fills or a part of it wholly under the shapes above, bounds what it gains, run the other way.
+  loops.forEach((loop, li) => {
+    if (rimmed.has(li)) return;
+    const c = assemble(loop, drawn);
+    pieces.push({ start: c.start, segments: reverseContour(c), closed: true });
+  });
+  return { contours, pieces };
+}
+
+/**
+ * Whether point p lies on a line of a straight run that a boundary the shape
+ * shares with a shape above draws, away from that line's ends: the shape
+ * above draws the run on across p, so an outline leaving the run there only
+ * touches it, as a corner does.
+ */
+function onSharedLine(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, p: Point): boolean {
+  for (let c = 0; c < g.chains.length; c++) {
+    const ch = g.chains[c]!;
+    const shared = (ch.left === r.label && covered(ch.right)) || (ch.right === r.label && covered(ch.left));
+    if (!shared) continue;
+    let at = drawn[c]!.start;
+    for (const x of drawn[c]!.segs) {
+      if (x.seg.kind === 'line' && x.line >= 0 && toSegment(p, at, x.seg.to) < 0.5 && dist(p, at) > STACK.LINE_BAND && dist(p, x.seg.to) > STACK.LINE_BAND) return true;
+      at = x.seg.to;
+    }
+  }
+  return false;
+}
+
+/**
+ * A new edge of what a shape covers, under the shapes above, from p0 to p1,
+ * along the pixel edges `pts` between where it may reach (on their right)
+ * and where not: lines from corner to corner of those pixel edges, each as
+ * long as it may be, that pass on the side where it reaches of every corner
+ * they skip, no further than HOLE_SLACK from it, over pixels of the shapes
+ * above; a corner where it would turn back sharply is skipped where it may
+ * be. So it lies wholly where the shape may reach. Null where underFault
+ * finds a fault in it.
+ */
+function regionEdge(r: Reach, pts: Point[], reach: Uint8Array, p0: Point, p1: Point): Segment[] | null {
+  const V = [p0, ...pts.slice(1, -1), p1];
+  const lineOk = (a: Point, b: Point, i: number, j: number) => {
+    const len = dist(a, b);
+    if (len < 1e-9) return false;
+    for (let k = i + 1; k < j; k++) {
+      const m = V[k]!;
+      const across = ((b.x - a.x) * (m.y - a.y) - (b.y - a.y) * (m.x - a.x)) / len;
+      // The corner skipped lies on the line or on the side where it may not reach, within the slack.
+      if (across > 1e-6 || -across > HOLE_SLACK) return false;
+    }
+    // Over pixels of the shapes above, where it reaches and clear of their fitted far edges, but where it leaves its own outline.
+    const n = Math.max(1, Math.ceil(len / 0.5));
+    for (let k = 1; k < n; k++) {
+      const q = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
+      if (dist(q, p0) < ENDS || dist(q, p1) < ENDS) continue;
+      const x = Math.floor(q.x) - r.x0;
+      const y = Math.floor(q.y) - r.y0;
+      if (x < 0 || y < 0 || x >= r.w || y >= r.h) return false;
+      const kk = y * r.w + x;
+      if (r.kind[kk] !== 2 || (!reach[kk] && !onHiding(r, q)) || !clearOfEdges(r, q)) return false;
+    }
+    return true;
+  };
+  // The corners it runs through, by index: from each, the furthest it may reach in one line.
+  const via: number[] = [0];
+  let i = 0;
+  while (i < V.length - 1) {
+    let best = i + 1;
+    for (let j = i + 2; j < V.length && j - best <= LOOKAHEAD; j++) if (lineOk(V[i]!, V[j]!, i, j)) best = j;
+    via.push(best);
+    i = best;
+  }
+  // A corner where it would turn back sharply, as a step a pixel wide can make it, is skipped where it may be.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let k = 1; k + 1 < via.length; k++) {
+      const a = V[via[k - 1]!]!;
+      const b = V[via[k]!]!;
+      const c = V[via[k + 1]!]!;
+      const u = unit({ x: b.x - a.x, y: b.y - a.y });
+      const v = unit({ x: c.x - b.x, y: c.y - b.y });
+      if (u.x * v.x + u.y * v.y > Math.cos(SHARP_TURN)) continue;
+      if (lineOk(a, c, via[k - 1]!, via[k + 1]!)) {
+        via.splice(k, 1);
+        changed = true;
+        break;
+      }
+      // Else through another corner between, where it turns least.
+      let best = -1;
+      let bestCos = u.x * v.x + u.y * v.y;
+      for (let m = via[k - 1]! + 1; m < via[k + 1]!; m++) {
+        if (m === via[k]) continue;
+        const q = V[m]!;
+        const u2 = unit({ x: q.x - a.x, y: q.y - a.y });
+        const v2 = unit({ x: c.x - q.x, y: c.y - q.y });
+        const cos = u2.x * v2.x + u2.y * v2.y;
+        if (cos > bestCos && lineOk(a, q, via[k - 1]!, m) && lineOk(q, c, m, via[k + 1]!)) {
+          best = m;
+          bestCos = cos;
+        }
+      }
+      if (best >= 0) {
+        via[k] = best;
+        changed = true;
+        break;
+      }
+    }
+  }
+  const out: Segment[] = via.slice(1).map((k) => ({ kind: 'line' as const, to: V[k]! }));
+  return underFault(r, p0, out, reach) ? null : out;
+}
+
+/**
+ * Leaves out of `reach` each pixel that, with its own pixels counted in, has
+ * no 2 × 2 block of them round it: spurs and threads a pixel wide. What that
+ * cuts off from the shape's own pixels goes too.
+ */
+function openReach(r: Reach, reach: Uint8Array): void {
+  const { w, h } = r;
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && (reach[y * w + x] === 1 || r.kind[y * w + x] === 1);
+  const drop: number[] = [];
+  for (let k = 0; k < reach.length; k++) {
+    if (!reach[k]) continue;
+    const x = k % w;
+    const y = (k - x) / w;
+    let block = false;
+    for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+      if (on(x + dx!, y + dy!) && on(x + dx! + 1, y + dy!) && on(x + dx!, y + dy! + 1) && on(x + dx! + 1, y + dy! + 1)) {
+        block = true;
+        break;
+      }
+    }
+    if (!block) drop.push(k);
+  }
+  if (!drop.length) return;
+  for (const k of drop) reach[k] = 0;
+  keepConnected(r, reach);
+}
+
+/** Leaves out of `reach` what no longer connects to shape `r.label`'s own pixels, edge to edge. */
+function keepConnected(r: Reach, reach: Uint8Array): void {
+  const { w, h } = r;
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let k = 0; k < reach.length; k++) {
+    if (!reach[k]) continue;
+    const x = k % w;
+    const y = (k - x) / w;
+    if ((x > 0 && r.kind[k - 1] === 1) || (x + 1 < w && r.kind[k + 1] === 1) || (y > 0 && r.kind[k - w] === 1) || (y + 1 < h && r.kind[k + w] === 1)) {
+      seen[k] = 1;
+      stack.push(k);
+    }
+  }
+  while (stack.length) {
+    const k = stack.pop()!;
+    const x = k % w;
+    const y = (k - x) / w;
+    for (const j of [x > 0 ? k - 1 : -1, x + 1 < w ? k + 1 : -1, y > 0 ? k - w : -1, y + 1 < h ? k + w : -1]) {
+      if (j < 0 || seen[j] || !reach[j]) continue;
+      seen[j] = 1;
+      stack.push(j);
+    }
+  }
+  for (let k = 0; k < reach.length; k++) if (reach[k] && !seen[k]) reach[k] = 0;
 }
