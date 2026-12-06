@@ -228,8 +228,11 @@ frame.
 - **Straight runs** are stretches at least 80 px long that stay within 2 px of
   their best-fit line and bow less than a circle of radius 1,500 px would
   over that length (phase 0's `straightRuns`). A segment draws a run when at
-  least half of it lies within 2 px of the run's line, between its ends. The
-  run's segment is the one that draws most of it. A run passes when the
+  least half of it lies within 2 px of the run's line, between its ends, or
+  when it covers at least half of the run: the search goes greedily from one
+  point and can report one straight edge as two runs, and a line drawn along
+  the whole edge draws both. The run's segment is the one that draws most of
+  it. A run passes when the
   segments drawing it are all straight (lines, or a rectangle's sides), the
   run's segment alone draws at least 90% of it, and no anchor point within
   2 px of the line between its ends breaks it. An anchor breaks the run in
@@ -241,7 +244,15 @@ frame.
   doesn't break the run when the run's segment draws straight across it
   (`cornersTouching` counts them). A shape whose outline leaves the run and
   comes back, as an arch standing on two feet does, touches it at corners.
-  Anchors within 6 px of an end belong to the corner.
+  Anchors within 6 px of an end belong to the corner. So does one further
+  in where the run's segment ends and the outline turns off the run, when
+  the segment on its other side leaves the run's band no nearer it than the
+  run's reported end lies: past a corner that turns little, the next side
+  stays within the band for some way (about 2 / sin of the turn), and the
+  search's run takes it in. The band is taken half a pixel wider there, as
+  far as the map's outline can lie off the edge it follows. A piece drawn
+  almost in line with the run never leaves the band, and a corner drawn
+  short of where the edge turns leaves it too soon, so each still breaks it.
 - **Circles** are whole outlines within 2 px of a circle of radius 10 px or
   more. A circle passes when the result draws it with arcs only (a circle or
   round ellipse shape, or a path's arcs), at most four per shape, covering at

@@ -81,6 +81,59 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(report.pass).toBe(false);
   });
 
+  it('passes both runs of a straight edge the search reports as two, drawn as one line, and fails them drawn as two lines with an anchor between', async () => {
+    // A wide bar: its top edge runs 1,200 px.
+    const doc = logo(1400, 1400, [shape('bar', 1, { kind: 'rect', x: 100, y: 600, width: 1200, height: 300, rotation: 0 }, solid(200, 0, 0), 1)]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const top = checkRealGeometry(doc, labels).straightRuns.filter((r) => Math.abs(r.from.y - r.to.y) < 2).sort((a, b) => a.from.y - b.from.y)[0]!;
+    // The search reports that edge as two runs, a long one and one a quarter as long, as it can where it starts partway along an edge.
+    const edge = fitLine([top.from, top.to]);
+    const [a, b] = [along(edge, top.from), along(edge, top.to)].sort((p, q) => p - q) as [number, number];
+    const cut = a + 0.8 * (b - a);
+    const runs = [
+      { line: edge, t0: a, t1: cut },
+      { line: edge, t0: cut, t1: b },
+    ];
+    // Drawn as one line, both pass: the line covers the short run whole, though most of it lies off that run.
+    const whole = checkFeatures(doc, labels, { runs, circles: [] });
+    expect(whole.straightRuns.map((r) => [r.pass, r.segmentKinds, r.coverage, r.anchorsInside])).toEqual([
+      [true, ['line'], 1, 0],
+      [true, ['line'], 1, 0],
+    ]);
+    // Drawn as two lines with an anchor between them, part-way along the long run, that run fails, however long each line is.
+    const twice = structuredClone(doc);
+    twice.shapes[0]!.geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [{ start: { x: 100, y: 600 }, segments: [line(700, 600), line(1300, 600), line(1300, 900), line(100, 900)], closed: true }],
+    };
+    const split = checkFeatures(twice, labels, { runs, circles: [] });
+    expect(split.straightRuns[0]!.anchorsInside).toBe(1);
+    expect(split.straightRuns[0]!.pass).toBe(false);
+    expect(split.pass).toBe(false);
+  });
+
+  it.each([
+    ['passes a run ending at a corner that turns 12°, drawn where the drawing has it', [line(900, 600)], true],
+    ['fails a run drawn as a long line and a short piece almost in line with it at its end', [line(870, 600), line(900, 601.5)], false],
+    ['fails a run whose corner is drawn short of where the edge turns', [line(885, 600)], false],
+  ])('%s', async (_, top, pass) => {
+    // A slab whose flat top turns down 12° at x = 900: past the corner the next side stays within the band
+    // for about 2 / sin 12° px, so the search reports the top's run ending that far past it.
+    const corner = (segments: Segment[]): Geometry => ({
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [{ start: { x: 100, y: 600 }, segments: [...segments, line(1300, 600 + 400 * Math.tan((12 * Math.PI) / 180)), line(1300, 900), line(100, 900)], closed: true }],
+    });
+    const doc = logo(1400, 1400, [shape('slab', 1, corner([line(900, 600)]), solid(200, 0, 0), 1)]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const result = structuredClone(doc);
+    result.shapes[0]!.geometry = corner(top);
+    const run = checkRealGeometry(result, labels).straightRuns.filter((r) => Math.abs(r.from.y - r.to.y) < 2).sort((a, b) => a.from.y - b.from.y)[0]!;
+    expect(run.pass).toBe(pass);
+    expect(run.anchorsInside > 0).toBe(!pass);
+  });
+
   it('checks runs and circles found some other way with the same checks', async () => {
     const doc = reference();
     const labels = await drawLabels(doc, 1400, 1400);

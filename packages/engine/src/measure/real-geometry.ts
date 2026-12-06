@@ -16,7 +16,15 @@ export const REAL_GEOMETRY = {
   BAND: 2,
   /** px: anchors this close to a run's ends belong to its corners, not to the run (phase 0's value). */
   END_MARGIN: 6,
-  /** Share of a segment's length that must lie on a run or circle for the segment to count as drawing it. */
+  /**
+   * px: how far a point of the map's outline can lie off the edge it follows,
+   * half a pixel's step. A run ends at such a point, so where the segment past
+   * a run's corner leaves the band is taken this much wider (checkRun). On
+   * made-up corners turning 11° to 19°, the run's last point lay up to 0.33 px
+   * further off the run's line than the edge drawn exactly.
+   */
+  OUTLINE_STEP: 0.5,
+  /** Share of a segment's length that must lie on a run or circle for the segment to count as drawing it; a segment that covers this share of a run counts too. */
   ON_SHARE: 0.5,
   /** Share of a run's or circle's length the result must draw. */
   MIN_COVERAGE: 0.9,
@@ -147,11 +155,12 @@ export interface StraightRunCheck {
   to: Point;
   length: number;
   /**
-   * Result anchor points that break the run: on it, away from its ends, and
-   * on the outline of the run's segment (the result segment drawing most of
-   * it), where that segment doesn't draw the run on both sides of them, or
-   * where their own outline carries on along the run on both sides of them.
-   * At each, the run is drawn in two pieces.
+   * Result anchor points that break the run: on it, away from its ends (a
+   * corner its segment ends at, which the search's run takes in past a slight
+   * turn, is one of its ends), and on the outline of the run's segment (the
+   * result segment drawing most of it), where that segment doesn't draw the
+   * run on both sides of them, or where their own outline carries on along
+   * the run on both sides of them. At each, the run is drawn in two pieces.
    */
   anchorsInside: number;
   /**
@@ -186,7 +195,8 @@ export interface RealGeometryReport {
   pass: boolean;
 }
 
-function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Line; t0: number; t1: number }, band: number): boolean {
+/** Whether two runs are one: in line within `band` and 2°, overlapping by more than half the shorter. */
+export function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Line; t0: number; t1: number }, band: number): boolean {
   const cos = Math.abs(a.line.dx * b.line.dx + a.line.dy * b.line.dy);
   if (cos < Math.cos((2 * Math.PI) / 180)) return false;
   const mb = { x: b.line.cx, y: b.line.cy };
@@ -236,6 +246,8 @@ export function outlineFeatures(
 
 /** A result segment drawing a run: whose it is, where along the run it lies, and how much of the run it draws. */
 interface RunPiece {
+  /** The segment's index in the drawing. */
+  seg: number;
   shapeId: string;
   kind: Segment['kind'];
   lo: number;
@@ -250,14 +262,16 @@ function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: 
     const t = along(line, p);
     return Math.abs(across(line, p)) <= g.BAND && t >= t0 - g.BAND && t <= t1 + g.BAND;
   };
-  // The segments that draw the run: at least ON_SHARE of each lies on it.
+  // The segments that draw the run: at least ON_SHARE of each lies on it, or
+  // it covers at least ON_SHARE of the run, as a line drawn along the whole
+  // of a straight edge does a run the search reports as part of that edge.
   // Coverage is counted in 1 px bins between the run's end margins.
   const inner = Math.max(1, Math.ceil(t1 - t0 - 2 * m));
   const pieces: RunPiece[] = [];
   const pieceOf = new Map<number, RunPiece>();
   for (const [i, seg] of drawn.segments.entries()) {
     const ts = seg.samples.filter(onLine).map((p) => along(line, p));
-    if (ts.length < 2 || ts.length < g.ON_SHARE * seg.samples.length) continue;
+    if (ts.length < 2) continue;
     const covered = new Uint8Array(inner);
     let lo = Infinity;
     let hi = -Infinity;
@@ -269,15 +283,46 @@ function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: 
     }
     let c = 0;
     for (const v of covered) c += v;
-    const piece = { shapeId: seg.shapeId, kind: seg.kind, lo, hi, coverage: c / inner };
+    if (ts.length < g.ON_SHARE * seg.samples.length && c / inner < g.ON_SHARE) continue;
+    const piece = { seg: i, shapeId: seg.shapeId, kind: seg.kind, lo, hi, coverage: c / inner };
     pieces.push(piece);
     pieceOf.set(i, piece);
   }
   // #1 asks for one segment per run: the run's segment is the one drawing most of it.
   const own = pieces.reduce<RunPiece | undefined>((best, p) => (!best || p.coverage > best.coverage ? p : best), undefined);
-  const onRun = drawn.anchors.filter(({ at }) => {
-    const t = along(line, at);
-    return Math.abs(across(line, at)) <= g.BAND && t > t0 + m && t < t1 - m;
+  // An anchor where the run's segment ends and the outline turns off the run
+  // is the run's corner, though the search reported the run's end past it:
+  // past a corner that turns little, the next side stays within the band for
+  // some way. It is the corner when the segment on its other side leaves the
+  // band (OUTLINE_STEP wider) no nearer it than the run's reported end lies:
+  // a piece drawn almost in line with the run never leaves it, and a corner
+  // drawn short of where the edge turns leaves it too soon.
+  const isCorner = (a: DrawnAnchor) => {
+    if (!own) return false;
+    const c = drawn.contours[a.contour]!;
+    const n = c.segments.length;
+    const before = a.index > 0 ? c.segments[a.index - 1] : c.closed ? c.segments[n - 1] : undefined;
+    const after = a.index < n ? c.segments[a.index] : undefined;
+    const other = before === own.seg ? after : after === own.seg ? before : undefined;
+    if (other === undefined) return false;
+    // The other segment's samples, from the anchor outward.
+    const s = drawn.segments[other]!.samples;
+    const out = other === after ? s : [...s].reverse();
+    const edge = g.BAND + g.OUTLINE_STEP;
+    for (let i = 1; i < out.length; i++) {
+      const d = Math.abs(across(line, out[i]!));
+      if (d <= edge) continue;
+      // Where it crosses the band's edge, between this sample and the last.
+      const d0 = Math.abs(across(line, out[i - 1]!));
+      const f = d0 < edge ? (edge - d0) / (d - d0) : 0;
+      const leaves = along(line, out[i - 1]!) + f * (along(line, out[i]!) - along(line, out[i - 1]!));
+      return leaves > along(line, a.at) ? t1 <= leaves : t0 >= leaves;
+    }
+    return false;
+  };
+  const onRun = drawn.anchors.filter((a) => {
+    const t = along(line, a.at);
+    return Math.abs(across(line, a.at)) <= g.BAND && t > t0 + m && t < t1 - m && !isCorner(a);
   });
   // Whether an anchor's own outline carries on along the run on both sides
   // of it: the unbroken chain of its contour's segments drawing the run,
