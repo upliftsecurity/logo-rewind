@@ -138,7 +138,23 @@ function solve3(A: number[], b: number[]): [number, number, number] {
  * and take that curve's largest departure from the chord between its ends.
  */
 export function bow(pts: readonly Point[]): { bow: number; length: number } {
-  const L = fitLine(pts);
+  return bowAcross(pts, fitLine(pts));
+}
+
+/** As bow, with the quadratic fitted across a given line. */
+function bowAcross(pts: readonly Point[], L: Line): { bow: number; length: number } {
+  const { fit, tmin, tmax } = quadraticAcross(pts, L);
+  let worst = 0;
+  for (let k = 0; k <= 20; k++) {
+    const tt = tmin + ((tmax - tmin) * k) / 20;
+    const chord = fit(tmin) + ((fit(tmax) - fit(tmin)) * (tt - tmin)) / (tmax - tmin || 1);
+    if (Math.abs(fit(tt) - chord) > Math.abs(worst)) worst = fit(tt) - chord;
+  }
+  return { bow: worst, length: tmax - tmin };
+}
+
+/** The least-squares quadratic across line L through the points: offset across L as a function of position along it, and the points' extent along it. */
+function quadraticAcross(pts: readonly Point[], L: Line): { fit: (t: number) => number; tmin: number; tmax: number } {
   const t = pts.map((p) => along(L, p));
   const r = pts.map((p) => across(L, p));
   const S = [0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -151,16 +167,60 @@ export function bow(pts: readonly Point[]): { bow: number; length: number } {
     }
   }
   const c = solve3(S, B);
-  const tmin = Math.min(...t);
-  const tmax = Math.max(...t);
-  const fit = (tt: number) => c[0] + c[1] * tt + c[2] * tt * tt;
-  let worst = 0;
-  for (let k = 0; k <= 20; k++) {
-    const tt = tmin + ((tmax - tmin) * k) / 20;
-    const chord = fit(tmin) + ((fit(tmax) - fit(tmin)) * (tt - tmin)) / (tmax - tmin || 1);
-    if (Math.abs(fit(tt) - chord) > Math.abs(worst)) worst = fit(tt) - chord;
-  }
-  return { bow: worst, length: tmax - tmin };
+  return { fit: (tt: number) => c[0] + c[1] * tt + c[2] * tt * tt, tmin: Math.min(...t), tmax: Math.max(...t) };
+}
+
+/** The quadratic across a run's line that its points follow, at the run's start, middle and end: the run's own curve. */
+function runCurve(pts: readonly Point[], L: Line): [Point, Point, Point] {
+  const { fit, tmin, tmax } = quadraticAcross(pts, L);
+  const at = (t: number): Point => ({ x: L.cx + L.dx * t + L.nx * fit(t), y: L.cy + L.dy * t + L.ny * fit(t) });
+  return [at(tmin), at((tmin + tmax) / 2), at(tmax)];
+}
+
+/**
+ * px: how far a point lies off a run's own curve (the quadratic through the
+ * curve's three points, across the run's line), at its position along the line.
+ */
+export function offCurve(L: Line, curve: readonly [Point, Point, Point], p: Point): number {
+  const [t0, t1, t2] = curve.map((q) => along(L, q)) as [number, number, number];
+  const [a0, a1, a2] = curve.map((q) => across(L, q)) as [number, number, number];
+  const t = along(L, p);
+  // Lagrange's quadratic through the three points.
+  const q = a0 * (((t - t1) * (t - t2)) / ((t0 - t1) * (t0 - t2))) + a1 * (((t - t0) * (t - t2)) / ((t1 - t0) * (t1 - t2))) + a2 * (((t - t0) * (t - t1)) / ((t2 - t0) * (t2 - t1)));
+  return across(L, p) - q;
+}
+
+/**
+ * Share of a run's length left off each end when its middle's bow is read
+ * (steadyBow). On made-up logos, 10% leaves out the hook where a straight
+ * edge rounds into its corner or runs on into a curve. 20% leaves so short a
+ * middle that small bumps in it read as bows of over 1 px: 2.48 px on an
+ * 86 px run of the knot test logo that bows 0.08 px whole.
+ */
+const MIDDLE_TRIM = 0.1;
+
+/**
+ * px: how far a run's middle stands off the line between its ends, as two
+ * readings agree on it: the bow of the whole run, and the bow of its middle
+ * (MIDDLE_TRIM of its length left off each end), scaled to the run's length
+ * as a circle's sagitta scales, with the square of the length. The smaller of
+ * the two, or 0 where they bow opposite ways, so neither a hook at an end
+ * (which the whole reads as bow) nor a bump in the middle (which the middle
+ * reads as bow) counts (#91).
+ */
+export function steadyBow(pts: readonly Point[]): number {
+  const L = fitLine(pts);
+  const whole = bowAcross(pts, L);
+  const ts = pts.map((p) => along(L, p));
+  const lo = Math.min(...ts);
+  const hi = Math.max(...ts);
+  const trim = MIDDLE_TRIM * (hi - lo);
+  const middle = pts.filter((_, i) => ts[i]! >= lo + trim && ts[i]! <= hi - trim);
+  if (middle.length < 3) return 0;
+  const mid = bowAcross(middle, L);
+  if (!(mid.length > 0)) return 0;
+  const scaled = mid.bow * (whole.length / mid.length) ** 2;
+  return Math.sign(scaled) === Math.sign(whole.bow) ? Math.min(Math.abs(whole.bow), Math.abs(scaled)) : 0;
 }
 
 export const STRAIGHT_RUN = {
@@ -180,6 +240,10 @@ export interface StraightRun {
   /** Extent along the line. */
   t0: number;
   t1: number;
+  /** px: how far its middle stands off the line between its ends (steadyBow). */
+  bow: number;
+  /** Its own curve, the quadratic across its line its points follow, at its start, middle and end. */
+  curve: [Point, Point, Point];
 }
 
 /**
@@ -233,7 +297,7 @@ export function straightRuns(outline: readonly Point[], o = STRAIGHT_RUN): Strai
       if (Math.abs(bw.bow) <= (bw.length * bw.length) / (8 * o.MIN_RADIUS)) {
         const line = fitLine(seg);
         const ts = seg.map((p) => along(line, p));
-        runs.push({ pts: seg, line, t0: Math.min(...ts), t1: Math.max(...ts) });
+        runs.push({ pts: seg, line, t0: Math.min(...ts), t1: Math.max(...ts), bow: steadyBow(seg), curve: runCurve(seg, line) });
       }
     }
     i = j + 1;
@@ -305,11 +369,49 @@ export const CIRCLE = {
   TOLERANCE: 2,
   /** px: smaller round outlines are too small to tell from other shapes. */
   MIN_RADIUS: 10,
+  /**
+   * Share of the way round its circle an outline must go to be one, in
+   * circleBins' bins; the result must draw as much of a circle
+   * (REAL_GEOMETRY.MIN_COVERAGE is this value). A thin strip along part of a
+   * large circle lies within TOLERANCE of it but goes only part of the way
+   * round, so it is no circle (#91).
+   */
+  MIN_COVERAGE: 0.9,
 };
 
-/** The outline as a circle, when every point lies within 2 px of one. */
+/** How many bins a circle's angle is counted in: one per degree, but none shorter than 1 px of the circle. */
+export function circleBins(r: number): number {
+  return Math.max(8, Math.min(360, Math.floor(2 * Math.PI * r)));
+}
+
+/** The bin of `bins` round circle c that point p lies in, seen from its centre. */
+export function circleBin(c: { cx: number; cy: number }, p: Point, bins: number): number {
+  return Math.min(bins - 1, Math.floor(((Math.atan2(p.y - c.cy, p.x - c.cx) + Math.PI) / (2 * Math.PI)) * bins));
+}
+
+/**
+ * The share of circle c's bins a closed outline goes through. Every bin a
+ * step between neighbouring points crosses (the shorter way round) counts, as
+ * outlines along the original's edges are sampled more sparsely than a pixel.
+ */
+function roundShare(outline: readonly Point[], c: Circle): number {
+  const n = circleBins(c.r);
+  const covered = new Uint8Array(n);
+  for (let i = 0; i < outline.length; i++) {
+    const a = circleBin(c, outline[i]!, n);
+    let d = (((circleBin(c, outline[(i + 1) % outline.length]!, n) - a) % n) + n) % n;
+    let step = 1;
+    if (d > n / 2) [d, step] = [n - d, -1];
+    for (let k = 0; k <= d; k++) covered[(((a + step * k) % n) + n) % n] = 1;
+  }
+  let m = 0;
+  for (const v of covered) m += v;
+  return m / n;
+}
+
+/** The closed outline as a circle, when every point lies within TOLERANCE of one and it goes MIN_COVERAGE of the way round it. */
 export function outlineCircle(outline: readonly Point[], o = CIRCLE): Circle | null {
   if (outline.length < 8) return null;
   const c = fitCircle(outline);
-  return c.r >= o.MIN_RADIUS && c.max <= o.TOLERANCE ? c : null;
+  return c.r >= o.MIN_RADIUS && c.max <= o.TOLERANCE && roundShare(outline, c) >= o.MIN_COVERAGE ? c : null;
 }

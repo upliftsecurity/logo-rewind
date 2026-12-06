@@ -1,15 +1,15 @@
 // The umbrella's "uses real geometry" check: every straight run of the
 // original's outlines is drawn by one straight segment with no anchor points
-// between its ends, and every circle by one circle or at most four arcs. The
-// anchors that count are those on the segment drawing the run, and the run
-// must not be split between pieces; another shape's corner touching the run
-// doesn't count (#6).
+// between its ends (or, where it visibly bows, by one curve, #91), and every
+// circle by one circle or at most four arcs. The anchors that count are those
+// on the segment drawing the run, and the run must not be split between
+// pieces; another shape's corner touching the run doesn't count (#6).
 import type { Geometry, LabelLayer, LogoDocument, Point, Segment } from '../model/types.ts';
 import { arcToCenter, geometryTransform, pointOnCenterArc } from '../model/geometry.ts';
 import { multiply } from '../model/matrix.ts';
 import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
 import { frameFromLabels, frameMatrix, labelsOnFrame, type Frame } from './frame.ts';
-import { CIRCLE, STRAIGHT_RUN, across, along, outlineCircle, straightRuns, traceOutlines, type Circle, type Line } from './outline.ts';
+import { CIRCLE, STRAIGHT_RUN, across, along, circleBin, circleBins, offCurve, outlineCircle, straightRuns, traceOutlines, type Circle, type Line } from './outline.ts';
 
 export const REAL_GEOMETRY = {
   /** px: a result segment or anchor this close to a run's line (or a circle) lies on it. */
@@ -26,8 +26,16 @@ export const REAL_GEOMETRY = {
   OUTLINE_STEP: 0.5,
   /** Share of a segment's length that must lie on a run or circle for the segment to count as drawing it; a segment that covers this share of a run counts too. */
   ON_SHARE: 0.5,
-  /** Share of a run's or circle's length the result must draw. */
-  MIN_COVERAGE: 0.9,
+  /** Share of a run's or circle's length the result must draw; an outline that goes less far round its circle is no circle (CIRCLE.MIN_COVERAGE). */
+  MIN_COVERAGE: CIRCLE.MIN_COVERAGE,
+  /**
+   * px: a run visibly bows when its middle stands this far off the line
+   * between its ends (StraightRun.bow), and may then be drawn as one curve:
+   * the smallest offset a drawing at the frame's 1,024 px shows. Under it, a
+   * line strays from the run's outline by under 2/3 px, so a line and a
+   * curve look the same (#91).
+   */
+  VISIBLE_BOW: 1,
   /** Most arcs one element may use for one circle. */
   MAX_ARCS: 4,
 };
@@ -150,10 +158,23 @@ function drawnOnFrame(doc: LogoDocument, f: Frame): Drawn {
   return { segments, anchors, contours };
 }
 
+/** A straight run on the frame: its line, its extent along it, how far it bows and its own curve (StraightRun.bow, .curve). */
+export interface MeasuredRun {
+  line: Line;
+  t0: number;
+  t1: number;
+  bow: number;
+  curve: readonly [Point, Point, Point];
+}
+
 export interface StraightRunCheck {
   from: Point;
   to: Point;
   length: number;
+  /** px: how far its middle stands off the line between its ends; at VISIBLE_BOW or more, one curve may draw it. */
+  bow: number;
+  /** Its own curve, at its start, middle and end (StraightRun.curve). */
+  curve: readonly [Point, Point, Point];
   /**
    * Result anchor points that break the run: on it, away from its ends (a
    * corner its segment ends at, which the search's run takes in past a slight
@@ -170,7 +191,7 @@ export interface StraightRunCheck {
    * break it.
    */
   cornersTouching: number;
-  /** Kinds of the result segments drawing the run. */
+  /** Kinds of the result segments drawing the run: lines, or, where it visibly bows, any. */
   segmentKinds: Segment['kind'][];
   /** Share of the run's length (away from its ends) the run's segment draws on its own. */
   coverage: number;
@@ -214,11 +235,11 @@ export function outlineFeatures(
   w: number,
   h: number,
   options: RealGeometryOptions = {},
-): { runs: { line: Line; t0: number; t1: number }[]; circles: Circle[] } {
+): { runs: MeasuredRun[]; circles: Circle[] } {
   const L = limitsOf(options);
   const band = L.g.BAND;
   const ids = [...new Set(labels)].filter((l) => l !== 0);
-  const runs: { line: Line; t0: number; t1: number }[] = [];
+  const runs: MeasuredRun[] = [];
   const circles: Circle[] = [];
   for (const l of ids) {
     const mask = new Uint8Array(w * h);
@@ -232,7 +253,7 @@ export function outlineFeatures(
         continue;
       }
       for (const run of straightRuns(outline, L.run)) {
-        const r = { line: run.line, t0: run.t0, t1: run.t1 };
+        const r = { line: run.line, t0: run.t0, t1: run.t1, bow: run.bow, curve: run.curve };
         // One run seen from two shapes is listed once, as the longer: a
         // shape's long edge with a short one standing on part of it is checked whole.
         const k = runs.findIndex((q) => sameRun(q, r, band));
@@ -255,12 +276,26 @@ interface RunPiece {
   coverage: number;
 }
 
-function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: typeof REAL_GEOMETRY): StraightRunCheck {
+/**
+ * A run's check. A run is judged along its line, within BAND of it. One that
+ * visibly bows and fails there is judged along its own curve instead, within
+ * BAND of that, as a curve drawing it follows the curve up to 2 px off the
+ * line. Only then: a thin sliver's far side can lie within BAND of a bowed
+ * run's curve though not of its line, and would break a run its line draws whole.
+ */
+function checkRun(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY): StraightRunCheck {
+  const alongLine = checkRunNear(run, drawn, g, (p) => Math.abs(across(run.line, p)) <= g.BAND);
+  if (run.bow < g.VISIBLE_BOW || alongLine.pass) return alongLine;
+  return checkRunNear(run, drawn, g, (p) => Math.abs(offCurve(run.line, run.curve, p)) <= g.BAND);
+}
+
+/** A run's check, with `near` saying which points lie on it, away from where along it they lie. */
+function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, near: (p: Point) => boolean): StraightRunCheck {
   const { line, t0, t1 } = run;
   const m = g.END_MARGIN;
   const onLine = (p: Point) => {
     const t = along(line, p);
-    return Math.abs(across(line, p)) <= g.BAND && t >= t0 - g.BAND && t <= t1 + g.BAND;
+    return near(p) && t >= t0 - g.BAND && t <= t1 + g.BAND;
   };
   // The segments that draw the run: at least ON_SHARE of each lies on it, or
   // it covers at least ON_SHARE of the run, as a line drawn along the whole
@@ -275,11 +310,22 @@ function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: 
     const covered = new Uint8Array(inner);
     let lo = Infinity;
     let hi = -Infinity;
-    for (const t of ts) {
+    // Each bin a sample on the run lies in, and those between two neighbouring
+    // samples on it: a curve's samples, about 1 px apart on average, spread
+    // further where it moves faster.
+    const bin = (t: number) => Math.floor(t - (t0 + m));
+    let last: number | null = null;
+    for (const p of seg.samples) {
+      if (!onLine(p)) {
+        last = null;
+        continue;
+      }
+      const t = along(line, p);
       lo = Math.min(lo, t);
       hi = Math.max(hi, t);
-      const b = Math.floor(t - (t0 + m));
-      if (b >= 0 && b < inner) covered[b] = 1;
+      const [a, b] = last === null ? [bin(t), bin(t)] : [Math.min(bin(last), bin(t)), Math.max(bin(last), bin(t))];
+      for (let k = Math.max(0, a); k <= Math.min(inner - 1, b); k++) covered[k] = 1;
+      last = t;
     }
     let c = 0;
     for (const v of covered) c += v;
@@ -322,7 +368,7 @@ function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: 
   };
   const onRun = drawn.anchors.filter((a) => {
     const t = along(line, a.at);
-    return Math.abs(across(line, a.at)) <= g.BAND && t > t0 + m && t < t1 - m && !isCorner(a);
+    return near(a.at) && t > t0 + m && t < t1 - m && !isCorner(a);
   });
   // Whether an anchor's own outline carries on along the run on both sides
   // of it: the unbroken chain of its contour's segments drawing the run,
@@ -363,24 +409,27 @@ function checkRun(run: { line: Line; t0: number; t1: number }, drawn: Drawn, g: 
   const cornersTouching = onRun.length - anchorsInside;
   const coverage = own?.coverage ?? 0;
   const segmentKinds = [...new Set(pieces.map((p) => p.kind))].sort();
+  // #1: one line, or, where the run visibly bows, one curve; one segment either way.
+  const kindsOk = run.bow >= g.VISIBLE_BOW || segmentKinds.every((k) => k === 'line');
   const pt = (t: number): Point => ({ x: line.cx + line.dx * t, y: line.cy + line.dy * t });
   return {
     from: pt(t0),
     to: pt(t1),
     length: t1 - t0,
+    bow: run.bow,
+    curve: run.curve,
     anchorsInside,
     cornersTouching,
     segmentKinds,
     coverage,
-    pass: anchorsInside === 0 && segmentKinds.length > 0 && segmentKinds.every((k) => k === 'line') && coverage >= g.MIN_COVERAGE,
+    pass: anchorsInside === 0 && segmentKinds.length > 0 && kindsOk && coverage >= g.MIN_COVERAGE,
   };
 }
 
 function checkCircle(c: Circle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCheck {
   const near = (p: Point) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= g.BAND;
-  // One bin per degree, but none shorter than 1 px of the circle: segments
-  // are sampled about 1 px apart, so a small circle drawn whole fills every bin.
-  const bins = Math.max(8, Math.min(360, Math.floor(2 * Math.PI * c.r)));
+  // Segments are sampled about 1 px apart, so a small circle drawn whole fills every bin.
+  const bins = circleBins(c.r);
   const covered = new Uint8Array(bins);
   const drawnBy = new Set<string>();
   const arcs = new Map<string, number>();
@@ -391,10 +440,7 @@ function checkCircle(c: Circle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCh
     drawnBy.add(`${seg.shapeKind}/${seg.kind}`);
     if (seg.kind !== 'arc') ok = false;
     else arcs.set(seg.shapeId, (arcs.get(seg.shapeId) ?? 0) + 1);
-    for (const p of on) {
-      const a = Math.atan2(p.y - c.cy, p.x - c.cx);
-      covered[Math.min(bins - 1, Math.floor(((a + Math.PI) / (2 * Math.PI)) * bins))] = 1;
-    }
+    for (const p of on) covered[circleBin(c, p, bins)] = 1;
   }
   let n = 0;
   for (const v of covered) n += v;
@@ -426,7 +472,7 @@ export function checkRealGeometry(result: LogoDocument, labels: LabelLayer, opti
 export function checkFeatures(
   result: LogoDocument,
   labels: LabelLayer,
-  features: { runs: readonly { line: Line; t0: number; t1: number }[]; circles: readonly Circle[] },
+  features: { runs: readonly MeasuredRun[]; circles: readonly Circle[] },
   options: RealGeometryOptions = {},
 ): RealGeometryReport {
   const drawn = drawnOnFrame(result, frameFromLabels(labels));
