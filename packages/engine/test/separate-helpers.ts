@@ -2,7 +2,7 @@
 // their JPEG versions, and phase 0's fixtures.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { createCanvas, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
 import jpeg from 'jpeg-js';
 import { decodePng, deltaE2000, rgbToLab, type Color, type RgbaImage } from '../src/index.ts';
 import { labToRgb } from '../src/separate/color.ts';
@@ -391,6 +391,223 @@ export function huePair(d: number): RgbaImage {
   g.fill();
   const data = g.getImageData(0, 0, 1024, 1024).data;
   return { width: 1024, height: 1024, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
+}
+
+// ---------------------------------------------------------------------------
+// Made-up logos, drawn with a canvas (anti-aliased) on white, then finished:
+// edges softened or not, and noise of sigma 1 unless said otherwise.
+
+/** How a made-up logo is finished: edges softened by a blur of sigma `soft` px, then noise of sigma `noise`. */
+export interface Finish {
+  soft?: number;
+  noise?: number;
+}
+
+/** Draws on a white canvas of `size` px square, then softens its edges and adds noise. */
+function drawn(size: number, paint: (ctx: SKRSContext2D) => void, seed: number, finish: Finish = {}): RgbaImage {
+  const { soft = 0, noise = 1 } = finish;
+  const canvas = createCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+  paint(ctx);
+  let data = Uint8ClampedArray.from(ctx.getImageData(0, 0, size, size).data);
+  if (soft > 0) data = blurred(data, size, soft);
+  const rnd = lcg(seed);
+  for (let i = 0; i < size * size; i++) for (let k = 0; k < 3; k++) data[i * 4 + k] = data[i * 4 + k]! + noise * gauss(rnd);
+  return { width: size, height: size, data };
+}
+
+/** A Gaussian blur of sigma `sigma` px, across then down, of a square RGBA image `size` px across. */
+function blurred(data: Uint8ClampedArray<ArrayBuffer>, size: number, sigma: number): Uint8ClampedArray<ArrayBuffer> {
+  const r = Math.ceil(3 * sigma);
+  const kernel = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma)));
+  const total = kernel.reduce((a, b) => a + b, 0);
+  const pass = (src: Uint8ClampedArray<ArrayBuffer>, dx: number, dy: number) => {
+    const out = new Uint8ClampedArray(src.length);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        for (let c = 0; c < 4; c++) {
+          let v = 0;
+          for (let k = -r; k <= r; k++) {
+            const sx = Math.min(size - 1, Math.max(0, x + k * dx));
+            const sy = Math.min(size - 1, Math.max(0, y + k * dy));
+            v += src[(sy * size + sx) * 4 + c]! * kernel[k + r]!;
+          }
+          out[(y * size + x) * 4 + c] = v / total;
+        }
+      }
+    }
+    return out;
+  };
+  return pass(pass(data, 1, 0), 0, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Four parallel stripes, rising to the right, across a navy shield, with a
+// lock (a shackle and a body) over the middle two. 1000 px square.
+
+export interface ShieldLayout {
+  /** The lock's colour; the background's (white) makes it an opening in the shield. */
+  lock: string;
+  /** The stripes' angle, degrees. */
+  angle: number;
+  /** Stripe width and the navy gap between stripes, px. */
+  width: number;
+  gap: number;
+  /** The lock's body. */
+  lockW: number;
+  lockH: number;
+  /** A navy keyhole in the body. */
+  keyhole: boolean;
+  /** How far the stripes are moved down, px. */
+  dy: number;
+}
+
+export const SHIELD_LAYOUT: ShieldLayout = { lock: '#ffffff', angle: 35, width: 70, gap: 70, lockW: 220, lockH: 170, keyhole: false, dy: 0 };
+
+export function stripedShield(layout: Partial<ShieldLayout> = {}): { image: RgbaImage; stripeAt: (x: number, y: number) => number } {
+  const o = { ...SHIELD_LAYOUT, ...layout };
+  const offset = (k: number) => (k - 1.5) * (o.width + o.gap) - o.width / 2;
+  const image = drawn(
+    1000,
+    (ctx) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(180, 140);
+      ctx.lineTo(820, 140);
+      ctx.lineTo(820, 520);
+      ctx.quadraticCurveTo(800, 780, 500, 900);
+      ctx.quadraticCurveTo(200, 780, 180, 520);
+      ctx.closePath();
+      ctx.fillStyle = '#1b2a4a';
+      ctx.fill();
+      ctx.clip();
+      ctx.translate(500, 520 + o.dy);
+      ctx.rotate((-o.angle * Math.PI) / 180);
+      ctx.fillStyle = '#f2b81c';
+      for (let k = 0; k < 4; k++) ctx.fillRect(-800, offset(k), 1600, o.width);
+      ctx.restore();
+      const top = 575 - o.lockH / 2;
+      ctx.fillStyle = o.lock;
+      ctx.strokeStyle = o.lock;
+      ctx.lineWidth = 34;
+      ctx.beginPath();
+      ctx.arc(500, top - 40, 70, Math.PI, 0);
+      ctx.lineTo(570, top + 10);
+      ctx.moveTo(430, top - 40);
+      ctx.lineTo(430, top + 10);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(500 - o.lockW / 2, top, o.lockW, o.lockH, 18);
+      ctx.fill();
+      if (o.keyhole) {
+        ctx.fillStyle = '#1b2a4a';
+        ctx.beginPath();
+        ctx.arc(500, top + o.lockH * 0.4, 22, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillRect(488, top + o.lockH * 0.4, 24, 60);
+      }
+    },
+    21,
+  );
+  // Which stripe (1–4, top first) an image point lies in, at least 4 px in
+  // from its sides; 0 for none. The lock and the shield's outline aren't
+  // checked: pass only points the stripe's colour shows at.
+  const th = (o.angle * Math.PI) / 180;
+  const stripeAt = (x: number, y: number) => {
+    const v = (x - 500) * Math.sin(th) + (y - 520 - o.dy) * Math.cos(th);
+    for (let k = 0; k < 4; k++) if (v >= offset(k) + 4 && v <= offset(k) + o.width - 4) return k + 1;
+    return 0;
+  };
+  return { image, stripeAt };
+}
+
+// ---------------------------------------------------------------------------
+// A half sun (radius 260, flat side down at y = 560) sitting just above a
+// horizon line, 1000 px square: the line's top edge runs `gap` px below the
+// sun's flat side at the middle and curves down 60 px more at its ends,
+// 420 px either side; it is 30 px thick. Under the sun's width, the strip
+// between the sun and the line is the background's white, so it seeds the
+// background only where it is wide enough. With a glow, a soft glow spreads
+// behind it all, the strip cut out of it.
+
+export const SUNRISE = { cx: 500, base: 560, gap: 6, sag: 60, half: 420, thick: 30, sun: 260, glow: 480 };
+
+export interface SunriseOptions extends Finish {
+  glow?: boolean;
+  /** The strip's height at the middle, px. */
+  gap?: number;
+}
+
+/** The horizon line's top edge at x. */
+export function horizonTop(x: number, gap: number = SUNRISE.gap): number {
+  const { cx, base, sag, half } = SUNRISE;
+  return base + gap + sag * ((x - cx) / half) ** 2;
+}
+
+export function sunrise(options: SunriseOptions = {}): RgbaImage {
+  const { glow = true, gap = SUNRISE.gap, ...finish } = options;
+  const { cx, base, half, sun, thick } = SUNRISE;
+  const top = (x: number) => horizonTop(x, gap);
+  const along = (n: number, from: number, to: number) => Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+  return drawn(
+    1000,
+    (ctx) => {
+      if (glow) {
+        const g = ctx.createRadialGradient(cx, base, 0, cx, base, SUNRISE.glow);
+        g.addColorStop(0, '#ffd98a');
+        g.addColorStop(0.35, '#ffd98acc');
+        g.addColorStop(1, '#ffd98a00');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 1000, 1000);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(cx - sun, base - 3);
+      ctx.lineTo(cx + sun, base - 3);
+      for (const x of along(200, cx + sun, cx - sun)) ctx.lineTo(x, top(x) + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f08a24';
+      ctx.beginPath();
+      ctx.arc(cx, base, sun, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#7a2e8e';
+      ctx.beginPath();
+      const xs = along(400, cx - half, cx + half);
+      xs.forEach((x, i) => (i ? ctx.lineTo(x, top(x)) : ctx.moveTo(x, top(x))));
+      for (const x of [...xs].reverse()) ctx.lineTo(x, top(x) + thick);
+      ctx.closePath();
+      ctx.fill();
+    },
+    22,
+    finish,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// A navy disc (radius 260) at the middle of a 1000 px square, inside a
+// hairline ring (radius 470, 1 px, a pale violet) that stands out from the
+// white background but is too faint and thin to be a shape.
+
+export function ringedMark(): RgbaImage {
+  return drawn(
+    1000,
+    (ctx) => {
+      ctx.fillStyle = '#2f5d8a';
+      ctx.beginPath();
+      ctx.arc(500, 500, 260, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = '#c9c0dc';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(500, 500, 470, 0, 2 * Math.PI);
+      ctx.stroke();
+    },
+    23,
+  );
 }
 
 // ---------------------------------------------------------------------------
