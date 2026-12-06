@@ -65,9 +65,12 @@ connector) gets the same results.
   small image enlarged more than twice, judged as if enlarged twice). A thin
   strip of the background's colour between two shapes, which the split gives
   to the shapes where it is too thin to hold a seed, goes back to the
-  background whole. Where the shapes span fewer than the label contract's
-  1,000 px, because the background took the faint outskirts the crop took
-  in, such as a glow's far reach, it crops again to the box the shapes fill.
+  background whole. The faint outskirts of a shape that fades, such as a
+  glow's, stay with it where they meet another shape's hard edge, rather
+  than going to that shape across its edge. Where the shapes span fewer
+  than the label contract's 1,000 px, because the background took the faint
+  outskirts the crop took in, such as a glow's far reach, it crops again to
+  the box the shapes fill.
   It joins pieces of one shape that another shape cuts apart. A straight or
   cut join needs the pieces to line up across the shape that cuts them,
   which keeps apart two shapes that only pass on either side of a third, or

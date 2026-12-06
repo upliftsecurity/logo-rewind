@@ -6,7 +6,13 @@
 //    connected area, so a hard edge separates two shapes.
 // 3. Seeds that run together through a gap in an edge are split (below).
 // 4. Everything else (hard edges, anti-aliasing, the faint end of a fade)
-//    joins the neighbouring seed whose mean colour is closest.
+//    joins the neighbouring seed whose mean colour is closest, the seeds
+//    growing outward together. Where a shape reaches a pixel without
+//    crossing a hard edge, it keeps the pixel from any other shape that got
+//    there first across one: a glow's faint outskirts against a ray's edge
+//    stay the glow's, rather than going to the ray as a tint it doesn't
+//    have. The background takes no pixel from a shape this way, so the
+//    blended row just past a shape's edge stays the shape's.
 // 5. A strip of the background's colour between two shapes holds no seed
 //    where it is thin, so step 4 gives it to whichever shape reaches it
 //    first, leaving blobs of background along it. Those pixels go back to the
@@ -301,14 +307,17 @@ export function splitLeaks(
   return { seeds: cur, count: n };
 }
 
-/** Grows labelled pixels (>= 0) into unlabelled ones (-1), each taking the neighbouring label of least cost. */
-export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number) => number): void {
+/**
+ * Grows labelled pixels (>= 0) into unlabelled ones (-1), each taking the
+ * neighbouring label of least cost. Pixels `walls` marks stay unlabelled.
+ */
+export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number) => number, walls?: Uint8Array): void {
   for (;;) {
     const assign: number[] = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
-        if (labels[i]! >= 0) continue;
+        if (labels[i]! >= 0 || walls?.[i]) continue;
         let best = -1;
         let bestCost = Infinity;
         for (let dy = -1; dy <= 1; dy++) {
@@ -396,9 +405,12 @@ export function segmentRegions(
   means.set(bg, 0);
   for (let l = 1; l <= n; l++) for (let c = 0; c < 3; c++) means[l * 3 + c] = sum[l * 4 + c]! / sum[l * 4 + 3]!;
   const seeded = Int32Array.from(labels);
-  growInto(labels, w, h, (i, l) =>
-    deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!),
-  );
+  const cost = (i: number, l: number) => deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!);
+  // What each seed reaches without crossing a hard edge (step 4).
+  const walled = Int32Array.from(labels);
+  growInto(walled, w, h, cost, band);
+  growInto(labels, w, h, cost);
+  for (let i = 0; i < w * h; i++) if (walled[i]! > 0 && labels[i]! > 0) labels[i] = walled[i]!;
   returnStrips(labels, seeded, lab, smooth, band, means, w, h);
   return renumberByArea(labels);
 }

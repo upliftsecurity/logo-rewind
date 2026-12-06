@@ -588,6 +588,73 @@ export function sunrise(options: SunriseOptions = {}): RgbaImage {
 }
 
 // ---------------------------------------------------------------------------
+// A half sun (radius 170, flat side down at y = 640) on a horizon bar, 1000
+// px square, with nine rays fanned evenly over it, each running from 215 to
+// 430 px out, 26 px wide at its foot and 14 px at its tip. A soft cream glow
+// spreads behind it all and fades into the white background, so the rays'
+// hard edges meet the glow's faint outskirts. Sun, rays and bar are flat.
+
+export const SUN_RAYS = { cx: 500, base: 640, sun: 170, from: 215, to: 430, foot: 26, tip: 14, count: 9, glow: 420, ray: [240, 124, 30] as RGB };
+
+/** The rays' directions, left to right: unit vectors out from the sun's centre. */
+function rayDirections(): [number, number][] {
+  return Array.from({ length: SUN_RAYS.count }, (_, k) => {
+    const a = Math.PI - ((k + 1) * Math.PI) / (SUN_RAYS.count + 1);
+    return [Math.cos(a), -Math.sin(a)];
+  });
+}
+
+/**
+ * The sun with rays, and which ray a point lies in: 1 to 9, 0 for none. With
+ * `margin`, each ray is taken that many px smaller all round, or larger for a
+ * negative one.
+ */
+export function sunRays(): { image: RgbaImage; rayAt: (x: number, y: number, margin?: number) => number } {
+  const { cx, base, sun, from, to, foot, tip } = SUN_RAYS;
+  const dirs = rayDirections();
+  const image = drawn(
+    1000,
+    (ctx) => {
+      const g = ctx.createRadialGradient(cx, base, 0, cx, base, SUN_RAYS.glow);
+      g.addColorStop(0, '#fff1c4');
+      g.addColorStop(0.4, '#ffe08acc');
+      g.addColorStop(1, '#ffe08a00');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 1000, base);
+      ctx.fillStyle = '#f07c1e';
+      for (const [ux, uy] of dirs) {
+        ctx.beginPath();
+        ctx.moveTo(cx + ux * from - (uy * foot) / 2, base + uy * from + (ux * foot) / 2);
+        ctx.lineTo(cx + ux * to - (uy * tip) / 2, base + uy * to + (ux * tip) / 2);
+        ctx.lineTo(cx + ux * to + (uy * tip) / 2, base + uy * to - (ux * tip) / 2);
+        ctx.lineTo(cx + ux * from + (uy * foot) / 2, base + uy * from - (ux * foot) / 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = '#f9a826';
+      ctx.beginPath();
+      ctx.arc(cx, base, sun, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f07c1e';
+      ctx.fillRect(60, base + 4, 880, 22);
+    },
+    23,
+  );
+  const rayAt = (x: number, y: number, margin = 0) => {
+    for (let k = 0; k < dirs.length; k++) {
+      const [ux, uy] = dirs[k]!;
+      const along = (x - cx) * ux + (y - base) * uy;
+      const across = Math.abs(-(x - cx) * uy + (y - base) * ux);
+      const half = (foot + ((tip - foot) * (along - from)) / (to - from)) / 2;
+      if (along >= from + margin && along <= to - margin && across <= half - margin) return k + 1;
+    }
+    return 0;
+  };
+  return { image, rayAt };
+}
+
+// ---------------------------------------------------------------------------
 // A navy disc (radius 260) at the middle of a 1000 px square, inside a
 // hairline ring (radius 470, 1 px, a pale violet) that stands out from the
 // white background but is too faint and thin to be a shape.

@@ -5,6 +5,9 @@ import { describe, expect, test } from 'vitest';
 import { FRAME, SEPARATE_FRAME, cropToLogo, frameFromLabels, labelsOnFrame, splitShapes, type LabelLayer } from '../src/index.ts';
 import { FIXTURES, PHASE0, matchRegions, phase0Labels, readPngFile, viaJpeg } from './separate-helpers.ts';
 
+/** Pixels the split gives to another shape than phase 0 did, because a shape reached them across a hard edge (see below). */
+const MOVED_ACROSS_EDGES: Record<string, number> = { 'concept-a-lotus': 395, 'concept-b-knot': 426 };
+
 describe.each(FIXTURES)('$id', { timeout: 300_000 }, ({ id, background }) => {
   const prepared = readPngFile(`${PHASE0}fixtures/prepared/${id}.png`);
 
@@ -21,16 +24,34 @@ describe.each(FIXTURES)('$id', { timeout: 300_000 }, ({ id, background }) => {
 
   // A thin strip of background colour between two shapes goes to the
   // background (segment.ts, step 5), where phase 0 gave it to the shapes.
-  test("splits as phase 0's fixture, pixel for pixel, but for thin strips between shapes", () => {
+  // A pixel one shape reaches without crossing a hard edge stays with it
+  // where another shape reached it first across one (step 4); phase 0 gave
+  // it to the other. On the lotus and the knot those are dark pixels along
+  // a light shape's edge, now with the dark shape they lie in. Shapes are
+  // numbered by area, so two of near-equal area can swap numbers: each is
+  // matched to the phase 0 shape it overlaps most.
+  test("splits as phase 0's fixture, pixel for pixel, but for thin strips between shapes and pixels across an edge from their shape", () => {
     const labels = pngSplit();
     const ref = phase0Labels(id);
-    let strips = 0;
+    const overlap = new Map<number, Map<number, number>>();
     for (let i = 0; i < ref.length; i++) {
-      if (ref[i] === labels[i]) continue;
-      expect([ref[i], labels[i]], `pixel ${i}`).toEqual([expect.any(Number), 0]);
-      strips++;
+      const m = overlap.get(labels[i]!) ?? new Map<number, number>();
+      m.set(ref[i]!, (m.get(ref[i]!) ?? 0) + 1);
+      overlap.set(labels[i]!, m);
+    }
+    const match = new Map([...overlap].map(([l, m]) => [l, l === 0 ? 0 : [...m].sort((a, b) => b[1] - a[1])[0]![0]]));
+    expect(new Set(match.values()).size).toBe(match.size);
+    let strips = 0;
+    let moved = 0;
+    for (let i = 0; i < ref.length; i++) {
+      const own = match.get(labels[i]!)!;
+      if (ref[i] === own) continue;
+      expect(ref[i], `pixel ${i}`).not.toBe(0);
+      if (own === 0) strips++;
+      else moved++;
     }
     expect(strips).toBeLessThan(100);
+    expect(moved).toBe(MOVED_ACROSS_EDGES[id] ?? 0);
   });
 
   test("meets measuring's label contract: enlarged at most 2.4%, every shape kept", () => {

@@ -1,14 +1,16 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
 // JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
-// stripes a lock cuts, and a thin strip of background between two shapes.
+// stripes a lock cuts, a thin strip of background between two shapes, and
+// rays in front of a glow.
 import { describe, expect, test } from 'vitest';
-import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
+import { SEGMENT, TARGETS, cropToLogo, labelPaints, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import {
   CROSS_BG,
   HUE_BG,
   PAINT_BG,
   SEE_THROUGH,
   SUNRISE,
+  SUN_RAYS,
   areas,
   crossingImages,
   horizonTop,
@@ -16,6 +18,7 @@ import {
   matchRegions,
   paintImages,
   stripedShield,
+  sunRays,
   sunrise,
   viaJpeg,
   type Sampling,
@@ -228,5 +231,34 @@ describe.each<[string, SunriseOptions & { gap: number }]>([
     const share = (d: number) => off.filter((e) => e <= d).length / off.length;
     expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
     expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
+  });
+});
+
+// Rays in front of a glow, on a made-up logo: a half sun whose rays' hard
+// edges meet the faint outskirts of a glow behind them. A ray must not take
+// a patch of those outskirts, as a tint it doesn't have, across its edge:
+// repainted opaque, it would fade toward white there.
+
+describe('rays in front of a glow that fades into the background', { timeout: 300_000 }, () => {
+  test("each ray's shape, its paint fitted opaque as repainting fits it, is read solid in the ray's colour", () => {
+    const { image: drawnImage, rayAt } = sunRays();
+    const { image, background, crop } = cropToLogo(drawnImage);
+    const { labels, count } = splitShapes(image, background, crop.scale);
+    const w = image.width;
+    // The shapes holding the rays: their pixels well inside a ray, by shape.
+    const inRays = new Map<number, number>();
+    for (let i = 0; i < labels.length; i++) {
+      const x = (i % w) + 0.5;
+      const y = Math.floor(i / w) + 0.5;
+      if (rayAt(x / crop.scale + crop.originX, y / crop.scale + crop.originY, 2)) inRays.set(labels[i]!, (inRays.get(labels[i]!) ?? 0) + 1);
+    }
+    const rayShapes = [...inRays].filter(([, n]) => n >= 500).map(([l]) => l);
+    expect(rayShapes.length).toBeGreaterThan(0);
+    const paints = labelPaints(image, labels, count, { alpha: new Float32Array(labels.length).fill(1), background });
+    for (const l of rayShapes) {
+      const p = paints.find((q) => q.labelId === l)!;
+      expect(p.kind, `shape ${l}`).toBe('solid');
+      expect([p.flat.color.r, p.flat.color.g, p.flat.color.b].map((v, k) => Math.abs(v - SUN_RAYS.ray[k]!)).every((d) => d <= 2), `shape ${l}: ${JSON.stringify(p.flat.color)}`).toBe(true);
+    }
   });
 });
