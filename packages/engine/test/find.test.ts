@@ -194,6 +194,107 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
     expect(c[0]!.id).toMatch(/^circle-\d+_\d+-/);
   });
 
+  // Edges a little out of round, and near-round edges designed so, on two maps: [map, label, what it is, the
+  // suggestion's words for it, or null where none is offered]. Each edge is drawn with pixels, so lies about 0.5 px
+  // off whatever it is drawn as at best; #1's tolerance is 2 px.
+  type In = (x: number, y: number) => boolean;
+  const polar = (cx: number, cy: number, rho: (a: number) => number): In => (x, y) => Math.hypot(x - cx, y - cy) < rho(Math.atan2(y - cy, x - cx));
+  const oval = (cx: number, cy: number, rx: number, ry: number): In => (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
+  const square = (cx: number, cy: number, h: number): In => (x, y) => Math.abs(x - cx) < h && Math.abs(y - cy) < h;
+  const ring = (outer: In, inner: In): In => (x, y) => outer(x, y) && !inner(x, y);
+  // A disc of radius r out of round: an oval's swing of `swing` px with a three-lobed wobble of `lobe` px on it.
+  const wobbly = (cx: number, cy: number, r: number, swing: number, lobe: number) => polar(cx, cy, (a) => r + swing * Math.cos(2 * a + 0.4) + lobe * Math.sin(3 * a));
+  const boxOff = (x: number, y: number, h: number) => Math.hypot(Math.max(Math.abs(x) - h, 0), Math.max(Math.abs(y) - h, 0)) + Math.min(Math.max(Math.abs(x) - h, Math.abs(y) - h), 0);
+  // A square of half side h, its corners rounded with radius k h.
+  const rounded = (cx: number, cy: number, h: number, k: number): In => (x, y) => boxOff(x - cx, y - cy, h - k * h) < k * h;
+  const superellipse = (cx: number, cy: number, r: number, n: number) => polar(cx, cy, (a) => r / (Math.abs(Math.cos(a)) ** n + Math.abs(Math.sin(a)) ** n) ** (1 / n));
+  // A disc with a flat cut a share d of its radius deep, or a notch that deep and 20° wide.
+  const flat = (cx: number, cy: number, r: number, d: number): In => (x, y) => Math.hypot(x - cx, y - cy) < r && x - cx < r * (1 - d);
+  const notch = (cx: number, cy: number, r: number, d: number) => polar(cx, cy, (a) => (Math.abs(a) < Math.PI / 18 ? r * (1 - d) : r));
+  const edge = (l: number) => new RegExp(`^The edge of shape ${l} lies within \\d\\.\\d px of a circle: make it one exact circle\\?$`);
+  const ringOf = (l: number) => new RegExp(`^Both edges of shape ${l}'s ring lie within \\d\\.\\d px of two circles of one centre: make them exact circles, the ring keeping its width\\?$`);
+  const edges: [string, number, string, RegExp | null, In][] = [
+    ['offered', 1, 'a ring of two exact ellipses 5% longer than high', ringOf(1), ring(oval(185, 185, 150, 143), oval(185, 185, 115, 109))],
+    ['offered', 2, 'an oval 10% long', edge(2), oval(530, 170, 143, 130)],
+    ['offered', 3, 'an oval 14% long', edge(3), oval(880, 175, 137, 120)],
+    ['offered', 4, 'a disc r 140, a 3 px oval with a 1 px wobble (1.5 px off its ellipse)', edge(4), wobbly(185, 520, 140, 3, 1)],
+    ['offered', 5, 'a disc r 60 about 3 px out of round', edge(5), wobbly(520, 500, 60, 2, 1.2)],
+    ['offered', 6, 'a ring of such edges, touched by shapes 7 and 8', ringOf(6), ring(wobbly(860, 520, 140, 2.6, 1.2), wobbly(860, 520, 100, 2.6, 1.2))],
+    ['offered', 7, 'a square touching ring 6', null, square(710, 520, 20)],
+    ['offered', 8, 'a square touching ring 6', null, square(1010, 520, 20)],
+    ['offered', 10, 'a disc out of round whose edge four squares (11 to 14) break into four curves', edge(10), wobbly(390, 830, 140, 3, 1)],
+    ['offered', 11, 'a square', null, square(240, 830, 20)],
+    ['offered', 12, 'a square', null, square(540, 830, 20)],
+    ['offered', 13, 'a square', null, square(390, 680, 20)],
+    ['offered', 14, 'a square', null, square(390, 980, 20)],
+    ['designed', 1, 'an exact circle', null, polar(150, 150, () => 115)],
+    ['designed', 2, 'an oval 20% long: the ellipse rule’s', null, oval(420, 150, 120, 100)],
+    ['designed', 3, 'a rounded square, corners 0.6 of its half side', null, rounded(690, 150, 115, 0.6)],
+    ['designed', 4, 'a rounded square, corners 0.9 of its half side (3.2 px off its ellipse)', null, rounded(960, 150, 115, 0.9)],
+    ['designed', 5, 'a superellipse, power 2.5', null, superellipse(150, 480, 115, 2.5)],
+    ['designed', 6, 'a superellipse, power 3.5', null, superellipse(420, 480, 115, 3.5)],
+    ['designed', 7, 'a disc with a flat 4% deep', null, flat(690, 480, 115, 0.04)],
+    ['designed', 8, 'a disc with a flat 8% deep', null, flat(960, 480, 115, 0.08)],
+    ['designed', 10, 'a disc r 100 with a flat 4% deep (3.1 px off its ellipse)', null, flat(150, 810, 100, 0.04)],
+    ['designed', 11, 'a disc with a notch 5% deep', null, notch(420, 810, 115, 0.05)],
+    ['designed', 12, 'a disc with a notch 6.5% deep', null, notch(690, 810, 115, 0.065)],
+    ['designed', 13, 'a disc out of round more than an oval is: 2.2 px off its ellipse', null, wobbly(960, 810, 115, 2.6, 1.6)],
+  ];
+  const maps = new Map<string, { doc: LogoDocument; fs: Suggestion[] }>();
+  const mapOf = (name: string) => {
+    if (!maps.has(name)) {
+      const shapes = edges.filter(([m]) => m === name);
+      const doc = fitted(labelMap((x, y) => shapes.find(([, , , , inside]) => inside(x, y))?.[1] ?? 0));
+      maps.set(name, { doc, fs: findSuggestions(doc) });
+    }
+    return maps.get(name)!;
+  };
+  const roundEdge = (s: Suggestion) => /^(edge|ring)-/.test(s.id);
+
+  it('offers an edge a little out of round as one exact circle, a ring’s two edges as circles of one centre, and nothing else on it', () => {
+    for (const [map, l, what, words] of edges) {
+      const { fs: found } = mapOf(map);
+      const named = found.filter((s) => roundEdge(s) && s.shapes[0] === l);
+      if (!words) {
+        expect(named, `${map} ${l}: ${what}`).toEqual([]);
+      } else {
+        expect(named.map((s) => s.description), `${map} ${l}: ${what}`).toEqual([expect.stringMatching(words)]);
+        expect(kinds(named[0]!)).toEqual(words.source.includes('ring') ? ['circle', 'circle', 'centre'] : ['circle']);
+        expect(named[0]!.id).toMatch(ID_PATTERN);
+        // One suggestion for the edge: no other circle suggestion names the shape.
+        expect(found.filter((s) => s.kind === 'round' && !roundEdge(s) && s.shapes.includes(l)).map((s) => s.id), `${map} ${l}: ${what}`).toEqual([]);
+      }
+    }
+    expect(mapOf('offered').fs.filter(roundEdge).map((s) => s.shapes)).toEqual(expect.arrayContaining([[6, 7, 8], [10, 11, 12, 13, 14]]));
+  });
+
+  it('accepted, draws each such edge as one circle: a closed outline as two half arcs, a ring’s two of one centre', () => {
+    const { doc, fs: found } = mapOf('offered');
+    const cut = solveAndStack(doc, found.filter(roundEdge)).cut;
+    for (const [, l, what, words] of edges.filter(([m, , , w]) => m === 'offered' && w)) {
+      const geometry = cut.shapes.find((s) => s.labelId === l)!.geometry;
+      if (!words!.source.includes('ring')) {
+        expect(geometry.kind, `${l}: ${what}`).toBe('circle');
+      } else {
+        // Each edge arcs of one circle, both of one centre; one no other shape touches two half arcs.
+        const contours = typedToPath(geometry).contours.map((c) => {
+          let at = c.start;
+          return c.segments.map((seg) => {
+            const a = seg.kind === 'arc' ? arcToCenter(at, seg) : null;
+            at = seg.to;
+            return a;
+          });
+        });
+        expect(contours, `${l}: ${what}`).toHaveLength(2);
+        const all = contours.flat();
+        expect(all.every((a) => a !== null)).toBe(true);
+        for (const a of all) expect(Math.hypot(a!.cx - all[0]!.cx, a!.cy - all[0]!.cy)).toBeLessThan(1e-2);
+        for (const c of contours) for (const a of c) expect(Math.abs(a!.rx - c[0]!.rx)).toBeLessThan(1e-6);
+        expect(contours.map((c) => c.length)).toContain(2);
+      }
+    }
+  });
+
   it('gives each an id a document can keep, the places it names joined without commas, so it can be written as SVG accepted', () => {
     for (const s of fs) expect(s.id).toMatch(ID_PATTERN);
     const radius = withKind(fs, 'radius')[0]!;

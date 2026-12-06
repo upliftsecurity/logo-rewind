@@ -4,6 +4,7 @@
 import type { AcceptedSuggestion, Constraint, EdgesLayer, LabelLayer, LogoDocument, Matrix, PieceRef, Point } from '../model/types.ts';
 import { fitBoundaries } from '../fit/fit.ts';
 import { LETTERING_FLAG } from '../fit/lettering.ts';
+import { LabelContractError, frameFromLabels } from '../measure/frame.ts';
 import type { BoundaryGraph } from '../fit/graph.ts';
 import type { SmoothEnds } from '../fit/knots.ts';
 import { pieceRef, pieceSamples } from '../fit/solve.ts';
@@ -63,6 +64,8 @@ export interface FitView {
   order: ReadonlyMap<number, number>;
   /** Logo px per label px. */
   scale: number;
+  /** Measuring-frame px per logo px (measure/frame.ts), which #1's tolerances are given on; null for a map coarser than the label contract, which has no frame. */
+  frame: number | null;
   /** Pieces suggestions may name: not on lettering, not mostly fading. */
   pieces: FoundPiece[];
   /** Each chain's samples' piece among `pieces`, by index; −1 for a piece left out. */
@@ -97,6 +100,7 @@ export function fitView(doc: LogoDocument): FitView | null {
 function viewOf(layer: LabelLayer, edges: EdgesLayer | undefined, lettering: ReadonlySet<number>, order: ReadonlyMap<number, number>): FitView {
   const { g, work, features, m, data, smooth } = fitBoundaries(layer, edges);
   const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+  const frame = frameScale(layer);
   const pieces: FoundPiece[] = [];
   const owner = work.map((cw) => new Int32Array(cw.samples.length).fill(-1));
   g.chains.forEach((ch, c) => {
@@ -111,7 +115,17 @@ function viewOf(layer: LabelLayer, edges: EdgesLayer | undefined, lettering: Rea
       pieces.push({ c, i, piece, labels: [Math.min(ch.left, ch.right), Math.max(ch.left, ch.right)], pts: idx.map((k) => toLogo(m, cw.samples[k]!)), length: idx.length * scale, ref: pieceRef(g, work, m, c, i) });
     });
   });
-  return { g, work, features, smooth: smooth!, m, data, w: layer.width, h: layer.height, lettering, order, scale, pieces, owner };
+  return { g, work, features, smooth: smooth!, m, data, w: layer.width, h: layer.height, lettering, order, scale, frame, pieces, owner };
+}
+
+/** Measuring-frame px per logo px for a label map; null for one coarser than the label contract. */
+function frameScale(layer: LabelLayer): number | null {
+  try {
+    return frameFromLabels(layer).scale;
+  } catch (e) {
+    if (e instanceof LabelContractError) return null;
+    throw e;
+  }
 }
 
 /** The shapes a piece lies on (not the background). */

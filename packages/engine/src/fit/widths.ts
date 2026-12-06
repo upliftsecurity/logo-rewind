@@ -56,8 +56,8 @@ export type DrawnPieces = (c: number, cw: ChainWork, i: number) => ChainDrawing 
 export function pieceDrawing(g: BoundaryGraph, cw: ChainWork, c: number, i: number, drawn?: DrawnPieces): ChainDrawing {
   const other = drawn?.(c, cw, i);
   if (other) return other;
-  // A whole circle or ellipse is one piece.
-  if (!cw.knots.length) return drawChain(g, cw, c);
+  // A whole circle or ellipse is one piece; so is a closed chain's one piece from its one knot round to it.
+  if (!cw.knots.length || (g.chains[c]!.closed && cw.knots.length === 1)) return drawChain(g, cw, c);
   return { start: cw.knots[i]!.pos, segs: drawPiece(g, cw, c, i) };
 }
 
