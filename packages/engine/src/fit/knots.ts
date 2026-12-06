@@ -519,7 +519,7 @@ function concentricFit(cw: ChainWork, idx: number[], H: Circle): Circle | null {
  * line or circle a knot ends, or else at its sample or junction. A junction
  * is placed once for every chain that meets there.
  */
-export function positionKnots(g: BoundaryGraph, work: ChainWork[]): void {
+export function positionKnots(g: BoundaryGraph, work: ChainWork[], labels?: ArrayLike<number>): void {
   // What meets at each junction: lines, circles, and the direction of any
   // outline that passes through it smoothly.
   const atJunction = new Map<number, { lines: { id: string; line: Line }[]; circles: Circle[]; through: Point | null }>();
@@ -558,15 +558,28 @@ export function positionKnots(g: BoundaryGraph, work: ChainWork[]): void {
     const J = g.junctions[j]!;
     placed.set(j, place(J, e.lines.map((l) => l.line), e.circles, e.through));
   }
-  for (const cw of work) {
+  work.forEach((cw, c) => {
+    // A sharp corner's point may move out only over the region on the far
+    // side of its boundary: the background, or the shape its point lies on.
+    const ch = g.chains[c]!;
+    const clear = (a: Point, b: Point, inward: Point) => !labels || clearBetween(a, b, inward, labels, g.width, g.height, ch.left, ch.right);
+    joinBluntEnds(cw, clear);
     const K = cw.knots.length;
     cw.knots.forEach((k, i) => {
       if (k.junction >= 0) {
         k.pos = placed.get(k.junction) ?? g.junctions[k.junction]!;
         return;
       }
+      if (k.tip) return;
       const before = cw.pieces[(i - 1 + K) % K];
       const after = cw.pieces[i];
+      // A sharp corner's point where its sides meet: the map's pixels round it off, and lose a narrow point's end.
+      const tip = k.corner ? cornerTip(cw, i, i, clear) : null;
+      if (tip) {
+        k.pos = tip.pos;
+        k.tip = tip.skip;
+        return;
+      }
       // #1's runs first: where two lines nearly in line meet, the knot stays on the run.
       const lines = [before, after]
         .filter((p): p is Piece => !!p && !!p.line)
@@ -575,7 +588,265 @@ export function positionKnots(g: BoundaryGraph, work: ChainWork[]): void {
       const circles = [before, after].filter((p): p is Piece => !!p && !!p.circle && !p.line).map((p) => p.circle!);
       k.pos = place(cw.samples[k.k]!, lines, circles);
     });
+  });
+}
+
+/**
+ * Whether the straight way out from the map's end of a sharp point, `a`, to
+ * where its sides meet, `b`, lies wholly in the region outside the corner (label px):
+ * the label of `l` and `r` that the angle between its sides, `inward` from
+ * `a`, doesn't hold; past the first TIP_CLEAR_FROM px, a pixel either side.
+ * A point the map lost lies beyond the map's end of it, in the region round
+ * it; a corner whose sides meet back along the outline, or past another
+ * region, is no such point.
+ */
+function clearBetween(a: Point, b: Point, inward: Point, labels: ArrayLike<number>, w: number, h: number, l: number, r: number): boolean {
+  const at = (x: number, y: number) => {
+    const px = Math.floor(x);
+    const py = Math.floor(y);
+    return px < 0 || py < 0 || px >= w || py >= h ? 0 : labels[py * w + px]!;
+  };
+  const inside = at(a.x + inward.x * TIP_CLEAR_FROM, a.y + inward.y * TIP_CLEAR_FROM);
+  if (inside !== l && inside !== r) return false;
+  const outside = inside === l ? r : l;
+  const len = dist(a, b);
+  const n = Math.ceil(len / 0.5);
+  for (let s = 0; s <= n; s++) {
+    const t = (len * s) / Math.max(1, n);
+    if (t < TIP_CLEAR_FROM) continue;
+    const x = a.x + ((b.x - a.x) * t) / len;
+    const y = a.y + ((b.y - a.y) * t) / len;
+    // On the region outside, and a pixel either side on it or on the corner's own.
+    if (at(x, y) !== outside) return false;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const v = at(x + dx, y + dy);
+        if (v !== outside && v !== inside) return false;
+      }
+    }
   }
+  return true;
+}
+
+/** Label px from the map's end of a point within which the way out to where its sides meet may pass its own pixels (clearBetween). */
+const TIP_CLEAR_FROM = 2;
+
+/**
+ * Where the map cuts a narrow point off square, the two corners either side
+ * of the cut (no more than TIP_MAX_SKIP samples apart) are one sharp corner,
+ * where its sides meet (cornerTip): one knot there, the cut's samples among
+ * those that round it off.
+ */
+function joinBluntEnds(cw: ChainWork, clear: (a: Point, b: Point, inward: Point) => boolean): void {
+  for (let i = 0; i < cw.knots.length && cw.knots.length >= 3; i++) {
+    const K = cw.knots.length;
+    const j = (i + 1) % K;
+    const p = cw.knots[i]!;
+    const q = cw.knots[j]!;
+    if (p.junction >= 0 || q.junction >= 0 || !p.corner || !q.corner || p.tip || q.tip) continue;
+    const cut = between(cw, p, q).length;
+    if (cut > FIT.TIP_MAX_SKIP || cw.pieces[i]!.kind === 'feature') continue;
+    const tip = cornerTip(cw, i, j, clear);
+    if (!tip) continue;
+    // One knot where they meet: the first, unless the second starts a closed chain's drawing.
+    if (j !== 0) {
+      p.pos = tip.pos;
+      p.tip = [tip.skip[0], cut + 1 + tip.skip[1]];
+      cw.knots.splice(j, 1);
+      cw.pieces.splice(i, 1);
+    } else {
+      q.pos = tip.pos;
+      q.tip = [tip.skip[0] + 1 + cut, tip.skip[1]];
+      cw.knots.splice(i, 1);
+      cw.pieces.splice(i, 1);
+    }
+  }
+}
+
+/**
+ * Where the sides of a sharp corner meet: the side before knot `i` and the
+ * side after knot `j` (the same knot, or the next where the map cuts the
+ * corner off square). When they meet ahead of it at TIP_ANGLE or sharper
+ * (beside an arc, under WIDE_CORNER), further than CORNER_MOVE from it but
+ * within the length its sides take to part TIP_WIDTH (and CORNER_MOVE more),
+ * up to TIP_REACH and no further than either side was read along; under
+ * WIDE_CORNER, where its samples follow both sides until the point is no
+ * wider than TIP_WIDTH (endWidth), and from WIDE_CORNER up, between sides
+ * drawn as lines or arcs; with the way out to there clear (`clear`): there,
+ * with how many samples of each side round it off. Else null, and place()
+ * puts it as it puts any corner. The
+ * map's pixels round a sharp corner off, and lose the end of a narrow point
+ * where it is thinner than a few pixels, so the point lies beyond them,
+ * where its sides lead.
+ */
+function cornerTip(cw: ChainWork, i: number, j: number, clear: (a: Point, b: Point, inward: Point) => boolean): { pos: Point; skip: [number, number] } | null {
+  const K = cw.knots.length;
+  const ki = cw.knots[i]!;
+  const kj = cw.knots[j]!;
+  const before = cw.pieces[(i - 1 + K) % K];
+  const after = cw.pieces[j];
+  if (!before || !after || before.ellipse || after.ellipse) return null;
+  const ai = cw.samples[ki.k]!;
+  const aj = cw.samples[kj.k]!;
+  // Each side's samples from the corner outward, and the corner's own (with any cut between two corners).
+  const sideA = between(cw, cw.knots[(i - 1 + K) % K]!, ki).reverse();
+  const sideB = between(cw, kj, cw.knots[(j + 1) % K]!);
+  const ends = i === j ? [ki.k] : [ki.k, ...between(cw, ki, kj), kj.k];
+  const a = sideTowards(cw, before, sideA, ai);
+  const b = sideTowards(cw, after, sideB, aj);
+  if (!a || !b) return null;
+  const at = { x: (ai.x + aj.x) / 2, y: (ai.y + aj.y) / 2 };
+  const X = meet(a, b, at);
+  if (!X) return null;
+  // The angle inside the corner: between the sides as they leave it.
+  const da = a.circle ? arcDirection(a, X) : a.d;
+  const db = b.circle ? arcDirection(b, X) : b.d;
+  const inside = angleBetween(da, db);
+  // Beside an arc only a sharp corner moves: a wide one stays on the arc where its pixels put it, where the arc's own pixels end.
+  if (inside > (a.circle || b.circle ? WIDE_CORNER : FIT.TIP_ANGLE) * DEG) return null;
+  // The corner's samples, and up to `span` of its sides' either side (samples are about a pixel apart).
+  const nearCorner = (span: number) => [...sideA.slice(0, span).reverse(), ...ends, ...sideB.slice(0, span)].map((q) => cw.samples[q]!);
+  // How far it lies from the corner: from the corner's own sample, or on a
+  // wide corner (WIDE_CORNER or more) from the outline within TIP_REACH of
+  // it, since the corner's own sample is only where the pixels turn most,
+  // which there may be some way along from where its sides meet.
+  const off = inside >= WIDE_CORNER * DEG ? Math.min(...nearCorner(FIT.TIP_REACH).map((q) => dist(X, q))) : dist(X, at);
+  const reach = Math.min(FIT.TIP_REACH, a.length, b.length, FIT.TIP_WIDTH / (2 * Math.tan(inside / 2)) + FIT.CORNER_MOVE);
+  // Within CORNER_MOVE of its pixel, a corner is left to place(): only a point the pixels cut short moves out.
+  if (off > reach || dist(X, at) <= FIT.CORNER_MOVE) return null;
+  if (inside >= WIDE_CORNER * DEG) {
+    // A wide corner moves only between sides drawn as lines or arcs: a line read off curves need not lead into the corner.
+    if (!(before.line || before.circle) || !(after.line || after.circle)) return null;
+  } else if (Math.max(endWidth(cw, a, X, inside, [...sideA.slice(0, a.skip).reverse(), ...ends, ...sideB]), endWidth(cw, b, X, inside, [...sideB.slice(0, b.skip).reverse(), ...[...ends].reverse(), ...sideA])) > FIT.TIP_WIDTH) {
+    // The map loses a narrow point's end only where the point is narrower
+    // than TIP_WIDTH, so its pixel edges follow each side until the point is
+    // that narrow. An end the map keeps, rounded or cut off square wider than
+    // that, or a curved side running into a corner its pixels already place,
+    // leaves its side where the point is wider: there the corner stays.
+    return null;
+  }
+  // Into the angle between the sides, from the corner.
+  const inward = unit({ x: -(da.x + db.x), y: -(da.y + db.y) });
+  // The way out starts at the map's end of the point. Under WIDE_CORNER,
+  // that is the sample within TIP_MAX_SKIP of the corner furthest out from
+  // it: a narrow point's pixels can run on past where they turn most. A
+  // wider corner has no such end, and the samples beside it may lie further
+  // out along its outline, so its way out starts at the corner.
+  const out = scale(inward, -1);
+  const from = inside < WIDE_CORNER * DEG ? nearCorner(FIT.TIP_MAX_SKIP).reduce((p, q) => (dot(sub(q, at), out) > dot(sub(p, at), out) ? q : p), at) : at;
+  return clear(from, X, inward) ? { pos: X, skip: [a.skip, b.skip] } : null;
+}
+
+/**
+ * How wide a point is, by its sides, where its samples leave side `s` (px):
+ * `walk` runs from where the side was read toward the corner, through it and
+ * on along the other side. The first sample further from the side than its
+ * tolerance is where the map's outline leaves it; X is where the sides meet,
+ * and `inside` the angle between them. 0 where none leaves.
+ */
+function endWidth(cw: ChainWork, s: Side, X: Point, inside: number, walk: number[]): number {
+  for (const q of walk) {
+    const p = cw.samples[q]!;
+    const off = s.circle ? Math.abs(dist(p, { x: s.circle.cx, y: s.circle.cy }) - s.circle.r) : Math.abs((p.x - s.o.x) * s.d.y - (p.y - s.o.y) * s.d.x);
+    if (off <= cw.tol[q]!) continue;
+    // How far back from X along the side it leaves.
+    const d = s.circle ? dist(X, p) : Math.max(0, dot(sub(X, p), s.d));
+    return 2 * d * Math.sin(inside / 2);
+  }
+  return 0;
+}
+
+/** Degrees: a corner this wide or wider is placed within reach of its outline, not of its own sample (cornerTip). */
+const WIDE_CORNER = 90;
+
+/** A side of a sharp corner (sideTowards): a line through `o` along `d` toward the corner, or the circle of an arc, whose direction toward the corner at `o` is `d`. */
+interface Side {
+  o: Point;
+  d: Point;
+  circle?: Circle;
+  skip: number;
+  length: number;
+}
+
+/** An arc side's direction toward the corner at point X on its circle: the way it runs at its near end, carried round the circle. */
+function arcDirection(s: Side, X: Point): Point {
+  const C = s.circle!;
+  const r0 = sub(s.o, { x: C.cx, y: C.cy });
+  const turn = Math.sign(r0.x * s.d.y - r0.y * s.d.x) || 1;
+  const rx = sub(X, { x: C.cx, y: C.cy });
+  return unit({ x: -rx.y * turn, y: rx.x * turn });
+}
+
+/** Where two sides of a corner meet ahead of both (a line's ahead of where it was read; an arc's nearest the corner); null where they don't. */
+function meet(a: Side, b: Side, at: Point): Point | null {
+  if (!a.circle && !b.circle) {
+    const X = intersectLines({ cx: a.o.x, cy: a.o.y, dx: a.d.x, dy: a.d.y }, { cx: b.o.x, cy: b.o.y, dx: b.d.x, dy: b.d.y });
+    return X && dot(sub(X, a.o), a.d) > 0 && dot(sub(X, b.o), b.d) > 0 ? X : null;
+  }
+  if (a.circle && b.circle) return intersectCircles(a.circle, b.circle, at);
+  const [L, A] = a.circle ? [b, a] : [a, b];
+  const Cc = A.circle!;
+  const t0 = dot(sub({ x: Cc.cx, y: Cc.cy }, L.o), L.d);
+  const foot = { x: L.o.x + L.d.x * t0, y: L.o.y + L.d.y * t0 };
+  const h2 = Cc.r * Cc.r - dot(sub(foot, { x: Cc.cx, y: Cc.cy }), sub(foot, { x: Cc.cx, y: Cc.cy }));
+  if (h2 < 0) return null;
+  const h = Math.sqrt(h2);
+  const roots = [t0 - h, t0 + h].filter((t) => t > 0).map((t) => ({ x: L.o.x + L.d.x * t, y: L.o.y + L.d.y * t }));
+  if (!roots.length) return null;
+  return roots.reduce((p, q) => (dist(q, at) < dist(p, at) ? q : p));
+}
+
+/**
+ * One side of a sharp corner leading to it (Side): a point on it, its
+ * direction toward the corner, how many of its samples nearest the corner
+ * round it off, and how long a stretch of it it was read along. `idx` are
+ * the side's samples from the corner outward; `at` is the corner's own
+ * sample. A side drawn as a line is that line, and one drawn as an arc its
+ * circle. One drawn as curves is read off the longest stretch of its samples
+ * (TIP_MIN_EVIDENCE to TIP_EVIDENCE) that lies within tolerance of one line,
+ * starting TIP_SKIP from the corner, or a further TIP_SKIP at a time, up to
+ * TIP_MAX_SKIP, where that finds a longer one: the samples before it round
+ * the corner off.
+ */
+function sideTowards(cw: ChainWork, piece: Piece, idx: number[], at: Point): Side | null {
+  const extent = (pts: Point[]) => (pts.length ? dist(pts[0]!, pts[pts.length - 1]!) : 0);
+  if (piece.line) {
+    const L = piece.line;
+    const o = { x: L.cx, y: L.cy };
+    const d = { x: L.dx, y: L.dy };
+    const ts = idx.map((q) => lineAlong(L, cw.samples[q]!));
+    return { o, d: dot(d, sub(at, o)) >= 0 ? d : scale(d, -1), skip: 0, length: ts.length ? Math.max(...ts) - Math.min(...ts) : 0 };
+  }
+  if (piece.circle) {
+    if (idx.length < 2) return null;
+    const C = piece.circle;
+    const o = circleProject(C, cw.samples[idx[0]!]!);
+    const r = sub(o, { x: C.cx, y: C.cy });
+    const t = unit({ x: -r.y, y: r.x });
+    const toward = sub(cw.samples[idx[0]!]!, cw.samples[idx[Math.min(idx.length - 1, 4)]!]!);
+    return { o, d: dot(t, toward) >= 0 ? t : scale(t, -1), circle: C, skip: 0, length: extent(idx.map((q) => cw.samples[q]!)) };
+  }
+  let best: { L: Line; m: number; S: number } | null = null;
+  for (let S = FIT.TIP_SKIP; S <= FIT.TIP_MAX_SKIP && idx.length >= S + FIT.TIP_MIN_EVIDENCE; S += FIT.TIP_SKIP) {
+    for (let m = FIT.TIP_MIN_EVIDENCE; ; m *= 2) {
+      const mm = Math.min(m, FIT.TIP_EVIDENCE, idx.length - S);
+      if (best && mm <= best.m) {
+        if (mm < m || mm === FIT.TIP_EVIDENCE) break;
+        continue;
+      }
+      const span = idx.slice(S, S + mm);
+      const L = fitLine(span.map((q) => cw.samples[q]!));
+      if (!span.every((q) => Math.abs(lineOffset(L, cw.samples[q]!)) <= cw.tol[q]!)) break;
+      best = { L, m: mm, S };
+      if (mm < m || mm === FIT.TIP_EVIDENCE) break;
+    }
+  }
+  if (!best) return null;
+  const near = cw.samples[idx[best.S]!]!;
+  const far = cw.samples[idx[best.S + best.m - 1]!]!;
+  const o = lineProject(best.L, near);
+  const d = { x: best.L.dx, y: best.L.dy };
+  return { o, d: dot(d, sub(near, far)) >= 0 ? d : scale(d, -1), skip: best.S, length: dist(o, lineProject(best.L, far)) };
 }
 
 /**

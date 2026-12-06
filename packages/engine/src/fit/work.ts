@@ -20,6 +20,8 @@ export interface Knot {
   /** The direction is a line's or circle's own, not one read off the pixels. */
   exact?: boolean;
   pos: Point;
+  /** A sharp corner placed where its sides meet (positionKnots): how many samples before it and after it round it off, left out of the curves. */
+  tip?: [number, number];
 }
 
 /** What draws the stretch between two knots, or a whole closed boundary with no knots. */

@@ -44,6 +44,28 @@ export const FIT = {
   ARC_STEP: 1.5,
   /** Samples at each end of a stretch left out of the arc test: the pixels a corner rounds. */
   ARC_CORNER_SKIP: 3,
+  /** Samples next to a sharp corner that the map's pixels round off: left out of reading its sides, and of the curves either side once its point is placed... */
+  TIP_SKIP: 4,
+  /** ...or up to this many, where a side reads straight for longer from further out. */
+  TIP_MAX_SKIP: 16,
+  /** Samples of each side, at most, a sharp corner's side is read from: as many as lie along one line. */
+  TIP_EVIDENCE: 128,
+  /** Fewest samples a side is read from. */
+  TIP_MIN_EVIDENCE: 8,
+  /** Degrees: corners this sharp or sharper have their point placed where their sides meet. */
+  TIP_ANGLE: 170,
+  /**
+   * Label px: a point narrower than this may be lost from the map, since
+   * separation seeds a shape only off its hard edges. The ends maps lose
+   * measure 4.3 to 6.1 px across where the outline leaves the point's sides;
+   * ends kept 9 to 10 px across measure from 8.2 px. A corner moves only
+   * where its outline follows its sides until the point is this narrow, and
+   * out by up to the length its sides take to part this far (and
+   * CORNER_MOVE)...
+   */
+  TIP_WIDTH: 7,
+  /** ...but never further than this, nor further than its sides were read along. */
+  TIP_REACH: 60,
 };
 
 export class FitError extends Error {

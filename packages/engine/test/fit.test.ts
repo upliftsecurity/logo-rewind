@@ -13,6 +13,7 @@ import {
   fitStep,
   ownGradientFromLogoSpace,
   ownGradientToLogoSpace,
+  shapeBounds,
   svgToDocument,
   validateDocument,
   type Contour,
@@ -25,6 +26,10 @@ import {
   type Segment,
   type Shape,
 } from '../src/index.ts';
+import { fitLine } from '../src/fit/curves.ts';
+import type { BoundaryGraph } from '../src/fit/graph.ts';
+import { positionKnots } from '../src/fit/knots.ts';
+import { between, type ChainWork } from '../src/fit/work.ts';
 import { rasterizer } from './measure-helpers.ts';
 
 /** Label maps 1100 px square: the label contract wants at least 1000 px across the logo. */
@@ -272,6 +277,167 @@ describe('fitting boundaries', { timeout: 60_000 }, () => {
     expect(fading.kind).toBe('path');
     if (fading.kind !== 'path') return;
     expect(sharpestTurn(fading.contours[0]!)).toBeLessThan(1);
+  });
+});
+
+/** The anchor of a geometry nearest a point, and how far it lies. */
+function nearestAnchor(g: Geometry, p: Point): { at: Point; d: number } {
+  return anchors(g).reduce((best, a) => (Math.hypot(a.x - p.x, a.y - p.y) < best.d ? { at: a, d: Math.hypot(a.x - p.x, a.y - p.y) } : best), { at: p, d: Infinity });
+}
+
+// Separation drops a point's end wherever it is thinner than its hard edges'
+// band, a few pixels: these maps lose what is thinner than LOST px.
+const LOST = 6;
+
+describe('sharp points', { timeout: 60_000 }, () => {
+  // A narrow wedge pointing up, 8 degrees across, its tip at (550, 100).
+  const half = (4 * Math.PI) / 180;
+  const wedge = (x: number, y: number) => y >= 100 && y <= 1000 && Math.abs(x - 550) <= (y - 100) * Math.tan(half);
+  const kept = (x: number, y: number) => wedge(x, y) && 2 * (y - 100) * Math.tan(half) >= LOST;
+
+  it.each([
+    ['on the background', false],
+    ['lying wholly on another shape below it', true],
+  ])("reaches as far as the original's point where the map cuts it short, %s, in 3 lines", (_where, onShape) => {
+    // The wedge is shape 2; the shape below it, a square, shape 1.
+    const layer = labelMap((x, y) => (kept(x, y) ? 2 : onShape && x >= 60 && x <= 1040 && y >= 60 && y <= 1040 ? 1 : 0));
+    // The map stops about 40 px short.
+    expect([...Array(60).keys()].some((d) => layer.data[(100 + d) * SIZE + 550] === 2 && d < 40)).toBe(false);
+    const g = shapeOf(fitShapes(traced(layer)), 2).geometry;
+    expect(nearestAnchor(g, { x: 550, y: 100 }).d).toBeLessThan(2);
+    expect(g.kind).toBe('path');
+    if (g.kind !== 'path') return;
+    expect(g.contours).toHaveLength(1);
+    expect(g.contours[0]!.segments.map((s) => s.kind)).toEqual(['line', 'line', 'line']);
+  });
+
+  it("reaches the end of an opening's point too: a narrow notch in a shape, its end filled in on the map", () => {
+    // A square with a wedge-shaped notch cut down from its top edge to (550, 700).
+    const notch = (x: number, y: number) => y >= 100 && y <= 700 && Math.abs(x - 550) <= (700 - y) * Math.tan(half);
+    const lostEnd = (x: number, y: number) => notch(x, y) && 2 * (700 - y) * Math.tan(half) < LOST;
+    const layer = labelMap((x, y) => (x >= 100 && x <= 1000 && y >= 100 && y <= 1000 && (!notch(x, y) || lostEnd(x, y)) ? 1 : 0));
+    const g = shapeOf(fitShapes(traced(layer)), 1).geometry;
+    expect(nearestAnchor(g, { x: 550, y: 700 }).d).toBeLessThan(2);
+  });
+
+  it("reaches as far where a shape's point runs up into the shape above it, which carries on over it with no gap", async () => {
+    // Shape 2 above shape 1: a square with the notch cut up from its bottom
+    // edge to (550, 300), where shape 1 below shows through; the map gives
+    // the notch's narrow end to shape 2.
+    const notch = (x: number, y: number) => y >= 300 && y <= 1000 && Math.abs(x - 550) <= (y - 300) * Math.tan(half);
+    const lostEnd = (x: number, y: number) => notch(x, y) && 2 * (y - 300) * Math.tan(half) < LOST;
+    const layer = labelMap((x, y) => {
+      if (x < 40 || x > 1060 || y < 40 || y > 1060) return 0;
+      return x >= 100 && x <= 1000 && y >= 100 && y < 1000 && (!notch(x, y) || lostEnd(x, y)) ? 2 : 1;
+    });
+    const doc = fitShapes(traced(layer));
+    expect(nearestAnchor(shapeOf(doc, 2).geometry, { x: 550, y: 300 }).d).toBeLessThan(2);
+    // Drawn red below and blue above, no white shows at the notch's end.
+    const coloured: LogoDocument = {
+      ...doc,
+      layers: [],
+      regions: [],
+      shapes: doc.shapes.map((s) => ({ ...s, paint: { kind: 'solid' as const, color: s.labelId === 1 ? { r: 255, g: 0, b: 0 } : { r: 0, g: 0, b: 255 }, opacity: 1 } })),
+    };
+    const img = await rasterizer.rasterize(documentToSvg(coloured), SIZE, SIZE);
+    let whitest = 0;
+    for (let y = 290; y <= 340; y++) for (let x = 540; x <= 560; x++) whitest = Math.max(whitest, img.data[(y * SIZE + x) * 4 + 1]!);
+    expect(whitest).toBeLessThan(40);
+  });
+
+  // Ends wide enough that the map keeps them, each pointing up: in the map, and the original's end.
+  const tan15 = Math.tan((15 * Math.PI) / 180);
+  const taper = (x: number, y: number) => y <= 1000 && Math.abs(x - 550) <= (y - 100) * tan15;
+  const roundCy = 100 + 5 / Math.sin((15 * Math.PI) / 180);
+  it.each([
+    ['a bar ending in a half circle 16 px across', (x: number, y: number) => Math.abs(x - 550) <= 8 && y <= 1000 && (y >= 108 || Math.hypot(x - 550, y - 108) <= 8), 100],
+    ['a 30-degree taper ending in a half circle 10 px across', (x: number, y: number) => (taper(x, y) && y >= roundCy) || Math.hypot(x - 550, y - roundCy) <= 5, roundCy - 5],
+    ['a 30-degree taper cut off square 9 px across', (x: number, y: number) => taper(x, y) && y >= 100 + 4.5 / tan15, 100 + 4.5 / tan15],
+  ])('keeps an end the map keeps where the map ends it: %s', (_end, inShape, endY) => {
+    const g = shapeOf(fitShapes(traced(labelMap((x, y) => (inShape(x, y) ? 1 : 0)))), 1).geometry;
+    expect(Math.abs(shapeBounds(g)!.y - endY)).toBeLessThan(2);
+  });
+
+  it('keeps a sharp corner between curved sides where the map places it: the upper corners of a nose drawn in three curves', () => {
+    // A nose: three curved sides meeting at three corners, each about 133 degrees.
+    const P = (x: number, y: number): Point => ({ x: (x - 627) * 1.22 + 550, y: (y - 880) * 1.22 + 550 });
+    const cubic = (p0: Point, p1: Point, p2: Point, p3: Point) =>
+      Array.from({ length: 200 }, (_, i) => {
+        const t = (i + 1) / 200;
+        const u = 1 - t;
+        return { x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x, y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y };
+      });
+    const [c0, c1, c2] = [P(580, 860), P(674, 860), P(627, 915)];
+    const poly = [c0, ...cubic(c0, P(600, 850), P(654, 850), c1), ...cubic(c1, P(680, 880), P(650, 905), c2), ...cubic(c2, P(604, 905), P(574, 880), c0)];
+    const inside = (x: number, y: number) => {
+      let w = false;
+      if (x < 470 || x > 630 || y < 500 || y > 600) return w;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const p = poly[i]!;
+        const q = poly[j]!;
+        if (p.y > y !== q.y > y && x < p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y)) w = !w;
+      }
+      return w;
+    };
+    const g = shapeOf(fitShapes(traced(labelMap((x, y) => (inside(x, y) ? 1 : 0)))), 1).geometry;
+    expect(nearestAnchor(g, c0).d).toBeLessThan(2);
+    expect(nearestAnchor(g, c1).d).toBeLessThan(2);
+  });
+
+  it("keeps a straight edge one line where another shape's point touches it", () => {
+    // A bar, and a wedge pointing left whose point touches the bar's right edge at its middle.
+    const layer = labelMap((x, y) => (x >= 400 && x < 450 && y >= 40 && y <= 1060 ? 1 : x >= 450 && x <= 900 && Math.abs(y - 550) <= (x - 450) * 0.7 ? 2 : 0));
+    const doc = fitShapes(traced(layer));
+    const report = checkRealGeometry(doc, layer);
+    // The bar's right edge: the right of its two long upright runs (measured on the frame).
+    const upright = report.straightRuns.filter((r) => Math.abs(r.from.x - r.to.x) < 2 && r.length > 800).sort((a, b) => b.from.x - a.from.x);
+    expect(upright).toHaveLength(2);
+    const edge = upright[0]!;
+    expect(edge.pass).toBe(true);
+    expect(edge.anchorsInside).toBe(0);
+  });
+
+  it('places a wide corner where its sides meet, though the pixels turn most a few pixels along from there', () => {
+    // A closed outline with a 158-degree corner at V between two straight sides, its corner found 5 samples along one side (as a map's
+    // rounded pixels can place it), each side drawn as a line.
+    const V = { x: 600, y: 600 };
+    const poly = [{ x: 100, y: 900 }, { x: 1000, y: 900 }, { x: 1000, y: 600 }, V, { x: 100, y: 400 }];
+    const samples: Point[] = [];
+    const vertexAt: number[] = [];
+    poly.forEach((p, i) => {
+      const q = poly[(i + 1) % poly.length]!;
+      vertexAt.push(samples.length);
+      const n = Math.round(Math.hypot(q.x - p.x, q.y - p.y));
+      for (let s = 0; s < n; s++) samples.push({ x: p.x + ((q.x - p.x) * s) / n, y: p.y + ((q.y - p.y) * s) / n });
+    });
+    const knotAt = vertexAt.map((k, i) => (i === 3 ? k - 5 : k));
+    const cw: ChainWork = {
+      samples,
+      tol: new Float64Array(samples.length).fill(1),
+      fade: new Uint8Array(samples.length),
+      owner: new Int32Array(samples.length).fill(-1),
+      knots: knotAt.map((k) => ({ k, junction: -1, corner: true, tangent: null, pos: samples[k]! })),
+      pieces: [],
+    };
+    cw.pieces = cw.knots.map((k, i) => {
+      const q = cw.knots[(i + 1) % cw.knots.length]!;
+      return { kind: 'line', feature: -1, line: fitLine(between(cw, k, q).map((j) => samples[j]!)), circle: null };
+    });
+    const labels = new Uint16Array(SIZE * SIZE);
+    const inside = (x: number, y: number) => {
+      let w = false;
+      poly.forEach((p, i) => {
+        const q = poly[(i + 1) % poly.length]!;
+        if (p.y > y !== q.y > y && x < p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y)) w = !w;
+      });
+      return w;
+    };
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) labels[y * SIZE + x] = inside(x + 0.5, y + 0.5) ? 1 : 0;
+    // The outline runs with the shape on its left.
+    const g: BoundaryGraph = { width: SIZE, height: SIZE, chains: [{ corners: [], closed: true, right: 0, left: 1, from: -1, to: -1 }], junctions: [], outlines: new Map() };
+    positionKnots(g, [cw], labels);
+    const at = cw.knots[3]!.pos;
+    expect(Math.hypot(at.x - V.x, at.y - V.y)).toBeLessThan(0.5);
   });
 });
 

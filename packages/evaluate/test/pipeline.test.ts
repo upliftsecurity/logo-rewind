@@ -91,6 +91,12 @@ describe('the evaluation on a test logo', { timeout: 900_000 }, () => {
     expect(noted.cy * s.toImage.scale + s.toImage.y).toBeCloseTo(392.5, 6);
   });
 
+  it("draws every straight run on the map as one line: the K's stem among them, where its arm's point touches it", async () => {
+    const s = await scored;
+    expect(s.report.realGeometry.straightRuns.length).toBeGreaterThan(0);
+    expect(s.report.realGeometry.straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+
   it("scores another tool's SVG, in the image's pixels, as it scores the same drawing from v1", async () => {
     const v1 = await scored;
     const placed = placeResult(inImagePixels(run.after.repaint), run.after.separate);

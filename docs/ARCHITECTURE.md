@@ -120,8 +120,10 @@ connector) gets the same results.
   frame exactly as the real-geometry check finds them (`features.ts`), so
   the fit draws what the check looks for. Then it finds the corners and the
   knots between pieces, makes each stretch between corners that fits a line
-  or a circle one line or one arc (`knots.ts`), and fits the rest with the
-  fewest cubic Béziers within tolerance, joined smoothly (`draw.ts`). A shape
+  or a circle one line or one arc, and puts each sharp corner's point where
+  its sides meet, beyond the pixels that round it off or lose a narrow
+  point's end (`knots.ts`); and fits the rest with the fewest cubic Béziers
+  within tolerance, joined smoothly (`draw.ts`). A shape
   whose outline is one circle, ellipse, rectangle or rounded rectangle
   becomes that typed shape (`typed.ts`). The step needs no tracer of its
   own and runs on any traced version. The test logos are fitted in Node

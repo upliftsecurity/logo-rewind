@@ -101,18 +101,20 @@ export function drawPiece(g: BoundaryGraph, cw: ChainWork, c: number, i: number,
     return segs;
   }
   // Where a knot moved off its pixel to where lines meet, the few pixel
-  // edges around its old place belong to that corner, not to the curve.
+  // edges around its old place belong to that corner, not to the curve; at
+  // a sharp corner's point, those that round it off (TIP_SKIP).
   const origin = (k: Knot) => (k.junction >= 0 ? g.junctions[k.junction]! : cw.samples[Math.round(k.k)]!);
   const debris = (k: Knot, at: number) => {
     if (cw.held?.[at]) return false;
+    if (k.tip) return true;
     const o = origin(k);
     const moved = dist(o, k.pos);
     return moved >= 0.5 && dist(cw.samples[at]!, o) <= moved + 1;
   };
   let lo = 0;
   let hi = idx.length;
-  while (lo < 3 && hi - lo > 4 && debris(p, idx[lo]!)) lo++;
-  while (idx.length - hi < 3 && hi - lo > 4 && debris(q, idx[hi - 1]!)) hi--;
+  while (lo < (p.tip ? p.tip[1] : 3) && hi - lo > 4 && debris(p, idx[lo]!)) lo++;
+  while (idx.length - hi < (q.tip ? q.tip[0] : 3) && hi - lo > 4 && debris(q, idx[hi - 1]!)) hi--;
   const kept = idx.slice(lo, hi);
   const pts = kept.map((k) => cw.samples[k]!);
   const tol = kept.map((k) => cw.tol[k]!);
@@ -351,6 +353,26 @@ export function assemble(loop: ChainUse[], drawn: ChainDrawing[]): Contour {
   return assembleDrawn(loop.map((u) => orient(drawn[u.chain]!, u.reversed)));
 }
 
+/** Label px: two lines of one run join where the point between them lies on the joined line no further than this beyond its end (onJoined). */
+const JOIN_STEP = 2;
+
+/**
+ * Whether point p, where two lines of one run meet, lies on the line from a
+ * to b: between them, or beyond an end by no more than JOIN_STEP, where two
+ * junctions on the run land a little apart in the wrong order (as where a
+ * shape's point touches a straight edge), so the outline steps back along
+ * the line and on again.
+ */
+function onJoined(p: Point, a: Point, b: Point): boolean {
+  if (toSegment(p, a, b) < 1e-6) return true;
+  const len = dist(a, b);
+  if (len < 1e-9) return false;
+  const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+  const t = (p.x - a.x) * u.x + (p.y - a.y) * u.y;
+  const across = Math.abs((p.x - a.x) * u.y - (p.y - a.y) * u.x);
+  return across < 1e-6 && t >= -JOIN_STEP && t <= len + JOIN_STEP;
+}
+
 /** One closed outline from drawings that follow on from each other, a run that passes a junction joined into one line. */
 export function assembleDrawn(pieces: ChainDrawing[]): Contour {
   const segs: Drawn[] = [];
@@ -365,8 +387,8 @@ export function assembleDrawn(pieces: ChainDrawing[]): Contour {
   const from: Point[] = [];
   segs.forEach((d, i) => {
     const last = joined[joined.length - 1];
-    // Join only where the point between them lies on the joined line.
-    if (last && d.line >= 0 && last.line === d.line && d.seg.kind === 'line' && last.seg.kind === 'line' && toSegment(ends[i]!, from[from.length - 1]!, d.seg.to) < 1e-6) {
+    // Join only where the point between them lies on the joined line, or on it a little beyond its end (onJoined).
+    if (last && d.line >= 0 && last.line === d.line && d.seg.kind === 'line' && last.seg.kind === 'line' && onJoined(ends[i]!, from[from.length - 1]!, d.seg.to)) {
       joined[joined.length - 1] = d;
     } else {
       joined.push(d);
@@ -376,7 +398,7 @@ export function assembleDrawn(pieces: ChainDrawing[]): Contour {
   const m = joined.length;
   const a = joined[0]!;
   const z = joined[m - 1]!;
-  if (m > 2 && a.line >= 0 && a.line === z.line && a.seg.kind === 'line' && z.seg.kind === 'line' && toSegment(start!, joined[m - 2]!.seg.to, a.seg.to) < 1e-6) {
+  if (m > 2 && a.line >= 0 && a.line === z.line && a.seg.kind === 'line' && z.seg.kind === 'line' && onJoined(start!, joined[m - 2]!.seg.to, a.seg.to)) {
     // The run passes the outline's start: start where it starts instead (only where the start lies on the joined line).
     return { start: joined[m - 2]!.seg.to, segments: [a.seg, ...joined.slice(1, m - 1).map((d) => d.seg)], closed: true };
   }
