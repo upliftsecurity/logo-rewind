@@ -1,103 +1,25 @@
-# The product's CI: licenses, the engine's import boundary, types, tests and
-# the build, the app's browser tests, and the shared AI rules, on every pull
-# request and on main.
-# Phase 0's experiment has its own workflow (phase-0.yml).
+# Diagnostics for #98 only: not for merging.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
-# Every job runs on our own runners, where the organization's variable
-# ORG_LINUX_CI_RUNNER says (upliftsecurity/kansei-internal#6796). The test
-# parts and the browser job read a variable of this repository's first,
-# TESTS_CI_RUNNER and BROWSER_CI_RUNNER, and use the organization's when it
-# is unset. Each variable holds runner labels as JSON, such as
-# ["self-hosted","forge"].
 jobs:
   tests:
-    # The tests split four ways, each part on its own runner: on GitHub's
-    # 2-core runners, where CI ran until #72, Vitest ran one test file at a
-    # time, and one runner took over an hour (#69). Vitest shares the files
-    # out by a hash of their paths. The first part also runs the quick checks
-    # and the build, so they need no runner of their own. One part failing
-    # cancels the rest.
-    # Each part holds 2 to 4 GiB at its peak, and the laptop's runners share
-    # about 10 GB: all four parts and the browser job at once ran them out of
-    # memory (#72).
-    name: tests ${{ matrix.shard }}/4
+    name: diag98 ${{ matrix.part }}
     runs-on: ${{ fromJSON(vars.TESTS_CI_RUNNER || vars.ORG_LINUX_CI_RUNNER) }}
     strategy:
+      fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          # npm's download cache only on GitHub's own runners: on ours,
-          # restoring it took minutes and could hang.
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
       - run: npm ci
-      - name: Licenses (MIT-compatible only)
-        if: matrix.shard == 1
-        run: npm run check:licenses
-      - name: Engine imports nothing outside itself
-        if: matrix.shard == 1
-        run: npm run check:engine-imports
-      - name: Types
-        if: matrix.shard == 1
-        run: npm run typecheck
-      - name: Tests
-        run: npm test -- --shard=${{ matrix.shard }}/4
-      - name: Build
-        if: matrix.shard == 1
-        run: npm run build
-
-  check:
-    # The one check that says all of the above passed, under the name it had
-    # before the tests were split. It runs even when a part failed or the run
-    # was cancelled, and then fails: a check skipped would read as passed.
-    needs: tests
-    if: always()
-    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
-    steps:
-      - name: Every part passed
-        run: test "${{ needs.tests.result }}" = success
-
-  browser:
-    # The app in Chromium, built as visitors get it: opening images in every
-    # format, the test logos, and the privacy checks (apps/web/e2e). The
-    # favicon set's page and its light and dark modes, in Chromium and Firefox.
-    # Its fit tests time two steps against each other, and on forge's shared
-    # CPUs one missed by 5 ms in 3.8 s (#72).
-    runs-on: ${{ fromJSON(vars.BROWSER_CI_RUNNER || vars.ORG_LINUX_CI_RUNNER) }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          # npm's download cache only on GitHub's own runners: on ours,
-          # restoring it took minutes and could hang.
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
-      - run: npm ci
-      - name: Chromium and Firefox for Playwright
-        run: npx playwright install --with-deps chromium firefox
-      - name: Browser tests
-        run: npm run test:e2e
-
-  agent-rules:
-    # Fails when the shared AI rules in AGENTS.md or CLAUDE.md were edited by
-    # hand, or AGENTS.md, docs/agent-rules/ and docs/agent-memory/ don't match
-    # one another. The checker is agent-basis's, copied in by its sync. It
-    # needs only Python 3, so it runs on its own on the org's Linux runners
-    # rather than in a test part.
-    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Shared AI rules
-        run: python3 scripts/check_agent_basis.py
+      - name: Diagnose
+        run: DIAG_RUNS=30 npx vitest run --project evaluate diag98
