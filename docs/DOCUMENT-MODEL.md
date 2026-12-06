@@ -159,7 +159,7 @@ document without its glows, to draw its shapes alone (as silhouettes, say).
 |------|--------|
 | `image` | `image`: straight-alpha RGBA pixels. Optionally `role`, what it holds: `source` (the opened image), `paint` (the logo's own colours with the background taken out, alpha how see-through each shape is) or `glow` (one glow's colour, alpha its strength); later phases may add their own. The working image is the layer with id `source`, with or without a role. |
 | `labels` | A shape-label map: `width` × `height` IDs (`Uint16Array`). `0` is background; every other ID is one shape, so IDs run from 1 to 65535. Optionally `paints`: what separation found about each label's shape, and `warnings`: what separation warns about (both below). |
-| `edges` | How each shape's outline ends: `width` × `height` values (`Uint8Array`), `0` not on an outline, `1` a hard edge, `2` a fade into the background. Tracing and fitting use it so they don't treat a fade as an edge. |
+| `edges` | How each shape's outline ends: `width` × `height` values (`Uint8Array`), `0` not on an outline, `1` a hard edge, `2` a fade into the background. Tracing and fitting use it so they don't treat a fade as an edge, and repainting so a shape's gradients fade out nearly to nothing where it fades into the background. |
 
 Every layer has an `id` and `bounds`: the rectangle it covers, in logo
 coordinates. A layer's pixels need not match the working image's. A label map
@@ -517,7 +517,12 @@ stay as they are.
   stays hidden. Every other shape is fitted to its own colour, with the
   background taken out, and to the paint samples' opacity: each stop carries
   an opacity, kept to the nearest 0.01, so the shape fades out over any
-  background where it fades out in the original. In an image with
+  background where it fades out in the original. Where its outline is
+  marked a fade beside the background, its gradients run out to the
+  outline and their opacity is fitted to none there as well. It ends at a
+  few percent, not exactly none, so the shape leaves no hard edge where the
+  original fades away. A shape kept to a flat fill has one opacity out to
+  its outline. In an image with
   transparency no shape is read as shading: its own alpha says how
   see-through each shape is.
 - **The fills tried** are separation's (see "Label paints"): the flat

@@ -33,6 +33,17 @@ export const PAINT = {
   FIT_MIN_OPACITY: 0.5,
   /** Fitted opacities are kept to multiples of this, so a shape opaque to within half of it is drawn opaque. */
   OPACITY_STEP: 0.01,
+  /**
+   * Where a shape fades out at its outline (FitOptions.fadeOut), how much the
+   * outline's pixels weigh in its opacity fit, all together, against its own
+   * opacities. Measured on three made-up logos, each with a glow or band
+   * fading into a white background, at 0.25, 0.5, 1 and 2: the step left at
+   * the outline was 3.9–6.4, 2.6–3.9, 1.3–2.1 and 0.6–1.4 CIE76 from the
+   * background. 1 is the least that keeps it under 2.3, about the least
+   * difference a person sees, and each shape's colour still met #1's target
+   * (worst mean 3.6, 95% 6.6, against 4.1 and 7.8 at 2).
+   */
+  FADE_OUT_WEIGHT: 1,
 };
 
 /**
@@ -75,6 +86,13 @@ export interface FitOptions {
    * drawn at the matte's opacity.
    */
   opacity?: boolean;
+  /**
+   * With `opacity`: the pixels where shapes fade into the background at their
+   * outline. Where the shape's own do, each gradient runs out to them and its
+   * opacity is fitted toward none there; it ends at a few percent, not
+   * exactly none. The flat fill keeps its one opacity.
+   */
+  fadeOut?: Uint8Array;
 }
 
 export interface FitResult {
@@ -87,9 +105,13 @@ export interface FitResult {
   candidates: { name: string; fit: PaintFit; mean: number; p95: number }[];
 }
 
-interface Samples {
+interface Pixels {
   /** x, y per pixel. */
   px: Float64Array;
+  n: number;
+}
+
+interface Samples extends Pixels {
   /** r, g, b per pixel. */
   cs: Float64Array;
   /** L, a, b per pixel, as the original shows it. */
@@ -121,7 +143,6 @@ interface Samples {
   d2: number;
   /** Whether fits are drawn at their own opacity (FitOptions.opacity), not the matte's. */
   opacity: boolean;
-  n: number;
 }
 
 /**
@@ -202,6 +223,50 @@ function samples(
     d2,
     opacity,
     n: px.length / 2,
+  };
+}
+
+/** The pixels of `fadeOut` that are a shape's own (`mask`), in its box; null when none are. */
+function fadePixels(fadeOut: Uint8Array, mask: Uint8Array, w: number, x0: number, y0: number, x1: number, y1: number): Pixels | null {
+  const px: number[] = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const i = y * w + x;
+      if (fadeOut[i] && mask[i]) px.push(x, y);
+    }
+  }
+  return px.length ? { px: Float64Array.from(px), n: px.length / 2 } : null;
+}
+
+/**
+ * Samples whose opacity is fitted, with the pixels where the shape fades out
+ * at its outline added: each with an opacity of none to match and no colour,
+ * and together weighing PAINT.FADE_OUT_WEIGHT times as much as the samples'
+ * own opacities.
+ */
+function withFadeOut(S: Samples, fade: Pixels): Samples {
+  const m = fade.n;
+  let total = 0;
+  for (let i = 0; i < S.n; i++) total += S.wa![i]!;
+  const more = (a: Float64Array, per: number, value = 0) => {
+    const out = new Float64Array(a.length + m * per).fill(value, a.length);
+    out.set(a);
+    return out;
+  };
+  const px = new Float64Array(S.px.length + fade.px.length);
+  px.set(S.px);
+  px.set(fade.px, S.px.length);
+  return {
+    ...S,
+    px,
+    cs: more(S.cs, 3),
+    labs: more(S.labs, 3),
+    alpha: S.alpha && more(S.alpha, 1),
+    glow: S.glow && more(S.glow, 1),
+    w: more(S.w!, 1),
+    as: more(S.as!, 1),
+    wa: more(S.wa!, 1, (PAINT.FADE_OUT_WEIGHT * total) / m),
+    n: S.n + m,
   };
 }
 
@@ -689,7 +754,9 @@ const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, ov
  * before it is judged, under any glow the matte gives: then `flat` is the
  * shape's own colour, with the glow taken out. With `options.opacity`, each
  * fit carries its own opacity instead (FitOptions), and the flat colour is
- * drawn at the shape's mean opacity.
+ * drawn at the shape's mean opacity; where the shape fades into the
+ * background at its outline (`options.fadeOut`), each gradient runs out to
+ * the outline, its opacity fitted to none there.
  */
 export function fitPaint(
   img: { width: number; height: number; data: Uint8ClampedArray },
@@ -720,9 +787,6 @@ export function fitPaint(
   const search = samples(img, inner, w, h, searchStride, matte, minAlpha, opacity, d2);
   const scoreSet = matte ? samples(img, inner, w, h, scoreStride, matte, 0, opacity, d2) : fitSet;
   const S = search.n >= 20 ? search : fitSet;
-  const T = new Float64Array(S.n);
-  const TS = new Float64Array(scoreSet.n);
-  const TF = new Float64Array(fitSet.n);
   const candidates: FitResult['candidates'] = [];
   const add = (name: string, fit: PaintFit) => candidates.push({ name, fit, ...score(fit, scoreSet) });
 
@@ -738,8 +802,31 @@ export function fitPaint(
   }
   add('flat', { kind: 'solid', color: { r: flat.r, g: flat.g, b: flat.b }, opacity: flatOpacity });
 
+  // Where the shape fades into the background at its outline, the gradients
+  // run out to its outline and their opacity is fitted to none there.
+  const fade = opacity && options.fadeOut ? fadePixels(options.fadeOut, mask, w, x0, y0, x1, y1) : null;
+  if (fade) fitSet = withFadeOut(fitSet, fade);
+  const T = new Float64Array(S.n);
+  const TS = new Float64Array(scoreSet.n);
+  const TF = new Float64Array(fitSet.n);
+  const TE = new Float64Array(fade?.n ?? 0);
+  /** The range a gradient spans, from `setTs`: over the pixels judged, and out to where the shape fades out. */
+  const rangeOf = (setTs: (ts: Float64Array, X: Pixels) => void): [number, number] => {
+    setTs(TS, scoreSet);
+    if (fade) setTs(TE, fade);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const ts of [TS, TE]) {
+      for (const t of ts) {
+        if (t < lo) lo = t;
+        if (t > hi) hi = t;
+      }
+    }
+    return [lo, hi];
+  };
+
   // Straight: the direction searched for each colour count.
-  const setLinear = (ts: Float64Array, X: Samples, deg: number) => {
+  const setLinear = (ts: Float64Array, X: Pixels, deg: number) => {
     const th = (deg * Math.PI) / 180;
     const ct = Math.cos(th);
     const st = Math.sin(th);
@@ -763,13 +850,7 @@ export function fitPaint(
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2;
   const linearAt = (name: string, deg: number, three: boolean) => {
-    setLinear(TS, scoreSet, deg);
-    let t0 = Infinity;
-    let t1 = -Infinity;
-    for (const t of TS) {
-      if (t < t0) t0 = t;
-      if (t > t1) t1 = t;
-    }
+    const [t0, t1] = rangeOf((ts, X) => setLinear(ts, X, deg));
     const th = (deg * Math.PI) / 180;
     const ct = Math.cos(th);
     const st = Math.sin(th);
@@ -799,7 +880,7 @@ export function fitPaint(
   // fit also searches its own centre.
   const bw = x1 - x0;
   const bh = y1 - y0;
-  const setRadial = (ts: Float64Array, X: Samples, ccx: number, ccy: number) => {
+  const setRadial = (ts: Float64Array, X: Pixels, ccx: number, ccy: number) => {
     for (let i = 0; i < X.n; i++) {
       const dx = X.px[i * 2]! - ccx;
       const dy = X.px[i * 2 + 1]! - ccy;
@@ -826,14 +907,8 @@ export function fitPaint(
     [centre.x, centre.y],
     [bw / 8 + 1, bh / 8 + 1],
   );
-  const radial = (name: string, ccx: number, ccy: number, transform: Matrix | undefined, setTs: (ts: Float64Array, X: Samples) => void, three: boolean) => {
-    setTs(TS, scoreSet);
-    let d0 = Infinity;
-    let d1 = -Infinity;
-    for (const t of TS) {
-      if (t < d0) d0 = t;
-      if (t > d1) d1 = t;
-    }
+  const radial = (name: string, ccx: number, ccy: number, transform: Matrix | undefined, setTs: (ts: Float64Array, X: Pixels) => void, three: boolean) => {
+    const [d0, d1] = rangeOf(setTs);
     if (!(d1 > 0)) return;
     setTs(TF, fitSet);
     const fit = three ? bestHinge(TF, fitSet) : { ...fitLine(TF, fitSet), tm: undefined };
@@ -848,7 +923,7 @@ export function fitPaint(
   // Oval: a circular gradient squashed along one axis and turned (SVG's
   // radialGradient with a gradientTransform), searched from the circular
   // fit's centre over centre, angle and squash.
-  const setOval = (ts: Float64Array, X: Samples, [ox, oy, th, lk]: number[]) => {
+  const setOval = (ts: Float64Array, X: Pixels, [ox, oy, th, lk]: number[]) => {
     const ct = Math.cos(th!);
     const st = Math.sin(th!);
     const k = Math.exp(clampLogK(lk!));

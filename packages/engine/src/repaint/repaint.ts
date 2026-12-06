@@ -9,8 +9,11 @@
 // same either way. A shape a shading-order warning names is read as shading:
 // it stays opaque and its colour darkens. Every other shape fades to
 // transparent where the paint samples read it as fading out, so it fades out
-// over any background. A shape that others carry on under (stacking, #6)
-// stays opaque, so they stay hidden.
+// over any background; where separation marks its outline a fade into the
+// background, its gradients' opacity is fitted toward none there and ends at
+// a few percent, so it leaves no hard edge where the original fades away. A
+// shape kept flat has one opacity out to its outline. A shape that others
+// carry on under (stacking, #6) stays opaque, so they stay hidden.
 //
 // Each shape takes the simplest fill that meets the colour target (#1's), or,
 // when none does, the closest; one whose best fill misses the target's 95th
@@ -32,6 +35,7 @@ import { ownGradientElementId } from '../model/validate.ts';
 import { groupOutlines } from '../fit/fit.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
 import { glowsOver, separationFrame } from '../separate/correct.ts';
+import { OUTLINE } from '../separate/matte.ts';
 import { PAINT, fitPaint, type FitResult, type PaintFit, type PaintGlow, type PaintMatte } from '../separate/paint.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { solveInput } from '../suggest/accept.ts';
@@ -160,6 +164,26 @@ function separation(doc: LogoDocument): { labels: LabelLayer; samples: ImageLaye
   return { labels, samples, source };
 }
 
+/**
+ * Where shapes fade into the background at their outline: the pixels
+ * separation's outline marks call a fade, beside the background. Undefined
+ * when the version has no outline marks that line up with its labels.
+ */
+function fadeOutline(doc: LogoDocument, labels: LabelLayer['data'], w: number, h: number): Uint8Array | undefined {
+  const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
+  if (!edges || edges.width !== w || edges.height !== h) return undefined;
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (edges.data[i] === OUTLINE.FADE && labels[i] !== 0) {
+        out[i] = (x > 0 && labels[i - 1] === 0) || (x + 1 < w && labels[i + 1] === 0) || (y > 0 && labels[i - w] === 0) || (y + 1 < h && labels[i + w] === 0) ? 1 : 0;
+      }
+    }
+  }
+  return out;
+}
+
 /** Repaints a document's shapes (see the top of this file), with what it found for each. */
 export function repaintAndReport(doc: LogoDocument): Repainted {
   const s = separation(doc);
@@ -198,6 +222,7 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
   const meets = (r: ShapeRepaint) => miss(r) <= 1;
   const readingOf = (k: number, l: number): PaintReading => (shading.has(l) ? 'shading' : covering.has(k) ? 'covering' : 'fading');
   const shown = (l: number | undefined): l is number => l !== undefined && (showing.get(l) ?? 0) >= REPAINT.MIN_SHOWING;
+  const fadeOut = fadeOutline(doc, s.labels.data, w, h);
 
   // Each shape's fill, fitted under any glow drawn over it.
   const fillOf = (k: number, glow?: PaintGlow): { report: ShapeRepaint; fit: PaintFit } => {
@@ -205,7 +230,7 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
     const l = shape.labelId!;
     const reading = readingOf(k, l);
     const matte: PaintMatte = { alpha: reading === 'fading' ? alpha : opaque, background, ...(glow ? { glow } : {}) };
-    const f = fitPaint(frame, shows, l, shape.flat.color, matte, { opacity: reading === 'fading' });
+    const f = fitPaint(frame, shows, l, shape.flat.color, matte, { opacity: reading === 'fading', ...(fadeOut ? { fadeOut } : {}) });
     const { kind, kept } = chooseFill(f.candidates);
     return { report: { shapeId: shape.id, labelId: l, reading, kind, fill: kept.name, mean: kept.mean, p95: kept.p95, candidates: f.candidates }, fit: kept.fit };
   };
