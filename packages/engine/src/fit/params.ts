@@ -55,12 +55,15 @@ export const FIT = {
   /** Degrees: corners this sharp or sharper have their point placed where their sides meet. */
   TIP_ANGLE: 170,
   /**
-   * Label px: a point narrower than this may be lost from the map (separation
-   * seeds a shape only off its hard edges, whose band is about this wide), so
-   * a corner's point moves out by up to the length its sides take to part
-   * this far (and CORNER_MOVE)...
+   * Label px: a point narrower than this may be lost from the map, since
+   * separation seeds a shape only off its hard edges. The ends maps lose
+   * measure 4.3 to 6.1 px across where the outline leaves the point's sides;
+   * ends kept 9 to 10 px across measure from 8.2 px. A corner moves only
+   * where its outline follows its sides until the point is this narrow, and
+   * out by up to the length its sides take to part this far (and
+   * CORNER_MOVE)...
    */
-  TIP_WIDTH: 8,
+  TIP_WIDTH: 7,
   /** ...but never further than this, nor further than its sides were read along. */
   TIP_REACH: 60,
 };

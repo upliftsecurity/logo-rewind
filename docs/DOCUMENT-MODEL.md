@@ -338,7 +338,11 @@ each side of it apart. Sizes here are in the map's pixels.
   whether the point lies on the background or on another shape. A side
   drawn as a line or an arc is that line or circle; one drawn as curves is
   the longest stretch of its pixel edges, from a few out from the corner,
-  that lies within 1 px of one line. The corner moves out at most as far as its sides take to part 8 px,
+  that lies within 1 px of one line. A corner under 90° moves only where
+  its pixel edges follow both sides until the point is 7 px across or less:
+  an end the map keeps, rounded or cut off square wider than that, stays
+  where the map ends it, and so does a corner whose curved sides bend into
+  it. The corner moves out at most as far as its sides take to part 7 px,
   and 3 px more, up to 60 px and no further than either side was read
   along; and the curves either side leave out the pixel edges that round it
   off. Two corners a few pixel edges apart, where the map cuts a narrow
@@ -346,9 +350,10 @@ each side of it apart. Sizes here are in the map's pixels.
   point to where its sides meet must lie in the region round it, a pixel
   either side, so a corner whose sides meet back along the outline stays
   where its pixels put it. Beside an arc only a corner under 90° moves. A
-  wider corner moves when where its sides meet lies within that reach of
-  its outline, not of the pixel where it turns most: rounded off, a wide
-  corner turns most some way along from where its sides meet.
+  wider corner moves only between sides drawn as lines or arcs, when where
+  they meet lies within that reach of its outline, not of the pixel where
+  it turns most: rounded off, a wide corner turns most some way along from
+  where its sides meet.
 - **Fades.** Where the `outlines` layer marks a fade, the outline may lie
   2 px off, and turns no sharp corner, except where two straight runs meet:
   a curve between them would lie along each for over half its length, which

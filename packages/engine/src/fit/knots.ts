@@ -669,9 +669,12 @@ function joinBluntEnds(cw: ChainWork, clear: (a: Point, b: Point, inward: Point)
  * corner off square). When they meet ahead of it at TIP_ANGLE or sharper
  * (beside an arc, under WIDE_CORNER), further than CORNER_MOVE from it but
  * within the length its sides take to part TIP_WIDTH (and CORNER_MOVE more),
- * up to TIP_REACH and no further than either side was read along, with the
- * way out to there clear (`clear`): there, with how many samples of each side
- * round it off. Else null, and place() puts it as it puts any corner. The
+ * up to TIP_REACH and no further than either side was read along; under
+ * WIDE_CORNER, where its samples follow both sides until the point is no
+ * wider than TIP_WIDTH (endWidth), and from WIDE_CORNER up, between sides
+ * drawn as lines or arcs; with the way out to there clear (`clear`): there,
+ * with how many samples of each side round it off. Else null, and place()
+ * puts it as it puts any corner. The
  * map's pixels round a sharp corner off, and lose the end of a narrow point
  * where it is thinner than a few pixels, so the point lies beyond them,
  * where its sides lead.
@@ -685,8 +688,12 @@ function cornerTip(cw: ChainWork, i: number, j: number, clear: (a: Point, b: Poi
   if (!before || !after || before.ellipse || after.ellipse) return null;
   const ai = cw.samples[ki.k]!;
   const aj = cw.samples[kj.k]!;
-  const a = sideTowards(cw, before, between(cw, cw.knots[(i - 1 + K) % K]!, ki).reverse(), ai);
-  const b = sideTowards(cw, after, between(cw, kj, cw.knots[(j + 1) % K]!), aj);
+  // Each side's samples from the corner outward, and the corner's own (with any cut between two corners).
+  const sideA = between(cw, cw.knots[(i - 1 + K) % K]!, ki).reverse();
+  const sideB = between(cw, kj, cw.knots[(j + 1) % K]!);
+  const ends = i === j ? [ki.k] : [ki.k, ...between(cw, ki, kj), kj.k];
+  const a = sideTowards(cw, before, sideA, ai);
+  const b = sideTowards(cw, after, sideB, aj);
   if (!a || !b) return null;
   const at = { x: (ai.x + aj.x) / 2, y: (ai.y + aj.y) / 2 };
   const X = meet(a, b, at);
@@ -698,12 +705,7 @@ function cornerTip(cw: ChainWork, i: number, j: number, clear: (a: Point, b: Poi
   // Beside an arc only a sharp corner moves: a wide one stays on the arc where its pixels put it, where the arc's own pixels end.
   if (inside > (a.circle || b.circle ? WIDE_CORNER : FIT.TIP_ANGLE) * DEG) return null;
   // The corner's samples, and up to `span` of its sides' either side (samples are about a pixel apart).
-  const nearCorner = (span: number) => [
-    ...between(cw, cw.knots[(i - 1 + K) % K]!, ki).slice(-span),
-    ki.k,
-    ...(i === j ? [] : [...between(cw, ki, kj), kj.k]),
-    ...between(cw, kj, cw.knots[(j + 1) % K]!).slice(0, span),
-  ].map((q) => cw.samples[q]!);
+  const nearCorner = (span: number) => [...sideA.slice(0, span).reverse(), ...ends, ...sideB.slice(0, span)].map((q) => cw.samples[q]!);
   // How far it lies from the corner: from the corner's own sample, or on a
   // wide corner (WIDE_CORNER or more) from the outline within TIP_REACH of
   // it, since the corner's own sample is only where the pixels turn most,
@@ -712,6 +714,17 @@ function cornerTip(cw: ChainWork, i: number, j: number, clear: (a: Point, b: Poi
   const reach = Math.min(FIT.TIP_REACH, a.length, b.length, FIT.TIP_WIDTH / (2 * Math.tan(inside / 2)) + FIT.CORNER_MOVE);
   // Within CORNER_MOVE of its pixel, a corner is left to place(): only a point the pixels cut short moves out.
   if (off > reach || dist(X, at) <= FIT.CORNER_MOVE) return null;
+  if (inside >= WIDE_CORNER * DEG) {
+    // A wide corner moves only between sides drawn as lines or arcs: a line read off curves need not lead into the corner.
+    if (!(before.line || before.circle) || !(after.line || after.circle)) return null;
+  } else if (Math.max(endWidth(cw, a, X, inside, [...sideA.slice(0, a.skip).reverse(), ...ends, ...sideB]), endWidth(cw, b, X, inside, [...sideB.slice(0, b.skip).reverse(), ...[...ends].reverse(), ...sideA])) > FIT.TIP_WIDTH) {
+    // The map loses a narrow point's end only where the point is narrower
+    // than TIP_WIDTH, so its pixel edges follow each side until the point is
+    // that narrow. An end the map keeps, rounded or cut off square wider than
+    // that, or a curved side running into a corner its pixels already place,
+    // leaves its side where the point is wider: there the corner stays.
+    return null;
+  }
   // Into the angle between the sides, from the corner.
   const inward = unit({ x: -(da.x + db.x), y: -(da.y + db.y) });
   // The way out starts at the map's end of the point. Under WIDE_CORNER,
@@ -722,6 +735,25 @@ function cornerTip(cw: ChainWork, i: number, j: number, clear: (a: Point, b: Poi
   const out = scale(inward, -1);
   const from = inside < WIDE_CORNER * DEG ? nearCorner(FIT.TIP_MAX_SKIP).reduce((p, q) => (dot(sub(q, at), out) > dot(sub(p, at), out) ? q : p), at) : at;
   return clear(from, X, inward) ? { pos: X, skip: [a.skip, b.skip] } : null;
+}
+
+/**
+ * How wide a point is, by its sides, where its samples leave side `s` (px):
+ * `walk` runs from where the side was read toward the corner, through it and
+ * on along the other side. The first sample further from the side than its
+ * tolerance is where the map's outline leaves it; X is where the sides meet,
+ * and `inside` the angle between them. 0 where none leaves.
+ */
+function endWidth(cw: ChainWork, s: Side, X: Point, inside: number, walk: number[]): number {
+  for (const q of walk) {
+    const p = cw.samples[q]!;
+    const off = s.circle ? Math.abs(dist(p, { x: s.circle.cx, y: s.circle.cy }) - s.circle.r) : Math.abs((p.x - s.o.x) * s.d.y - (p.y - s.o.y) * s.d.x);
+    if (off <= cw.tol[q]!) continue;
+    // How far back from X along the side it leaves.
+    const d = s.circle ? dist(X, p) : Math.max(0, dot(sub(X, p), s.d));
+    return 2 * d * Math.sin(inside / 2);
+  }
+  return 0;
 }
 
 /** Degrees: a corner this wide or wider is placed within reach of its outline, not of its own sample (cornerTip). */

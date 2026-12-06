@@ -13,6 +13,7 @@ import {
   fitStep,
   ownGradientFromLogoSpace,
   ownGradientToLogoSpace,
+  shapeBounds,
   svgToDocument,
   validateDocument,
   type Contour,
@@ -344,12 +345,43 @@ describe('sharp points', { timeout: 60_000 }, () => {
     expect(whitest).toBeLessThan(40);
   });
 
-  it('keeps a round end round: a bar ending in a half circle stays where the map ends it', () => {
-    const r = 8;
-    const layer = labelMap((x, y) => (Math.abs(x - 550) <= r && y >= 100 && y <= 1000 && (y >= 100 + r || Math.hypot(x - 550, y - 100 - r) <= r) ? 1 : 0));
-    const g = shapeOf(fitShapes(traced(layer)), 1).geometry;
-    const top = Math.min(...anchors(g).map((p) => p.y));
-    expect(top).toBeGreaterThan(100 - 1.5);
+  // Ends wide enough that the map keeps them, each pointing up: in the map, and the original's end.
+  const tan15 = Math.tan((15 * Math.PI) / 180);
+  const taper = (x: number, y: number) => y <= 1000 && Math.abs(x - 550) <= (y - 100) * tan15;
+  const roundCy = 100 + 5 / Math.sin((15 * Math.PI) / 180);
+  it.each([
+    ['a bar ending in a half circle 16 px across', (x: number, y: number) => Math.abs(x - 550) <= 8 && y <= 1000 && (y >= 108 || Math.hypot(x - 550, y - 108) <= 8), 100],
+    ['a 30-degree taper ending in a half circle 10 px across', (x: number, y: number) => (taper(x, y) && y >= roundCy) || Math.hypot(x - 550, y - roundCy) <= 5, roundCy - 5],
+    ['a 30-degree taper cut off square 9 px across', (x: number, y: number) => taper(x, y) && y >= 100 + 4.5 / tan15, 100 + 4.5 / tan15],
+  ])('keeps an end the map keeps where the map ends it: %s', (_end, inShape, endY) => {
+    const g = shapeOf(fitShapes(traced(labelMap((x, y) => (inShape(x, y) ? 1 : 0)))), 1).geometry;
+    expect(Math.abs(shapeBounds(g)!.y - endY)).toBeLessThan(2);
+  });
+
+  it('keeps a sharp corner between curved sides where the map places it: the upper corners of a nose drawn in three curves', () => {
+    // A nose: three curved sides meeting at three corners, each about 133 degrees.
+    const P = (x: number, y: number): Point => ({ x: (x - 627) * 1.22 + 550, y: (y - 880) * 1.22 + 550 });
+    const cubic = (p0: Point, p1: Point, p2: Point, p3: Point) =>
+      Array.from({ length: 200 }, (_, i) => {
+        const t = (i + 1) / 200;
+        const u = 1 - t;
+        return { x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x, y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y };
+      });
+    const [c0, c1, c2] = [P(580, 860), P(674, 860), P(627, 915)];
+    const poly = [c0, ...cubic(c0, P(600, 850), P(654, 850), c1), ...cubic(c1, P(680, 880), P(650, 905), c2), ...cubic(c2, P(604, 905), P(574, 880), c0)];
+    const inside = (x: number, y: number) => {
+      let w = false;
+      if (x < 470 || x > 630 || y < 500 || y > 600) return w;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const p = poly[i]!;
+        const q = poly[j]!;
+        if (p.y > y !== q.y > y && x < p.x + ((y - p.y) * (q.x - p.x)) / (q.y - p.y)) w = !w;
+      }
+      return w;
+    };
+    const g = shapeOf(fitShapes(traced(labelMap((x, y) => (inside(x, y) ? 1 : 0)))), 1).geometry;
+    expect(nearestAnchor(g, c0).d).toBeLessThan(2);
+    expect(nearestAnchor(g, c1).d).toBeLessThan(2);
   });
 
   it("keeps a straight edge one line where another shape's point touches it", () => {
