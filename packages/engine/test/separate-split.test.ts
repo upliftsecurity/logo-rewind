@@ -1,19 +1,26 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
-// JPEG at quality 75 with 4:2:0 and 4:4:4 chroma.
+// JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
+// stripes a lock cuts, and a thin strip of background between two shapes.
 import { describe, expect, test } from 'vitest';
-import { SEGMENT, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
+import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import {
   CROSS_BG,
   HUE_BG,
   PAINT_BG,
   SEE_THROUGH,
+  SUNRISE,
   areas,
   crossingImages,
+  horizonTop,
   huePair,
   matchRegions,
   paintImages,
+  stripedShield,
+  sunrise,
   viaJpeg,
   type Sampling,
+  type ShieldLayout,
+  type SunriseOptions,
 } from './separate-helpers.ts';
 
 const rgb = ([r, g, b]: number[]): Color => ({ r: r!, g: g!, b: b! });
@@ -98,5 +105,117 @@ describe('hue pairs: two shapes of one lightness that differ in hue', { timeout:
     const img = huePair(8);
     expect(splitShapes(img, bg).count).toBe(1);
     for (const s of SAMPLINGS) expect(splitShapes(await viaJpeg(img, s), bg).count, s).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Joining pieces of one shape that another cuts apart, on a made-up logo:
+// parallel stripes of one colour across a dark shield, with a lock over the
+// middle two. Pieces of one stripe may join; two stripes never do.
+
+/** For each label, how many of its stripe-coloured pixels lie in each stripe. */
+function stripesPerLabel(layout: Partial<ShieldLayout>): Map<number, Map<number, number>> {
+  const { image: input, stripeAt } = stripedShield(layout);
+  const { image, background, crop } = cropToLogo(input);
+  const { labels } = splitShapes(image, background, crop.scale);
+  const out = new Map<number, Map<number, number>>();
+  for (let i = 0; i < labels.length; i++) {
+    const l = labels[i]!;
+    // Only pixels painted the stripes' yellow count: the lock covers some.
+    const [r, g, b] = [image.data[i * 4]!, image.data[i * 4 + 1]!, image.data[i * 4 + 2]!];
+    if (!l || r < 200 || g < 140 || b > 100) continue;
+    const x = (i % image.width) / crop.scale + crop.originX;
+    const y = Math.floor(i / image.width) / crop.scale + crop.originY;
+    const s = stripeAt(x, y);
+    if (!s) continue;
+    let m = out.get(l);
+    if (!m) out.set(l, (m = new Map()));
+    m.set(s, (m.get(s) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** Stripes with a real part of a label (500 px or more). */
+const stripesOf = (m: Map<number, number>) => [...m].filter(([, n]) => n >= 500).map(([s]) => s);
+
+const LAYOUTS: [string, Partial<ShieldLayout>][] = [
+  ['a grey lock', { lock: '#d8d8d8' }],
+  ['a red lock over wider stripes', { lock: '#c62828', width: 90, gap: 50, angle: 40 }],
+  ['a white lock over wide stripes with a narrow gap', { width: 90, gap: 50, angle: 40, lockW: 260, lockH: 200 }],
+  ['a white lock with a keyhole', { width: 95, gap: 45, angle: 38, dy: -20, keyhole: true }],
+];
+
+describe('parallel stripes across a shield, with a lock over two of them', { timeout: 600_000 }, () => {
+  test.each(LAYOUTS)('%s: no shape holds pieces of two stripes', (_name, layout) => {
+    for (const [label, m] of stripesPerLabel(layout)) expect(stripesOf(m), `label ${label}`).toHaveLength(1);
+  });
+
+  test('a stripe the lock cuts in pieces still comes out as one shape', () => {
+    // The grey lock is a shape of its own, so the second stripe's pieces on
+    // either side of it, and the piece inside its shackle, join across it.
+    const labels = [...stripesPerLabel({ lock: '#d8d8d8' })].filter(([, m]) => stripesOf(m).includes(2));
+    expect(labels).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A thin strip of background between two shapes, on a made-up logo: a half
+// sun just above a horizon line. Where the strip is too thin to seed the
+// background all along, the shapes on either side must not grow into it and
+// break it into blobs, their edges wandering round them.
+
+interface StripColumn {
+  /** Where the sun's bottom edge and the line's top edge are drawn, and where the split put them, frame px. */
+  sunDrawn: number;
+  sunFound: number;
+  lineDrawn: number;
+  lineFound: number;
+  /** The labels between the two found edges. */
+  between: Set<number>;
+}
+
+/** The made-up sunrise, split, column by column under the sun but for its rounded ends (20 px in from either side). */
+function sunriseColumns(options: SunriseOptions & { gap: number }): StripColumn[] {
+  const { image, background, crop } = cropToLogo(sunrise(options));
+  const { labels } = splitShapes(image, background, crop.scale);
+  const w = image.width;
+  const fx = (x: number) => (x - crop.originX) * crop.scale;
+  const fy = (y: number) => (y - crop.originY) * crop.scale;
+  const at = (x: number, y: number) => labels[Math.floor(y) * w + Math.floor(x)]!;
+  const sun = at(fx(SUNRISE.cx), fy(SUNRISE.base - 100));
+  const line = at(fx(SUNRISE.cx), fy(horizonTop(SUNRISE.cx, options.gap) + SUNRISE.thick / 2));
+  const out: StripColumn[] = [];
+  for (let x = Math.ceil(fx(SUNRISE.cx - SUNRISE.sun + 20)); x <= fx(SUNRISE.cx + SUNRISE.sun - 20); x++) {
+    const lineDrawn = fy(horizonTop((x + 0.5) / crop.scale + crop.originX, options.gap));
+    // Down from inside the sun to its first row that isn't sun, then on to
+    // the line's first row.
+    let y = Math.floor(fy(SUNRISE.base - 40));
+    while (labels[y * w + x] === sun) y++;
+    const sunFound = y;
+    const between = new Set<number>();
+    while (labels[y * w + x] !== line && y < lineDrawn + 40) between.add(labels[y++ * w + x]!);
+    out.push({ sunDrawn: fy(SUNRISE.base), sunFound, lineDrawn, lineFound: y, between });
+  }
+  return out;
+}
+
+describe.each<[string, SunriseOptions & { gap: number }]>([
+  ['in front of a glow, 3 px, crisp', { glow: true, gap: 3 }],
+  ['on a plain background, 4 px, softened', { glow: false, gap: 4, soft: 1, noise: 2 }],
+])('a thin strip of background between two shapes, %s', { timeout: 300_000 }, (_name, options) => {
+  let cols: StripColumn[] | undefined;
+  const found = () => (cols ??= sunriseColumns(options));
+
+  test('comes out whole: background, and only background, between the sun and the line in every column', () => {
+    expect(found().length).toBeGreaterThan(500);
+    const broken = found().filter((c) => c.between.size !== 1 || !c.between.has(0));
+    expect(broken.length, `columns ${broken.length}`).toBe(0);
+  });
+
+  test('the edges beside it meet the edge target', () => {
+    const off = found().flatMap((c) => [Math.abs(c.sunFound - c.sunDrawn), Math.abs(c.lineFound - c.lineDrawn)]);
+    const share = (d: number) => off.filter((e) => e <= d).length / off.length;
+    expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
+    expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
   });
 });

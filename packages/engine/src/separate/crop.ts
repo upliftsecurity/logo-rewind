@@ -5,6 +5,11 @@
 // px wide however large the logo is, so on a much enlarged image separation
 // looks for them at a coarser scale (splitShapes). Phase 0's crop
 // (experiments/phase-0/scripts/prepare.mjs).
+//
+// The logo's box takes in every pixel that stands out from the background.
+// Where separation gives so many of the faint outermost of them to the
+// background, such as a glow's far reach, that its shapes span too few px,
+// it crops again to the box its shapes fill (see separate.ts).
 import type { Color, RgbaImage } from '../model/types.ts';
 import { createImage } from '../image/image.ts';
 import { deltaE76, rgbToLab } from '../measure/color-math.ts';
@@ -19,6 +24,8 @@ export const SEPARATE_FRAME = {
   BORDER: 8,
   /** A pixel belongs to the logo when it is more than this CIE76 distance from the background. */
   LOGO_DELTA_E: 12,
+  /** Separation crops again, to the box its shapes fill, at most this many times (see separate.ts). */
+  RECROPS: 2,
   /** Specks smaller than this share of the image don't count toward the logo's box. */
   MIN_SPECK: 0.0002,
 };
@@ -316,12 +323,14 @@ export class NoLogoError extends Error {
  * The separation frame for an opaque image: its background colour, the
  * logo's box, and the image cropped to the logo (plus the margin) and scaled
  * so the logo's longer side is LOGO_SIZE px; and the specks left out of the
- * box, in input px. Throws NoLogoError when nothing stands out from the
- * background.
+ * box, in input px. `logo`, when given, is the box to crop to instead, in
+ * input px. Throws NoLogoError when nothing stands out from the background.
  */
-export function cropToLogo(img: RgbaImage): { image: RgbaImage; background: Color; crop: Crop; specks: Crop['box'][] } {
+export function cropToLogo(img: RgbaImage, logo?: Crop['box']): { image: RgbaImage; background: Color; crop: Crop; specks: Crop['box'][] } {
   const background = borderBackground(img);
-  const { box, specks } = findLogo(img, background);
+  const found = findLogo(img, background);
+  const { specks } = found;
+  const box = logo ?? found.box;
   if (!box) throw new NoLogoError();
   const { LOGO_SIZE, MARGIN } = SEPARATE_FRAME;
   const scale = LOGO_SIZE / Math.max(box.width, box.height);
@@ -335,12 +344,14 @@ export function cropToLogo(img: RgbaImage): { image: RgbaImage; background: Colo
 
 /**
  * The separation frame for an image with transparency: the box around every
- * pixel with any opacity, cropped and scaled as cropToLogo does, with its
- * transparency kept; and the specks left out of the box, in input px.
- * Throws NoLogoError when every pixel is transparent.
+ * pixel with any opacity (or `logo`, when given), cropped and scaled as
+ * cropToLogo does, with its transparency kept; and the specks left out of the
+ * box, in input px. Throws NoLogoError when every pixel is transparent.
  */
-export function cropTransparent(img: RgbaImage): { image: RgbaImage; crop: Crop; specks: Crop['box'][] } {
-  const { box, specks } = findOpaque(img);
+export function cropTransparent(img: RgbaImage, logo?: Crop['box']): { image: RgbaImage; crop: Crop; specks: Crop['box'][] } {
+  const found = findOpaque(img);
+  const { specks } = found;
+  const box = logo ?? found.box;
   if (!box) throw new NoLogoError();
   const { LOGO_SIZE, MARGIN } = SEPARATE_FRAME;
   const scale = LOGO_SIZE / Math.max(box.width, box.height);

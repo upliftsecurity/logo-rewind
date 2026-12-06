@@ -14,7 +14,11 @@
 // The bridge (the line, corner path or arc between the ends) must cross
 // another shape and no third piece of the same colour, so letters that only
 // share a colour stay apart. For straight and cut joins the crossing shape
-// must also run on past the stroke on both sides: a band crossing over it.
+// must also run on past the stroke on both sides, and, where it has a
+// direction there, run across the stroke, not alongside it: a band crossing
+// over it. A cut piece with a direction near its face must run on along the
+// line between the faces. So a straight or cut join leaves apart two stripes
+// that only pass on either side of a shape, each meeting it along its length.
 //
 // See-through patch: where a band crosses a stroke in a colour between the
 // two (the band drawn see-through over it), those pixels are the band.
@@ -62,6 +66,18 @@ export const JOIN = {
   MIX_SHARE: 0.25,
   /** A piece less elongated than this (or with no skeleton end) is a stub. */
   STUB_ASPECT: 2,
+  /**
+   * Pixels near a place have a direction there when their positions vary at
+   * least this many times as much along their principal axis as across it:
+   * a patch about twice as long as it is wide.
+   */
+  ELONGATED: 4,
+  /** A crossing shape with a direction where it crosses runs across the stroke at no less than this angle, in degrees. */
+  CROSS_DEG: 30,
+  /** Cut: a piece with a direction near its face runs on within this angle of the line between the faces, in degrees. */
+  CUT_DEG: 30,
+  /** Cut: a piece's direction near its face is taken over this many stroke widths from it. */
+  CUT_REACH: 3,
 };
 
 type Vec = [number, number];
@@ -108,6 +124,40 @@ const angle = (a: Vec, b: Vec) =>
 const sortedNumbers = (a: number[]) => Float64Array.from(a).sort();
 const median = (a: number[]) => sortedNumbers(a)[a.length >> 1]!;
 const labDE = (u: Lab3, v: Lab3) => deltaE2000(u[0], u[1], u[2], v[0], v[1], v[2]);
+/** The angle between two lines, whichever way each points: 0 to 90 degrees. */
+const lineAngle = (a: Vec, b: Vec) => {
+  const t = angle(a, b);
+  return Math.min(t, 180 - t);
+};
+
+/**
+ * The direction of some points: their principal axis, and how elongated they
+ * are, the ratio of their positions' variance along it to that across it.
+ * Null for fewer than 10 points.
+ */
+function principalAxis(pts: Vec[]): { d: Vec; ratio: number } | null {
+  if (pts.length < 10) return null;
+  let mx = 0;
+  let my = 0;
+  for (const [x, y] of pts) {
+    mx += x;
+    my += y;
+  }
+  mx /= pts.length;
+  my /= pts.length;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const [x, y] of pts) {
+    sxx += (x - mx) ** 2;
+    syy += (y - my) ** 2;
+    sxy += (x - mx) * (y - my);
+  }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const tr = (sxx + syy) / 2;
+  const det = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
+  return { d: [Math.cos(th), Math.sin(th)], ratio: (tr + det) / Math.max(1e-9, tr - det) };
+}
 
 /**
  * Zhang–Suen thinning of a mask, on a copy. Only pixels beside the
@@ -617,23 +667,29 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
     }
     return d;
   };
-  // Does C cross the stroke at `mid`: its family runs on past the stroke on
-  // both sides, along C's own direction there.
+  // Does C cross the stroke at `mid`: C itself runs across the stroke there,
+  // where it has a direction, and its family runs on past the stroke on both
+  // sides, along the family's direction there. A shape running alongside
+  // the stroke, such as a field between two stripes, doesn't cross it.
   const crosses: Crosses = (c, mid, strokeDir, wd, facePx) => {
     const fd = famDist(c);
     const R = Math.max(30, 1.5 * wd);
     let mx = 0;
     let my = 0;
     const pts: Vec[] = [];
+    const own: Vec[] = [];
     for (let y = Math.max(0, Math.floor(mid[1] - R)); y <= Math.min(H - 1, mid[1] + R); y++) {
       for (let x = Math.max(0, Math.floor(mid[0] - R)); x <= Math.min(W - 1, mid[0] + R); x++) {
         if (fd[y * W + x] !== 0 || Math.hypot(x - mid[0], y - mid[1]) > R) continue;
         pts.push([x, y]);
+        if (labels[y * W + x] === c) own.push([x, y]);
         mx += x;
         my += y;
       }
     }
     if (pts.length < 10) return false;
+    const ownAxis = principalAxis(own);
+    if (ownAxis && ownAxis.ratio >= JOIN.ELONGATED && lineAngle(ownAxis.d, strokeDir) < JOIN.CROSS_DEG) return false;
     mx /= pts.length;
     my /= pts.length;
     let sxx = 0;
@@ -925,7 +981,21 @@ function cutFaces(labels: Int32Array, W: number, H: number, P: Map<number, Piece
         const lenB = fB[1] - fB[0];
         const overlap = Math.min(fA[1], fB[1]) - Math.max(fA[0], fB[0]);
         const faceOk = (len: number, X: Piece) => len >= 0.5 * X.width && len <= 2 * X.width + JOIN.MARGIN;
-        let ok = overlap >= 0.5 * Math.min(lenA, lenB) && faceOk(lenA, A) && faceOk(lenB, B);
+        // Each piece, where it has a direction near its face, runs on along
+        // the line between the faces: two strokes that only pass on either
+        // side of C, each meeting it along its length, are not one stroke C cuts.
+        const runsOn = (X: Piece, at: Vec) => {
+          const R = JOIN.CUT_REACH * X.width;
+          const near: Vec[] = [];
+          for (const i of px.get(X.id)!) {
+            const x = i % W;
+            const y = (i - x) / W;
+            if (Math.hypot(x - at[0], y - at[1]) <= R) near.push([x, y]);
+          }
+          const a = principalAxis(near);
+          return !a || a.ratio < JOIN.ELONGATED || lineAngle(a.d, n) <= JOIN.CUT_DEG;
+        };
+        let ok = overlap >= 0.5 * Math.min(lenA, lenB) && faceOk(lenA, A) && faceOk(lenB, B) && runsOn(A, cA) && runsOn(B, cB);
         if (ok) ok = crosses(c, [(cA[0] + cB[0]) / 2, (cA[1] + cB[1]) / 2], n, Math.max(A.width, B.width), zA.concat(zB));
         out.push({
           type: 'cut',

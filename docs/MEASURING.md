@@ -44,7 +44,10 @@ longer side is 1024 px and adds a 32 px margin of background.
   pixels (anti-aliasing, the end of a fade) to the background, so a map made
   at 1024 pixels comes out a few short. A coarser map is rejected with a
   `LabelContractError` that says so. Phase 2 makes its maps at 1024 pixels
-  across the logo's longer side or finer.
+  across the logo's longer side or finer. Where separating gives so much of
+  the logo's faint outskirts to the background that its shapes would span
+  fewer than 1000, such as a glow that reaches far, it crops the image again
+  to the box its shapes fill, so they span 1024.
 - **The original** is placed by its layer's bounds. It is enlarged with the
   Mitchell–Netravali cubic (B = C = 1/3) or shrunk by area averaging, both in
   premultiplied alpha.

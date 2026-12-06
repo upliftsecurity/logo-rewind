@@ -2,6 +2,9 @@
 //
 // 1. Crop to the logo at the measuring scale (crop.ts). An image with
 //    transparency is laid over a stand-in background colour far from its own.
+//    Where steps 2 to 5 leave so much of the logo's faint outskirts to the
+//    background that its shapes span under FRAME.MIN_LABEL_SIZE px, crop
+//    again to the box the shapes fill and run them again.
 // 2. Split along hard edges, with the leak split (segment.ts). An image
 //    enlarged more than SEGMENT.EDGE_ENLARGEMENT times has its edges looked
 //    for at a coarser scale (see splitShapes).
@@ -25,11 +28,12 @@ import type { StepKind } from '../model/step.ts';
 import { hasTransparency } from '../image/image.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
 import { compositeOver, imageToLab } from '../measure/color-math.ts';
+import { FRAME } from '../measure/frame.ts';
 import { HARD_EDGE, hardEdges } from '../measure/hard-edges.ts';
 import { gaussianBlur } from '../measure/raster-ops.ts';
 import { cleanUp } from './cleanup.ts';
 import { labToRgb } from './color.ts';
-import { boxesInFrame, cropToLogo, cropTransparent, standInBackground, type Crop } from './crop.ts';
+import { SEPARATE_FRAME, boxesInFrame, cropToLogo, cropTransparent, standInBackground, type Crop } from './crop.ts';
 import { findEffects } from './effects.ts';
 import { findGlows, glowField, glowLayer, type FoundGlow } from './glow.ts';
 import { flatColours, joinPieces } from './join.ts';
@@ -162,6 +166,53 @@ export class SeparateError extends Error {
   }
 }
 
+/** The frame (cropped to `logo`, in input px, when given), split into shapes, each with its opacity (see separate). */
+function shapesAt(image: RgbaImage, transparent: boolean, logo?: Crop['box']) {
+  let frame: RgbaImage;
+  let background: Color;
+  let crop: Crop;
+  let given: Float32Array | undefined;
+  let colours: RgbaImage;
+  let specks: Crop['box'][];
+  if (transparent) {
+    const cut = cropTransparent(image, logo);
+    background = standInBackground(cut.image);
+    frame = compositeOver(cut.image, background);
+    crop = cut.crop;
+    specks = cut.specks;
+    colours = cut.image;
+    given = new Float32Array(frame.width * frame.height);
+    for (let i = 0; i < given.length; i++) given[i] = cut.image.data[i * 4 + 3]! / 255;
+  } else {
+    ({ image: frame, background, crop, specks } = cropToLogo(image, logo));
+    colours = frame;
+  }
+  const { width: w, height: h } = frame;
+  const { labels, count, band } = splitShapes(frame, background, crop.scale);
+  if (count > 65535) throw new SeparateError(`The image split into ${count} shapes, more than a label map holds`);
+  const nearHard = nearHardEdges(band, w, h);
+  const alpha = matteShapes(frame, background, labels, count, nearHard, given);
+  return { frame, background, crop, colours, specks, labels, count, nearHard, alpha };
+}
+
+/** The box around the labelled pixels, in frame px; null when there are none. */
+function labelledBox(labels: Int32Array, w: number, h: number): Crop['box'] | null {
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let i = 0; i < labels.length; i++) {
+    if (!labels[i]) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
 /**
  * Separates a document's source image into shapes and their paint. Returns a
  * new document (same version id: a step gives it its own) cropped to the
@@ -176,30 +227,25 @@ export function separate(doc: LogoDocument): LogoDocument {
   const source = doc.layers.find((l): l is ImageLayer => l.id === SOURCE_LAYER_ID && l.kind === 'image');
   if (!source) throw new SeparateError(`The document has no "${SOURCE_LAYER_ID}" image layer to separate`);
   const transparent = hasTransparency(source.image);
-  let frame: RgbaImage;
-  let background: Color;
-  let crop: Crop;
-  let given: Float32Array | undefined;
-  let colours: RgbaImage;
-  let specks: Crop['box'][];
-  if (transparent) {
-    const cut = cropTransparent(source.image);
-    background = standInBackground(cut.image);
-    frame = compositeOver(cut.image, background);
-    crop = cut.crop;
-    specks = cut.specks;
-    colours = cut.image;
-    given = new Float32Array(frame.width * frame.height);
-    for (let i = 0; i < given.length; i++) given[i] = cut.image.data[i * 4 + 3]! / 255;
-  } else {
-    ({ image: frame, background, crop, specks } = cropToLogo(source.image));
-    colours = frame;
+  // The shapes must span FRAME.MIN_LABEL_SIZE px for measuring. The crop
+  // takes in every pixel that stands out from the background, and the split
+  // can give the faintest of them to it, such as a glow's far reach: then
+  // crop again to the box the shapes fill, so they span LOGO_SIZE px.
+  let shaped = shapesAt(source.image, transparent);
+  for (let k = 0; k < SEPARATE_FRAME.RECROPS; k++) {
+    const { width: fw, height: fh } = shaped.frame;
+    const box = labelledBox(shaped.labels, fw, fh);
+    if (!box || Math.max(box.width, box.height) >= FRAME.MIN_LABEL_SIZE) break;
+    const { crop: c } = shaped;
+    shaped = shapesAt(source.image, transparent, {
+      x: c.originX + box.x / c.scale,
+      y: c.originY + box.y / c.scale,
+      width: box.width / c.scale,
+      height: box.height / c.scale,
+    });
   }
+  const { frame, background, crop, colours, specks, labels, count, nearHard, alpha } = shaped;
   const { width: w, height: h } = frame;
-  const { labels, count, band } = splitShapes(frame, background, crop.scale);
-  if (count > 65535) throw new SeparateError(`The image split into ${count} shapes, more than a label map holds`);
-  const nearHard = nearHardEdges(band, w, h);
-  const alpha = matteShapes(frame, background, labels, count, nearHard, given);
   const glows = findGlows(frame, labels, alpha, background);
   const paints = labelPaints(frame, labels, count, { alpha, background }, glows);
   const samples = paintSamples(colours, background, labels, alpha, transparent);
