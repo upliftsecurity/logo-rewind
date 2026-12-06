@@ -527,7 +527,8 @@ export function stripedShield(layout: Partial<ShieldLayout> = {}): { image: Rgba
 // A half sun (radius 260, flat side down at y = 560) sitting just above a
 // horizon line, 1000 px square: the line's top edge runs `gap` px below the
 // sun's flat side at the middle and curves down 60 px more at its ends,
-// 420 px either side; it is 30 px thick. Under the sun's width, the strip
+// 420 px either side; it is 30 px thick, or, tapered, 30 px thick at the
+// middle, narrowing to a point at both ends. Under the sun's width, the strip
 // between the sun and the line is the background's white, so it seeds the
 // background only where it is wide enough. With a glow, a soft glow spreads
 // behind it all, the strip cut out of it.
@@ -538,6 +539,8 @@ export interface SunriseOptions extends Finish {
   glow?: boolean;
   /** The strip's height at the middle, px. */
   gap?: number;
+  /** The line narrows to a point at both ends. */
+  taper?: boolean;
 }
 
 /** The horizon line's top edge at x. */
@@ -546,9 +549,17 @@ export function horizonTop(x: number, gap: number = SUNRISE.gap): number {
   return base + gap + sag * ((x - cx) / half) ** 2;
 }
 
+/** The horizon line's thickness at x, px: 0 past its ends. */
+export function horizonDepth(x: number, taper = false): number {
+  const { cx, half, thick } = SUNRISE;
+  const u = Math.abs(x - cx) / half;
+  if (u > 1) return 0;
+  return taper ? thick * (1 - u * u) ** 0.7 : thick;
+}
+
 export function sunrise(options: SunriseOptions = {}): RgbaImage {
-  const { glow = true, gap = SUNRISE.gap, ...finish } = options;
-  const { cx, base, half, sun, thick } = SUNRISE;
+  const { glow = true, gap = SUNRISE.gap, taper = false, ...finish } = options;
+  const { cx, base, half, sun } = SUNRISE;
   const top = (x: number) => horizonTop(x, gap);
   const along = (n: number, from: number, to: number) => Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
   return drawn(
@@ -578,7 +589,7 @@ export function sunrise(options: SunriseOptions = {}): RgbaImage {
       ctx.beginPath();
       const xs = along(400, cx - half, cx + half);
       xs.forEach((x, i) => (i ? ctx.lineTo(x, top(x)) : ctx.moveTo(x, top(x))));
-      for (const x of [...xs].reverse()) ctx.lineTo(x, top(x) + thick);
+      for (const x of [...xs].reverse()) ctx.lineTo(x, top(x) + horizonDepth(x, taper));
       ctx.closePath();
       ctx.fill();
     },
