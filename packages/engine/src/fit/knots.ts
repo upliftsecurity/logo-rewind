@@ -717,6 +717,17 @@ function cornerTip(cw: ChainWork, i: number, j: number, clear: (a: Point, b: Poi
   if (inside >= WIDE_CORNER * DEG) {
     // A wide corner moves only between sides drawn as lines or arcs: a line read off curves need not lead into the corner.
     if (!(before.line || before.circle) || !(after.line || after.circle)) return null;
+    // Where the map's outline turns where they meet, the corner is there:
+    // past a corner that turns little, one side's pixels stay near the other
+    // side's line for some way, and its knot can fall that far along. The
+    // outline passes there, and its samples past there follow the other side.
+    const near = [...sideA.slice(0, FIT.TIP_REACH), ...ends, ...sideB.slice(0, FIT.TIP_REACH)];
+    const onOther = near.every((q) => {
+      const p = cw.samples[q]!;
+      if (dot(sub(p, X), da) > 0 && offSide(b, p) > cw.tol[q]!) return false;
+      return !(dot(sub(p, X), db) > 0 && offSide(a, p) > cw.tol[q]!);
+    });
+    if (off <= cw.tol[ki.k]! && onOther) return { pos: X, skip: [a.skip, b.skip] };
   } else if (Math.max(endWidth(cw, a, X, inside, [...sideA.slice(0, a.skip).reverse(), ...ends, ...sideB]), endWidth(cw, b, X, inside, [...sideB.slice(0, b.skip).reverse(), ...[...ends].reverse(), ...sideA])) > FIT.TIP_WIDTH) {
     // The map loses a narrow point's end only where the point is narrower
     // than TIP_WIDTH, so its pixel edges follow each side until the point is
@@ -747,13 +758,17 @@ function cornerTip(cw: ChainWork, i: number, j: number, clear: (a: Point, b: Poi
 function endWidth(cw: ChainWork, s: Side, X: Point, inside: number, walk: number[]): number {
   for (const q of walk) {
     const p = cw.samples[q]!;
-    const off = s.circle ? Math.abs(dist(p, { x: s.circle.cx, y: s.circle.cy }) - s.circle.r) : Math.abs((p.x - s.o.x) * s.d.y - (p.y - s.o.y) * s.d.x);
-    if (off <= cw.tol[q]!) continue;
+    if (offSide(s, p) <= cw.tol[q]!) continue;
     // How far back from X along the side it leaves.
     const d = s.circle ? dist(X, p) : Math.max(0, dot(sub(X, p), s.d));
     return 2 * d * Math.sin(inside / 2);
   }
   return 0;
+}
+
+/** How far a point lies off a side's line or circle (px). */
+function offSide(s: Side, p: Point): number {
+  return s.circle ? Math.abs(dist(p, { x: s.circle.cx, y: s.circle.cy }) - s.circle.r) : Math.abs((p.x - s.o.x) * s.d.y - (p.y - s.o.y) * s.d.x);
 }
 
 /** Degrees: a corner this wide or wider is placed within reach of its outline, not of its own sample (cornerTip). */

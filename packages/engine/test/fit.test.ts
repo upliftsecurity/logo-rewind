@@ -235,6 +235,15 @@ describe('fitting boundaries', { timeout: 60_000 }, () => {
     expect(top.cornersTouching).toBe(2);
   });
 
+  it('draws an edge two shapes share as one line where the run search finds it longer from one of them', () => {
+    // A shape inside another, their shared top edge straight from its left corner and then bending
+    // gently away: searched round each shape's outline, the run along it ends in a different place.
+    const edge = (x: number) => 400 + 0.6 * (x - 300) + (x > 420 ? (x - 420) ** 2 / 1600 : 0);
+    const layer = labelMap((x, y) => (x >= 300 && x <= 800 && y >= edge(x) && y <= 950 ? 2 : x >= 50 && x <= 1050 && y >= 50 && y <= 1000 ? 1 : 0));
+    const report = checkRealGeometry(fitShapes(traced(layer)), layer);
+    expect(report.straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+
   it("keeps a shape's hole, filled the right way round", async () => {
     const layer = labelMap((x, y) => {
       const d = Math.hypot(x - 550, y - 550);
@@ -438,6 +447,21 @@ describe('sharp points', { timeout: 60_000 }, () => {
     positionKnots(g, [cw], labels);
     const at = cw.knots[3]!.pos;
     expect(Math.hypot(at.x - V.x, at.y - V.y)).toBeLessThan(0.5);
+  });
+
+  it.each([12, 15, 21.8, 30])("places a corner turning %s° where its sides meet, though the run along one side carries on past it", (turn) => {
+    // A shape whose top edge is flat from x = 350 to 750 and falls away at `turn` degrees beyond both
+    // ends. Past a corner that turns little, the next side stays near the flat edge's line for a few
+    // pixels, and the run along the flat edge takes them in.
+    const t = Math.tan((turn * Math.PI) / 180);
+    const top = (x: number) => 500 + t * Math.max(0, 350 - x, x - 750);
+    const layer = labelMap((x, y) => (x >= 50 && x <= 1050 && y >= top(x) && y <= 900 ? 1 : 0));
+    const doc = fitShapes(traced(layer));
+    const g = shapeOf(doc, 1).geometry;
+    expect(nearestAnchor(g, { x: 350, y: 500 }).d).toBeLessThan(0.5);
+    expect(nearestAnchor(g, { x: 750, y: 500 }).d).toBeLessThan(0.5);
+    // And each of its runs is drawn as one line, its corners its ends.
+    expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
   });
 });
 
