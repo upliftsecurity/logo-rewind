@@ -406,10 +406,13 @@ boundary elsewhere.
   line ends running only along the line, it leaves or meets it where the
   line ends instead, in one line to the first point off the run, where that
   line stays hidden under the shapes above and puts no anchor point on a
-  straight run; otherwise where it would have. Two shapes that only touch
-  show the background between them, as the renderer smooths each edge on
-  its own. It leaves and meets its own outline at an anchor point where it
-  would otherwise leave a piece of that outline under a pixel, and two new
+  straight run; otherwise where it would have. Whether it can be drawn as
+  one region is judged on its edges where they are drawn, after that move,
+  not where they would have left or met the line, which can turn on a
+  fraction of a pixel (#115). Two shapes that only touch show the
+  background between them, as the renderer smooths each edge on its own.
+  It leaves and meets its own outline at an anchor point where it would
+  otherwise leave a piece of that outline under a pixel, and two new
   edges that would meet it less than a pixel apart meet each other where
   the second leaves it. Where it can't be drawn so, the shape is carried on
   boundary by boundary as above.

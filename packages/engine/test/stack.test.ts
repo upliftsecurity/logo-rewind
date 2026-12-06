@@ -141,13 +141,22 @@ const cornerUnder = (third: boolean) =>
   });
 // A shape under one painted above it on its left, their shared edge straight and upright down to where both meet the background: the
 // upper shape's lower edge slants up and away from it, `wedge` degrees from the shared edge, the lower shape's down and away, `lower` px
-// down for each px across. `mirrored` swaps left and right, so the shape's outline comes to the shared edge where it went from it.
-const runToCorner = ({ wedge, lower, mirrored }: { wedge: number; lower: number; mirrored: boolean }) =>
+// down for each px across. `mirrored` swaps left and right, so the shape's outline comes to the shared edge where it went from it. The
+// shared edge leans `tilt` px across from its top down to y 860, and the corner where the three meet lies `dy` px further down.
+type RunToCorner = { wedge: number; lower: number; mirrored: boolean; tilt?: number; dy?: number };
+/** Where runToCorner's shared edge lies across at height y, map px. */
+const runEdgeAt = ({ mirrored, tilt = 0 }: RunToCorner, y: number) => {
+  const x = 545 + (tilt * (y - 200)) / 660;
+  return mirrored ? SIZE - x : x;
+};
+const runToCorner = (c: RunToCorner) =>
   labelMap((mx, y) => {
-    const x = mirrored ? SIZE - mx : mx;
+    const x = c.mirrored ? SIZE - mx : mx;
     if (x < 40 || x > 1060 || y < 200 || y > 1000) return 0;
-    if (x >= 545) return y < 860 + lower * (x - 545) ? 1 : 0;
-    return 545 - x < Math.tan((wedge * Math.PI) / 180) * (860 - y) ? 2 : 0;
+    const edge = runEdgeAt({ ...c, mirrored: false }, y);
+    const corner = 860 + (c.dy ?? 0);
+    if (x >= edge) return y < corner + c.lower * (x - edge) ? 1 : 0;
+    return edge - x < Math.tan((c.wedge * Math.PI) / 180) * (corner - y) ? 2 : 0;
   });
 /** A path's points: its segments, contour by contour. */
 const pointsOf = (g: Geometry) => (g.kind === 'path' ? g.contours.reduce((n, c) => n + c.segments.length, 0) : 0);
@@ -351,23 +360,40 @@ describe('stacking', { timeout: 120_000 }, () => {
     }
   });
 
-  it('carries on under the shape above from where their shared straight edge meets the background, so the two never only touch there', () => {
-    for (const c of [
+  it('carries on under the shape above from where their shared straight edge meets the background, so the two never only touch there, in mirror image and with the edge a fraction of a pixel off', () => {
+    // `straight` false where the measuring tools read the shared edge's straight run as not drawn straight (#83). `sweep` rows, more of
+    // the same, run only with LR_SLOW_TESTS=1.
+    const rows: (RunToCorner & { straight?: boolean; sweep?: boolean })[] = [
       { wedge: 45, lower: 1, mirrored: false },
       { wedge: 50, lower: 1, mirrored: false },
       { wedge: 52, lower: 1, mirrored: true },
       { wedge: 55, lower: 0.6, mirrored: true },
-    ]) {
+      { wedge: 50, lower: 1, mirrored: true },
+      { wedge: 45, lower: 0.6, mirrored: true },
+      { wedge: 52, lower: 1, mirrored: true, tilt: -0.501 },
+      { wedge: 52, lower: 1, mirrored: true, dy: 0.3, straight: false },
+      { wedge: 40, lower: 1, mirrored: true, straight: false, sweep: true },
+      { wedge: 45, lower: 1, mirrored: true, straight: false, sweep: true },
+      { wedge: 47, lower: 1, mirrored: true, sweep: true },
+      { wedge: 50, lower: 1.6, mirrored: true, sweep: true },
+      { wedge: 55, lower: 1.6, mirrored: true, sweep: true },
+      { wedge: 52, lower: 1, mirrored: true, tilt: 0.501, straight: false, sweep: true },
+      { wedge: 52, lower: 1, mirrored: true, dy: -0.3, straight: false, sweep: true },
+    ];
+    for (const c of rows.filter((x) => !x.sweep || process.env.LR_SLOW_TESTS === '1')) {
       const name = JSON.stringify(c);
       const layer = runToCorner(c);
       const s = fitAndStack(traced(layer));
       expect(s.notes, name).toEqual([]);
-      expect(checkRealGeometry(s.stacked, layer).pass, name).toBe(true);
-      const edge = c.mirrored ? SIZE - 545 : 545;
+      if (c.straight !== false) expect(checkRealGeometry(s.stacked, layer).pass, name).toBe(true);
       const stacked = geometryOf(s.stacked, 1);
       if (stacked.kind !== 'path') throw new Error('The stacked shape is a path');
+      // Drawn as one region, in one outline, wherever the shared edge falls within a pixel.
+      expect(stacked.contours, name).toHaveLength(1);
       // Its outline at the corner where the three meet, and the point it runs to or from there along the shared edge's side.
-      const corner = { x: edge, y: 860 };
+      const cy = 860 + (c.dy ?? 0);
+      const edge = runEdgeAt(c, cy);
+      const corner = { x: edge, y: cy };
       const near = stacked.contours.flatMap((ct) => {
         const pts = ct.segments.map((g) => g.to);
         return pts.map((p, i) => ({ p, up: [pts[(i + pts.length - 1) % pts.length]!, pts[(i + 1) % pts.length]!].reduce((a, b) => (b.y < a.y ? b : a)) }));
@@ -377,7 +403,10 @@ describe('stacking', { timeout: 120_000 }, () => {
       // It leaves the shared edge there, straight to a point beyond the measuring tools' 2 px of it, not a few px up the edge.
       expect(Math.abs(at.up.x - edge), name).toBeGreaterThan(2);
       // So from a few px up, half a pixel into the shape above, it is under it all along the edge: no sliver where the two only touch.
-      for (let h = 3; h <= 30; h += 0.5) expect(covers(stacked, { x: c.mirrored ? edge + 0.5 : edge - 0.5, y: 860 - h }), `${name} ${h} px up`).toBe(true);
+      for (let h = 3; h <= 30; h += 0.5) {
+        const y = cy - h;
+        expect(covers(stacked, { x: runEdgeAt(c, y) + (c.mirrored ? 0.5 : -0.5), y }), `${name} ${h} px up`).toBe(true);
+      }
       expectContinuations(s, layer, 1, grid(edge - 30, 820, edge + 30, 870, 0.5));
     }
   });

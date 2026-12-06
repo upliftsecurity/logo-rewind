@@ -1713,15 +1713,20 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
       const meets = rims.get((i + 2) % n)?.a;
       if (!rim || st.other !== 3 || !meets) return null;
       const { a, b } = rim;
-      // Where it leaves its own outline on a straight run, the shape above's line draws on across it.
-      if (k > 0 && !offRuns(r, a.p) && !onSharedLine(r, g, drawn, covered, a.p)) return null;
-      if (!offRuns(r, b.p) && !onSharedLine(r, g, drawn, covered, b.p)) return null;
-      const found = regionEdge(r, st.pts, reach, b.p, meets.p);
-      if (!found) return null;
       // Its pieces under a pixel folded into it, where the continuations draw it too.
-      legs.push({ a, b, edge: withoutTiny(b.p, found), bent: false });
+      legs.push({ a, b, edge: withoutTiny(b.p, regionEdge(r, st.pts, reach, b.p, meets.p)), bent: false });
     }
+    const firstMeets = legs[0]!.a;
     legs = foldRunEnds(legs);
+    // Judged on the legs as foldRunEnds leaves them, where they are drawn: an edge that would fault, or end where no line draws on
+    // across, only at an end foldRunEnds moves or a leg it drops, is drawn as one region all the same. Where it meets its own outline
+    // (but where the first leg meets it) or leaves it on a straight run, the shape above's line draws on across it; and no new edge
+    // has a fault (underFault).
+    for (const { a, b, edge } of legs) {
+      if (a !== firstMeets && !offRuns(r, a.p) && !onSharedLine(r, g, drawn, covered, a.p)) return null;
+      if (!offRuns(r, b.p) && !onSharedLine(r, g, drawn, covered, b.p)) return null;
+      if (underFault(r, b.p, edge, reach)) return null;
+    }
     const pieces: Drawn[] = [];
     const firstEdge = edges.length;
     legs.forEach(({ a, b, edge }, k) => {
@@ -1805,10 +1810,11 @@ function onSharedLine(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered
  * long as it may be, that pass on the side where it reaches of every corner
  * they skip, no further than HOLE_SLACK from it, over pixels of the shapes
  * above; a corner where it would turn back sharply is skipped where it may
- * be. So it lies wholly where the shape may reach. Null where underFault
- * finds a fault in it.
+ * be. So it lies where the shape may reach, but within ENDS of its ends.
+ * regionStack checks it for faults (underFault) once foldRunEnds has moved
+ * its ends.
  */
-function regionEdge(r: Reach, pts: Point[], reach: Uint8Array, p0: Point, p1: Point): Segment[] | null {
+function regionEdge(r: Reach, pts: Point[], reach: Uint8Array, p0: Point, p1: Point): Segment[] {
   const V = [p0, ...pts.slice(1, -1), p1];
   const lineOk = (a: Point, b: Point, i: number, j: number) => {
     const len = dist(a, b);
@@ -1877,8 +1883,7 @@ function regionEdge(r: Reach, pts: Point[], reach: Uint8Array, p0: Point, p1: Po
       }
     }
   }
-  const out: Segment[] = via.slice(1).map((k) => ({ kind: 'line' as const, to: V[k]! }));
-  return underFault(r, p0, out, reach) ? null : out;
+  return via.slice(1).map((k) => ({ kind: 'line' as const, to: V[k]! }));
 }
 
 /**
