@@ -1521,11 +1521,11 @@ interface Leg {
  * reach from them (the reach's room); and all of a hole of it that holds only
  * shapes above that hide it. Its outlines run along its own fitted
  * boundaries wherever those bound that, and under the shapes above in few
- * lines just inside where it may reach (regionEdge), so a shape under
- * others keeps no hole for each and no specks, and puts no curve or anchor
- * point on a straight run. `pieces` is what it gains, on its own. Null where
- * that can't be drawn cleanly; stackShape then carries it on boundary by
- * boundary.
+ * lines or curves just inside where it may reach (regionEdge), so a shape
+ * under others keeps no hole for each and no specks, and puts no curve or
+ * anchor point on a straight run. `pieces` is what it gains, on its own.
+ * Null where that can't be drawn cleanly; stackShape then carries it on
+ * boundary by boundary.
  */
 function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean): { contours: Contour[]; pieces: Contour[] } | null {
   const { x0, y0, w, h } = r;
@@ -1565,6 +1565,9 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
   thinAlongRuns(r, reach);
   // Without spurs a pixel wide, which its new edges would have to go out to and back from.
   openReach(r, reach);
+  // How far each point lies inside where its new edges may run, for those drawn in curves, made when first needed.
+  let roomAt: ((q: Point) => number) | null = null;
+  const inside = () => (roomAt ??= edgeRoom(r, reach));
   // What its outlines part: 2 its own pixels, 3 where it reaches, 1 the rest.
   const parts = new Uint8Array(w * h);
   for (let k = 0; k < parts.length; k++) parts[k] = r.kind[k] === 1 ? 2 : reach[k] ? 3 : 1;
@@ -1800,7 +1803,7 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
       if (!rim || st.other !== 3 || !meets) return null;
       const { a, b } = rim;
       // Its pieces under a pixel folded into it, where the continuations draw it too.
-      legs.push({ a, b, edge: withoutTiny(b.p, regionEdge(r, st.pts, reach, b.p, meets.p)), bent: false });
+      legs.push({ a, b, edge: withoutTiny(b.p, regionEdge(r, st.pts, reach, inside, b.p, meets.p)), bent: false });
     }
     const firstMeets = legs[0]!.a;
     legs = foldRunEnds(legs);
@@ -1897,10 +1900,14 @@ function onSharedLine(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered
  * they skip, no further than HOLE_SLACK from it, over pixels of the shapes
  * above; a corner where it would turn back sharply is skipped where it may
  * be. So it lies where the shape may reach, but within ENDS of its ends.
- * regionStack checks it for faults (underFault) once foldRunEnds has moved
- * its ends.
+ * Where curves in the same room take fewer segments (regionCurves), those:
+ * where how far it may reach steps from pixel to pixel along a curve, the
+ * lines follow each step that bends away from them. Where curves from end to
+ * end can't be drawn so, as where how far it may reach turns a corner near
+ * an end, its first and last lines with curves between. regionStack checks
+ * it for faults (underFault) once foldRunEnds has moved its ends.
  */
-function regionEdge(r: Reach, pts: Point[], reach: Uint8Array, p0: Point, p1: Point): Segment[] {
+function regionEdge(r: Reach, pts: Point[], reach: Uint8Array, inside: () => (q: Point) => number, p0: Point, p1: Point): Segment[] {
   const V = [p0, ...pts.slice(1, -1), p1];
   const lineOk = (a: Point, b: Point, i: number, j: number) => {
     const len = dist(a, b);
@@ -1969,7 +1976,190 @@ function regionEdge(r: Reach, pts: Point[], reach: Uint8Array, p0: Point, p1: Po
       }
     }
   }
-  return via.slice(1).map((k) => ({ kind: 'line' as const, to: V[k]! }));
+  const lines = via.slice(1).map((k) => ({ kind: 'line' as const, to: V[k]! }));
+  if (lines.length < 2) return lines;
+  return regionCurves(r, V, reach, inside(), lines.length) ?? (via.length > 3 && via[1]! < via[via.length - 2]! ? regionCurves(r, V, reach, inside(), lines.length, via[1]!, via[via.length - 2]!) : null) ?? lines;
+}
+
+/**
+ * Label px a new edge drawn in curves aims inside the pixel edges of where
+ * the shape may reach, and at first may be drawn either side of that. The
+ * further in, the fewer curves it takes, but where a hard limit sets how far
+ * it reaches, the more background shows at 16 px (STACK.BAND); half a pixel
+ * in, it follows each step of those edges. 0.75 is a guess between the two.
+ */
+const CURVE_AIM = 0.75;
+
+/** Label px either side of a point along a new edge's pixel edges over which their direction there is read: a guess, a few pixels' steps. */
+const TANGENT_SPAN = 4;
+
+/** Pixel edges either side of a point along them that regionCurves reads exact distances to: each is at least a pixel long, so these reach twice CURVE_AIM + HOLE_SLACK along them; edgeRoom reads any further. */
+const EDGE_WINDOW = Math.ceil(2 * (CURVE_AIM + HOLE_SLACK)) + 2;
+
+/** Label px: how near a fault of a new edge drawn in curves its aims are drawn closer, and how close at most. Both guesses. */
+const FAULT_NEAR = 4;
+const FAULT_TOL = 0.1;
+
+/** Samples along a new edge drawn in curves, EDGE_STEP apart, either side of the last corner's nearest that curveFaults looks for the next corner's in: 100 px. */
+const CORNER_WINDOW = 400;
+
+/**
+ * A new edge of what a shape covers as regionEdge's, from V's first point to
+ * its last along the pixel edges V between: from V's point `from` to its
+ * point `to` in the fewest curves (fitGap) that lie in the same room as its
+ * lines, over pixels of the shapes above where it may reach, with every
+ * corner they pass on the side where it may not reach, no further than
+ * HOLE_SLACK from it; and in a line from its first point to `from`, and from
+ * `to` to its last. The curves aim CURVE_AIM inside where it may reach, read
+ * off how far each point lies from where it may not run (`inside`, edgeRoom;
+ * exactly from the pixel edges V near it), and run within
+ * CURVE_AIM of that (or of how far it lies, where less); where the edge
+ * faults (curveFaults), within half as much there, and so on to FAULT_TOL.
+ * They aim nowhere within END_FREE of `from` and `to`, nor where no point on
+ * the way in has room. Null where it can't be drawn so in fewer than `most`
+ * segments.
+ */
+function regionCurves(r: Reach, V: Point[], reach: Uint8Array, inside: (q: Point) => number, most: number, from = 0, to = V.length - 1): Segment[] | null {
+  const n = V.length;
+  const p0 = V[from]!;
+  const p1 = V[to]!;
+  const cum = [0];
+  for (let k = 1; k < n; k++) cum.push(cum[k - 1]! + dist(V[k - 1]!, V[k]!));
+  const total = cum[n - 1]!;
+  /** The point s px along the pixel edges. */
+  let seg = 0;
+  const at = (s: number): Point => {
+    const x = Math.min(Math.max(s, 0), total);
+    while (seg > 0 && cum[seg]! > x) seg--;
+    while (seg < n - 2 && cum[seg + 1]! < x) seg++;
+    const len = cum[seg + 1]! - cum[seg]!;
+    const t = len > 0 ? (x - cum[seg]!) / len : 0;
+    return { x: V[seg]!.x + (V[seg + 1]!.x - V[seg]!.x) * t, y: V[seg]!.y + (V[seg + 1]!.y - V[seg]!.y) * t };
+  };
+  /** The mean of the points within TANGENT_SPAN of s px along them. */
+  const mean = (s: number): Point => {
+    let x = 0;
+    let y = 0;
+    let c = 0;
+    for (let d = -TANGENT_SPAN; d <= TANGENT_SPAN; d += 0.5) {
+      const q = at(s + d);
+      x += q.x;
+      y += q.y;
+      c++;
+    }
+    return { x: x / c, y: y / c };
+  };
+  // Each px along, inward from the pixel edges: the first point that far inside, or where it has the most room.
+  const aims: Point[] = [];
+  const tols: number[] = [];
+  for (let s = cum[from]! + END_FREE; s <= cum[to]! - END_FREE; s++) {
+    const a = mean(s - 1);
+    const b = mean(s + 1);
+    const u = unit({ x: b.x - a.x, y: b.y - a.y });
+    const c = at(s);
+    // How far a point lies from these pixel edges, near this one: exactly, where `inside` reads it off pixel centres.
+    const near = seg;
+    const fromEdges = (q: Point) => {
+      let d = Infinity;
+      for (let i = Math.max(0, near - EDGE_WINDOW); i < Math.min(n - 1, near + EDGE_WINDOW); i++) d = Math.min(d, toSegment(q, V[i]!, V[i + 1]!));
+      return d;
+    };
+    const deep = CURVE_AIM;
+    let most = -Infinity;
+    let mostAt = 0;
+    for (let t = 0; t < deep + HOLE_SLACK; t += 0.1) {
+      const q = { x: c.x - u.y * t, y: c.y + u.x * t };
+      const g = Math.min(inside(q), fromEdges(q));
+      if (g > most) [most, mostAt] = [g, t];
+      if (g >= deep) break;
+    }
+    if (most > 0) {
+      aims.push({ x: c.x - u.y * mostAt, y: c.y + u.x * mostAt });
+      tols.push(Math.min(deep, most));
+    }
+  }
+  if (aims.length < 2) return null;
+  // Tolerances only shrink, to FAULT_TOL, so this ends.
+  for (;;) {
+    const segs: Segment[] = [...(from > 0 ? [{ kind: 'line' as const, to: p0 }] : []), ...fitGap(aims, tols, p0, p1, null, null), ...(to < n - 1 ? [{ kind: 'line' as const, to: V[n - 1]! }] : [])];
+    // Drawing closer takes more curves, so once they take as many segments as its lines, they never take fewer.
+    if (segs.length >= most) return null;
+    const faults = curveFaults(r, V, segs, reach);
+    if (!faults.length) return segs;
+    let closer = false;
+    aims.forEach((q, k) => {
+      if (tols[k]! > FAULT_TOL && faults.some((f) => dist(q, f) < FAULT_NEAR)) {
+        tols[k] = Math.max(FAULT_TOL, tols[k]! / 2);
+        closer = true;
+      }
+    });
+    if (!closer) return null;
+  }
+}
+
+/**
+ * How far a point lies inside where a shape's new edges may run, over
+ * pixels of the shapes above where it may reach (`reach`), read off pixel
+ * centres less half a pixel: none outside.
+ */
+function edgeRoom(r: Reach, reach: Uint8Array): (q: Point) => number {
+  const not = new Uint8Array(r.w * r.h);
+  for (let k = 0; k < not.length; k++) not[k] = r.kind[k] === 2 && reach[k] ? 0 : 1;
+  const d2 = squaredDistance(not, r.w, r.h);
+  const D = (x: number, y: number) => (x < 0 || y < 0 || x >= r.w || y >= r.h ? 0 : Math.sqrt(d2[y * r.w + x]!));
+  return (q) => {
+    const fx = q.x - r.x0 - 0.5;
+    const fy = q.y - r.y0 - 0.5;
+    const x = Math.floor(fx);
+    const y = Math.floor(fy);
+    const tx = fx - x;
+    const ty = fy - y;
+    return (D(x, y) * (1 - tx) + D(x + 1, y) * tx) * (1 - ty) + (D(x, y + 1) * (1 - tx) + D(x + 1, y + 1) * tx) * ty - 0.5;
+  };
+}
+
+/**
+ * Where a new edge drawn in curves from V's first point to its last fails:
+ * underFault's first fault; a curve lying along a straight run's line, which
+ * the measuring tools would read as drawing the run; and each corner of the
+ * pixel edges V it passes, beyond ENDS of its ends, on the side where the
+ * shape may reach, or further than HOLE_SLACK from it.
+ */
+function curveFaults(r: Reach, V: Point[], segs: Segment[], reach: Uint8Array): Point[] {
+  const n = V.length;
+  const p0 = V[0]!;
+  const p1 = V[n - 1]!;
+  const out: Point[] = [];
+  const under = underFault(r, p0, segs, reach);
+  if (under) out.push(under);
+  let from = p0;
+  for (const s of segs) {
+    if (s.kind === 'cubic') {
+      const pts = samplesAlong(from, [s]).map((q) => q.p);
+      if (r.lines.some((l) => pts.filter((p) => nearLine(p, l)).length >= LINE_SHARE * pts.length)) out.push(pointOn(from, s, 0.5));
+    }
+    from = s.to;
+  }
+  const qs = samplesAlong(p0, segs).map((q) => q.p);
+  // The samples nearest each corner, in order: the corners and the samples run the same way, so a window round the last's suffices.
+  let j = 0;
+  for (let k = 1; k < n - 1; k++) {
+    const m = V[k]!;
+    if (dist(m, p0) < ENDS || dist(m, p1) < ENDS) continue;
+    let best = j;
+    let bestD = Infinity;
+    for (let i = Math.max(0, j - CORNER_WINDOW); i < Math.min(qs.length, j + CORNER_WINDOW); i++) {
+      const d = dist(qs[i]!, m);
+      if (d < bestD) [best, bestD] = [i, d];
+    }
+    j = best;
+    const q = qs[best]!;
+    const a = qs[Math.max(0, best - 1)]!;
+    const b = qs[Math.min(qs.length - 1, best + 1)]!;
+    const across = ((b.x - a.x) * (m.y - q.y) - (b.y - a.y) * (m.x - q.x)) / Math.max(1e-9, dist(a, b));
+    if (bestD > HOLE_SLACK || across > 1e-6) out.push(m);
+  }
+  return out;
 }
 
 /**
