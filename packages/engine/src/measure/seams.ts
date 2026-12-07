@@ -25,7 +25,11 @@
 //   raises it as much as darkening added in another; each site's own
 //   average over the placements is also summed by its sign, the gap share
 //   and the darkening share, which judge the two apart.
+//
+// Both read only how covered each pixel is, so each shape whose paint hides
+// what lies under it is drawn in one solid colour (coverageDrawing).
 import { arcToCenter, pointOnCenterArc } from '../model/geometry.ts';
+import { paintIsOpaque } from '../model/paint.ts';
 import { typedToPath } from '../model/transform-geometry.ts';
 import type { Bounds, Contour, LabelLayer, LogoDocument, Point, Segment } from '../model/types.ts';
 import type { Rasterizer } from '../raster/rasterizer.ts';
@@ -49,6 +53,21 @@ export const SEAMS = {
   /** Placements of the logo across a pixel. */
   PLACEMENTS: 256,
 };
+
+const BLACK = { kind: 'solid' as const, color: { r: 0, g: 0, b: 0 }, opacity: 1 };
+
+/**
+ * The document as the seam measures draw it, with no background: each shape
+ * whose paint hides what lies under it in solid black, any other and the
+ * glows as painted. Their colours don't change how covered a pixel is, but
+ * the renderer's path for them can: Skia rounds a gradient's edge pixels
+ * differently on x64 and on ARM64, by enough to move the knot's seams along
+ * shared boundaries at 16 px by 0.15 points. Drawn in solid black, the
+ * knot's figures there were the same on both (#130).
+ */
+export function coverageDrawing(doc: LogoDocument): LogoDocument {
+  return { ...doc, background: null, shapes: doc.shapes.map((s) => (paintIsOpaque(doc, s.paint) ? { ...s, paint: BLACK } : s)) };
+}
 
 /** The logo's extent in label pixels: its labelled pixels' box. */
 function labelBox(labels: LabelLayer): { x0: number; y0: number; x1: number; y1: number } | null {
@@ -194,7 +213,7 @@ export async function seamsInside(doc: LogoDocument, labels: LabelLayer, size: n
   const j2 = squaredDistance(corner, w, h);
   const reach = SEAMS.JUNCTION * Math.max(view.box.x1 - view.box.x0, view.box.y1 - view.box.y0);
   const nearJunction = (x: number, y: number) => j2[y * w + x]! <= reach * reach;
-  const img = await rasterizer.rasterize(viewSvg({ ...doc, background: null }, view.area), view.width, view.height);
+  const img = await rasterizer.rasterize(viewSvg(coverageDrawing(doc), view.area), view.width, view.height);
   const one = await rasterizer.rasterize(viewSvg(asOne(outline), view.area), view.width, view.height);
   // Drawn pixel (i, j) in label pixels.
   const px = (labels.width / labels.bounds.width) / view.scale;
@@ -282,7 +301,7 @@ export async function seamsAlongBoundaries(
   if (!sites.length) return null;
   const N = options.placements ?? SEAMS.PLACEMENTS;
   const k = SEAMS.SUPERSAMPLE;
-  const drawn = { ...doc, background: null };
+  const drawn = coverageDrawing(doc);
   let sum = 0;
   const each = new Float64Array(sites.length);
   for (let n = 1; n <= N; n++) {

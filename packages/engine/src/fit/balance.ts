@@ -26,17 +26,42 @@ export const BALANCE = {
   SHARES: [0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9, 1],
 };
 
-/** Counts of set pixels in rectangles of a window, from its prefix sums. */
-function prefixSums(w: number, h: number, set: (k: number) => boolean): (xa: number, ya: number, xb: number, yb: number) => number {
-  const S = new Int32Array((w + 1) * (h + 1));
-  for (let y = 0; y < h; y++) {
+/** A window's pixels from column x0 to x1 and row y0 to y1, each end exclusive. */
+interface Part {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Counts of a window `w` wide's pixels whose value in `values` is `value`, or
+ * with `value` 0 any but 0, in its rectangles that lie within `part`, from
+ * the prefix sums of that part.
+ */
+function prefixSums(w: number, values: Uint8Array | Uint16Array, value: number, part: Part): (xa: number, ya: number, xb: number, yb: number) => number {
+  const { x0, y0 } = part;
+  const pw = part.x1 - x0;
+  const ph = part.y1 - y0;
+  const S = new Int32Array((pw + 1) * (ph + 1));
+  for (let y = 0; y < ph; y++) {
     let row = 0;
-    for (let x = 0; x < w; x++) {
-      if (set(y * w + x)) row++;
-      S[(y + 1) * (w + 1) + x + 1] = S[y * (w + 1) + x + 1]! + row;
+    const k0 = (y0 + y) * w + x0;
+    const above = y * (pw + 1) + 1;
+    const at = above + pw + 1;
+    for (let x = 0; x < pw; x++) {
+      const v = values[k0 + x]!;
+      if (value ? v === value : v !== 0) row++;
+      S[at + x] = S[above + x]! + row;
     }
   }
-  return (xa, ya, xb, yb) => S[yb * (w + 1) + xb]! - S[ya * (w + 1) + xb]! - S[yb * (w + 1) + xa]! + S[ya * (w + 1) + xa]!;
+  return (xa, ya, xb, yb) => {
+    xa -= x0;
+    xb -= x0;
+    ya -= y0;
+    yb -= y0;
+    return S[yb * (pw + 1) + xb]! - S[ya * (pw + 1) + xb]! - S[yb * (pw + 1) + xa]! + S[ya * (pw + 1) + xa]!;
+  };
 }
 
 /**
@@ -49,7 +74,10 @@ function prefixSums(w: number, h: number, set: (k: number) => boolean): (xa: num
 export function balanceDepths(r: Reach, runs: { pts: RunPoint[]; straight: boolean }[], data: Uint16Array, w: number, logo: { x0: number; y0: number; x1: number; y1: number }, rank: (label: number) => number): Map<number, number> {
   const chosen = new Map<number, number>();
   const { x0, y0, w: rw, h: rh, kind } = r;
-  const labelAt = (k: number) => data[(y0 + Math.floor(k / rw)) * w + x0 + (k % rw)]!;
+  // The window's labels, row by row.
+  const win = new Uint16Array(rw * rh);
+  for (let y = 0; y < rh; y++) win.set(data.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + rw), y * rw);
+  const labelAt = (k: number) => win[k]!;
   // Each label's pixels in the window, and the shared boundary's sites with each shape above: pixel edges between the shape and it.
   const labels = new Set<number>();
   const sites = new Map<number, { x: number; y: number }[]>();
@@ -75,9 +103,12 @@ export function balanceDepths(r: Reach, runs: { pts: RunPoint[]; straight: boole
     }
   }
   const painted = [...labels].sort((p, q) => rank(p) - rank(q));
-  const counts = painted.map((l) => prefixSums(rw, rh, (k) => labelAt(k) === l));
-  const any = prefixSums(rw, rh, (k) => labelAt(k) !== 0);
+  const whole: Part = { x0: 0, y0: 0, x1: rw, y1: rh };
+  const counts = painted.map((l) => prefixSums(rw, win, l, whole));
+  const any = prefixSums(rw, win, 0, whole);
   const longer = Math.max(logo.x1 - logo.x0, logo.y1 - logo.y0);
+  // The largest pixel tried, in label px.
+  const widest = longer / Math.min(...BALANCE.SIZES);
   // The logo's box in window pixels.
   const lx0 = logo.x0 - x0;
   const ly0 = logo.y0 - y0;
@@ -116,12 +147,19 @@ export function balanceDepths(r: Reach, runs: { pts: RunPoint[]; straight: boole
   };
 
   for (const [upper, at] of [...sites].sort((p, q) => q[1].length - p[1].length)) {
+    // The pixels the reach may go into under the shape above.
+    const under: number[] = [];
+    for (let k = 0; k < rw * rh; k++) if (kind[k] === 2 && win[k] === upper) under.push(k);
+    // The part of the window coverError reads: the pixel a site falls in, at any size and placement, lies within one widest pixel of the site.
+    let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+    for (const s of at) [sx0, sy0, sx1, sy1] = [Math.min(sx0, s.x), Math.min(sy0, s.y), Math.max(sx1, s.x), Math.max(sy1, s.y)];
+    const near: Part = { x0: Math.max(0, Math.floor(sx0 - widest - 1.5)), y0: Math.max(0, Math.floor(sy0 - widest - 1.5)), x1: Math.min(rw, Math.ceil(sx1 + widest + 1.5)), y1: Math.min(rh, Math.ceil(sy1 + widest + 1.5)) };
     let best = STACK.DEPTH;
     let bestErr = Infinity;
     for (const f of BALANCE.SHARES) {
-      setShare(r, data, w, upper, f);
+      for (const k of under) r.share[k] = f;
       const fill = carriedPixels(r, runs);
-      const carried = prefixSums(rw, rh, (k) => fill[k] === 1);
+      const carried = prefixSums(rw, fill, 1, near);
       const errs = BALANCE.SIZES.map((size) => coverError(at, carried, longer / size));
       const worst = Math.max(...errs.map(Math.abs));
       if (worst < bestErr - 1e-9) {
@@ -129,13 +167,8 @@ export function balanceDepths(r: Reach, runs: { pts: RunPoint[]; straight: boole
         best = f;
       }
     }
-    setShare(r, data, w, upper, best);
+    for (const k of under) r.share[k] = best;
     chosen.set(upper, best);
   }
   return chosen;
-}
-
-/** Sets the share of the way across shape `upper` the reach goes. */
-export function setShare(r: Reach, data: Uint16Array, w: number, upper: number, f: number): void {
-  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (r.kind[y * r.w + x] === 2 && data[(r.y0 + y) * w + r.x0 + x] === upper) r.share[y * r.w + x] = f;
 }
