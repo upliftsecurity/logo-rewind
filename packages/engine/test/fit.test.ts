@@ -244,6 +244,33 @@ describe('fitting boundaries', { timeout: 60_000 }, () => {
     expect(report.straightRuns.filter((r) => !r.pass)).toEqual([]);
   });
 
+  it('draws a straight stretch from a corner as one line where the run search runs on past it into a bend, and a wave in curves along a slope it finds no run on', () => {
+    // A shape whose top edge runs straight from its upper right corner to x = 920, then bends gently down and away along a circle of
+    // radius 400 px: the run search's try from the corner runs on into the bend, and is then too bowed to be a run.
+    const bend = (d: number) => (d <= 0 ? 0 : d <= 200 ? 400 - Math.sqrt(400 * 400 - d * d) : 400 * (1 - Math.cos(Math.PI / 6)) + (d - 200) * Math.tan(Math.PI / 6));
+    const edge = (x: number) => 300 + 0.2 * (1050 - x) + bend(920 - x);
+    const g = shapeOf(fitShapes(traced(labelMap((x, y) => (x >= 50 && x <= 1050 && y >= edge(x) && y <= 1050 ? 1 : 0)))), 1).geometry;
+    if (g.kind !== 'path') throw new Error('The shape is a path');
+    const segments = g.contours.flatMap((c) => c.segments.map((s, i) => ({ from: i ? c.segments[i - 1]!.to : c.start, s })));
+    // One line from the corner along the edge to where it bends, or a little past.
+    const fromCorner = segments.filter(({ from, s }) => s.kind === 'line' && [from, s.to].some((p) => Math.hypot(p.x - 1050, p.y - 300) < 1.5));
+    expect(fromCorner).toHaveLength(2);
+    const top = fromCorner.find(({ from, s }) => Math.min(from.x, s.to.x) < 1049)!;
+    const [a, b] = [top.from, top.s.to].sort((p, q) => p.x - q.x);
+    expect(a!.x).toBeLessThanOrEqual(920);
+    expect(Math.abs(a!.y + ((b!.y - a!.y) * (920 - a!.x)) / (b!.x - a!.x) - edge(920))).toBeLessThan(1);
+    // A wave: #1's rule finds it straight for over 160 px along the middle of each slope between a crest and a trough, where it changes
+    // from bending one way to the other, but with no corner at either end, that stretch is part of the curve. The run search finds runs
+    // along the first two slopes' middles (y 283 and 565), which are drawn as lines; along the third (y 848) it finds none, and the
+    // wave is drawn in curves there. (The upper shape's outline is the wave; the lower one carries on under it.)
+    const wave = (y: number) => 550 + 60 * Math.sin(y / 90);
+    const waves = shapeOf(fitShapes(traced(labelMap((x, y) => (y < 50 || y > 1050 || x < 50 || x > 1050 ? 0 : x < wave(y) ? 1 : 2)))), 2).geometry;
+    if (waves.kind !== 'path') throw new Error('The shape is a path');
+    const along = waves.contours.flatMap((c) => c.segments.map((s, i) => ({ from: i ? c.segments[i - 1]!.to : c.start, s }))).filter(({ from, s }) => [from, s.to].every((p) => p.y > 60 && p.y < 1040 && Math.abs(p.x - wave(p.y)) < 3));
+    const lines = along.filter(({ s }) => s.kind === 'line').map(({ from, s }) => [from.y, s.to.y].sort((a, b) => a - b));
+    expect(lines.map(([a, b]) => [283, 565].some((y) => a! < y && b! > y))).toEqual([true, true]);
+  });
+
   it("keeps a shape's hole, filled the right way round", async () => {
     const layer = labelMap((x, y) => {
       const d = Math.hypot(x - 550, y - 550);

@@ -247,6 +247,19 @@ export interface StraightRun {
   curve: [Point, Point, Point];
 }
 
+/** Whether every point lies within `tolerance` of the points' best-fit line. */
+export function nearOwnLine(pts: readonly Point[], tolerance: number): boolean {
+  const L = fitLine(pts);
+  for (const p of pts) if (Math.abs(across(L, p)) > tolerance) return false;
+  return true;
+}
+
+/** Whether points bow less than a circle of radius `minRadius` would over their length: under its sagitta, length² / 8r. */
+export function flatEnough(pts: readonly Point[], minRadius: number): boolean {
+  const b = bow(pts);
+  return Math.abs(b.bow) <= (b.length * b.length) / (8 * minRadius);
+}
+
 /**
  * Splits a closed outline into maximal straight runs: stretches within 2 px
  * of their best-fit line, at least 80 px long, flatter than a circle of
@@ -274,12 +287,7 @@ export function straightRuns(outline: readonly Point[], o = STRAIGHT_RUN): Strai
   });
   const pts = [...outline.slice(s0), ...outline.slice(0, s0)];
   const span = (i: number, j: number) => pts.slice(i, j + 1);
-  const fits = (i: number, j: number) => {
-    const seg = span(i, j);
-    const L = fitLine(seg);
-    for (const p of seg) if (Math.abs(across(L, p)) > o.TOLERANCE) return false;
-    return true;
-  };
+  const fits = (i: number, j: number) => nearOwnLine(span(i, j), o.TOLERANCE);
   const runs: StraightRun[] = [];
   let i = 0;
   while (i < n - 1) {
@@ -294,8 +302,7 @@ export function straightRuns(outline: readonly Point[], o = STRAIGHT_RUN): Strai
     const a = seg[0]!;
     const b = seg[seg.length - 1]!;
     if (Math.hypot(b.x - a.x, b.y - a.y) >= o.MIN_LENGTH) {
-      const bw = bow(seg);
-      if (Math.abs(bw.bow) <= (bw.length * bw.length) / (8 * o.MIN_RADIUS)) {
+      if (flatEnough(seg, o.MIN_RADIUS)) {
         const line = fitLine(seg);
         const ts = seg.map((p) => along(line, p));
         runs.push({ pts: seg, line, t0: Math.min(...ts), t1: Math.max(...ts), bow: steadyBow(seg), curve: runCurve(seg, line) });

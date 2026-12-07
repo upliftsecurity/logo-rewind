@@ -1,11 +1,27 @@
 // Features: #1's straight runs, whole circles and circles' round parts, which
 // fitting must draw as one line and as arcs of one circle (the real-geometry check).
 import { LabelContractError, frameFromLabels, labelsOnFrame, type Frame } from '../measure/frame.ts';
-import { CIRCLE, STRAIGHT_RUN, intoPart, outlineCircle, roundParts, straightRuns, traceOutlines, type Circle as OutlineCircle, type Line as OutlineLine, type RoundPart } from '../measure/outline.ts';
+import {
+  CIRCLE,
+  STRAIGHT_RUN,
+  along,
+  fitLine as fitOutlineLine,
+  flatEnough,
+  intoPart,
+  nearOwnLine,
+  outlineCircle,
+  roundParts,
+  straightRuns,
+  traceOutlines,
+  type Circle as OutlineCircle,
+  type Line as OutlineLine,
+  type RoundPart,
+} from '../measure/outline.ts';
 import { REAL_GEOMETRY, sameRun } from '../measure/real-geometry.ts';
 import type { LabelLayer, Point } from '../model/types.ts';
 import { fitCircle, fitLine, lineAlong, lineOffset, unit, type Line } from './curves.ts';
 import type { BoundaryGraph, ChainUse } from './graph.ts';
+import { corners } from './knots.ts';
 import { DEG, FIT, angleBetween } from './params.ts';
 import type { ChainWork, Feature, Ref } from './work.ts';
 
@@ -56,8 +72,9 @@ function coreLine(pts: Point[], margin: number): Line {
 /**
  * #1's straight runs, whole circles and circles' round parts, found on the
  * measuring frame exactly as the measuring tools find them (#1 sets their
- * sizes at the 1024 scale), each matched to the stretch of its shape's outline
- * it lies along; each sample's feature goes in its chain's `owner`.
+ * sizes at the 1024 scale), and the other straight stretches that run from a
+ * corner (straightFromCorners), each matched to the stretch of its shape's
+ * outline it lies along; each sample's feature goes in its chain's `owner`.
  */
 export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLayer): Feature[] {
   // A map coarser than the label contract has no measuring frame, so no runs
@@ -78,10 +95,10 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
   const members: Ref[][] = [];
   // Two runs that overlap and lie in line (one edge seen from the shapes
   // either side of it, or one shape's straight edge carrying on another's)
-  // become one line, which draws both; otherwise the later keeps the longest
-  // stretch left free.
-  const add = (F: Feature, refs: Ref[]) => {
-    if (F.kind === 'line') {
+  // become one line, which draws both, where `join` allows; otherwise the
+  // later keeps the longest stretch left free.
+  const add = (F: Feature, refs: Ref[], join = true) => {
+    if (F.kind === 'line' && join) {
       const others = new Set(refs.map((r) => work[r.chain]!.owner[r.k]!).filter((o) => o >= 0 && features[o]!.kind === 'line'));
       for (const o of others) {
         const G = features[o]!;
@@ -198,7 +215,20 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
       ordered.push(runs[j]!);
     }
   });
-  for (const r of ordered) {
+  // Then the straight stretches that run from a corner which the measuring
+  // tools' search passes over (straightFromCorners), longest first.
+  const more: typeof runs = [];
+  for (const label of [...g.outlines.keys()].sort((a, b) => a - b)) {
+    for (const { pts, refs, onFrame } of loopData(label)) {
+      const at = corners({ samples: pts, fade: Uint8Array.from(refs, (r) => work[r.chain]!.fade[r.k]!) }, true);
+      for (const run of straightFromCorners(onFrame, at)) {
+        if (!runs.some((q) => q.label === label && sameRun(q, run, REAL_GEOMETRY.BAND))) more.push({ ...run, label });
+      }
+    }
+  }
+  more.sort((a, b) => b.t1 - b.t0 - (a.t1 - a.t0));
+  const extra = new Set(more);
+  for (const r of [...ordered, ...more]) {
     let best: Ref[] = [];
     for (const { refs, onFrame } of loopData(r.label)) {
       const stretch = longestOn(
@@ -219,7 +249,9 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
       const tight = coreLine(best.map((q) => work[q.chain]!.samples[q.k]!), FIT.RUN_CORE);
       const ends = [r.t0, r.t1].map((t) => fromFrame({ x: r.line.cx + r.line.dx * t, y: r.line.cy + r.line.dy * t }));
       const line = ends.every((e) => Math.abs(lineOffset(tight, e)) <= FIT.RUN_DRIFT) ? tight : own;
-      add({ kind: 'line', line, circle: null }, best);
+      // A stretch only the search from corners finds stays a line of its own:
+      // joined to a run's line, it could carry that line on into a curve.
+      add({ kind: 'line', line, circle: null }, best, !extra.has(r));
     }
   }
   // A round part: the longest stretch of its shape's outline on its circle,
@@ -238,4 +270,65 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
     if (best.length >= 8) add({ kind: 'circle', line: null, circle: fitCircle(best.map((r) => work[r.chain]!.samples[r.k]!)), part: true }, best);
   }
   return features;
+}
+
+/**
+ * The stretches of a closed outline that run from its corners (`at`, indexes
+ * into `pts`) and that #1's rule calls straight: at least MIN_LENGTH long,
+ * within TOLERANCE of their line, bowing less than a circle of MIN_RADIUS
+ * would. From each corner either way, as far as the outline stays within
+ * tolerance, cut back to where it bows too much; the longest first, leaving
+ * out any that overlaps one kept. The measuring tools' search (straightRuns)
+ * goes on from where its last try ended, so it can pass a straight stretch
+ * over: one before a curve that a try runs on into and is then too bowed, or
+ * one a try starts partway along. Only a stretch from a corner is drawn as a
+ * line, as a straight edge is: one that runs on into curves at both ends, such
+ * as the middle of a wave's slope between a crest and a trough, or along a
+ * curve that flattens out, is part of that curve, which #1's rule can find
+ * straight there but a line would put points in.
+ */
+function straightFromCorners(pts: readonly Point[], at: readonly number[], o = STRAIGHT_RUN): { line: OutlineLine; t0: number; t1: number }[] {
+  const n = pts.length;
+  // The m + 1 points from k on, going `dir` (1 or -1) round the outline.
+  const walk = (k: number, dir: number, m: number) => Array.from({ length: m + 1 }, (_, s) => pts[(((k + dir * s) % n) + n) % n]!);
+  const found: { a: number; m: number }[] = [];
+  for (const k of at) {
+    for (const dir of [1, -1]) {
+      const fits = (m: number) => nearOwnLine(walk(k, dir, m), o.TOLERANCE);
+      // The furthest the outline stays within tolerance: doubling, then halving.
+      let good = 1;
+      while (good * 2 < n && fits(good * 2)) good *= 2;
+      let bad = Math.min(good * 2, n);
+      while (bad - good > 1) {
+        const mid = (good + bad) >> 1;
+        if (fits(mid)) good = mid;
+        else bad = mid;
+      }
+      // Cut back to where it bows too much.
+      if (!flatEnough(walk(k, dir, good), o.MIN_RADIUS)) {
+        let lo = 1;
+        let hi = good;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (flatEnough(walk(k, dir, mid), o.MIN_RADIUS)) lo = mid;
+          else hi = mid;
+        }
+        good = lo;
+      }
+      const ends = walk(k, dir, good);
+      const [p, q] = [ends[0]!, ends[ends.length - 1]!];
+      if (Math.hypot(q.x - p.x, q.y - p.y) >= o.MIN_LENGTH) found.push({ a: (((dir > 0 ? k : k - good) % n) + n) % n, m: good });
+    }
+  }
+  found.sort((x, y) => y.m - x.m);
+  // Whether two stretches of the round outline share a point.
+  const overlap = (x: { a: number; m: number }, y: { a: number; m: number }) => [-n, 0, n].some((s) => x.a <= y.a + s + y.m && y.a + s <= x.a + x.m);
+  const kept: { a: number; m: number }[] = [];
+  for (const x of found) if (!kept.some((y) => overlap(x, y))) kept.push(x);
+  return kept.map(({ a, m }) => {
+    const seg = walk(a, 1, m);
+    const line = fitOutlineLine(seg);
+    const ts = seg.map((p) => along(line, p));
+    return { line, t0: Math.min(...ts), t1: Math.max(...ts) };
+  });
 }
