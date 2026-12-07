@@ -2,7 +2,7 @@
 // chained, runs and circles found on them by real geometry's rules, and each
 // one the separation's map lacks checked on the result directly.
 import { describe, expect, it } from 'vitest';
-import { checkRealGeometry, frameFromLabels, type Point } from '@logo-rewind/engine';
+import { checkRealGeometry, frameFromLabels, type LogoDocument, type Point } from '@logo-rewind/engine';
 import { carryOn, chainPixels, edgeFeatures, matchFeatures, sameCircle } from '../src/edge-features.ts';
 import { WHITE, drawLabels, drawOriginal, logo, rect, ring, shape, solid } from './helpers.ts';
 
@@ -60,6 +60,45 @@ describe("the original's runs and circles", { timeout: 120_000 }, () => {
     for (const c of found.circles) expect(onMap.some((m) => sameCircle(c, m))).toBe(true);
     const match = matchFeatures(found, checkRealGeometry(doc, labels), doc, labels);
     expect({ unfound: match.unfound, missed: match.missed }).toEqual({ unfound: 0, missed: 0 });
+  });
+
+  it("finds a keyhole's round end along the original's edges, as real geometry does on the map", async () => {
+    // A circle of radius 300 with a slot 240 px wide running down from it, sharp where they join.
+    const [cx, cy, r, half] = [650, 450, 300, 120];
+    const join = cy + Math.sqrt(r * r - half * half);
+    const doc: LogoDocument = logo(1300, [
+      shape(
+        'keyhole',
+        1,
+        {
+          kind: 'path',
+          fillRule: 'nonzero',
+          contours: [
+            {
+              start: { x: cx + half, y: join },
+              segments: [
+                { kind: 'arc', rx: r, ry: r, rotation: 0, largeArc: true, sweep: false, to: { x: cx - half, y: join } },
+                { kind: 'line', to: { x: cx - half, y: 1200 } },
+                { kind: 'line', to: { x: cx + half, y: 1200 } },
+              ],
+              closed: true,
+            },
+          ],
+        },
+        solid(20, 40, 120),
+        1,
+      ),
+    ]);
+    const [original, labels] = await Promise.all([drawOriginal(doc), drawLabels(doc)]);
+    const found = edgeFeatures(frameFromLabels(labels), original, [WHITE]);
+    expect(found.circles).toHaveLength(1);
+    const part = found.circles[0]!;
+    if (!('turn' in part)) throw new Error('Expected a round part, not a whole circle');
+    // The slot takes 2 asin(120 / 300) = 47 degrees of the circle.
+    expect(Math.abs((Math.abs(part.turn) * 180) / Math.PI - 312.8)).toBeLessThan(2);
+    const onMap = checkRealGeometry(doc, labels);
+    expect(onMap.circles.filter((m) => m.sweep < 360 && sameCircle(part, m))).toHaveLength(1);
+    expect(matchFeatures(found, onMap, doc, labels)).toMatchObject({ unfound: 0, missed: 0 });
   });
 
   it('checks on the result a circle the map lacks: drawn with arcs it passes, drawn with lines it is missed', async () => {

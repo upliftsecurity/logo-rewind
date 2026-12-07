@@ -8,6 +8,7 @@ import {
   REAL_GEOMETRY,
   STRAIGHT_RUN,
   across,
+  addCircle,
   along,
   checkFeatures,
   compositeOver,
@@ -15,14 +16,15 @@ import {
   hardEdges,
   imageToLab,
   outlineCircle,
+  roundParts,
   straightRuns,
-  type Circle,
   type Color,
   type Frame,
   type ImageLayer,
   type LabelLayer,
   type Line,
   type LogoDocument,
+  type MeasuredCircle,
   type Point,
   type RealGeometryReport,
 } from '@logo-rewind/engine';
@@ -54,7 +56,8 @@ export interface EdgeRun {
 /** The original's straight runs and circles, on the frame. */
 export interface EdgeFeatures {
   runs: EdgeRun[];
-  circles: Circle[];
+  /** Whole circles, and circles' round parts that run on into another part. */
+  circles: MeasuredCircle[];
   /** The centre lines chained, as frame points, with whether each closes on itself. */
   lines: { pts: Point[]; closed: boolean }[];
 }
@@ -287,20 +290,22 @@ export function runBetween(from: Point, to: Point): { line: Line; t0: number; t1
 /**
  * The straight runs and circles of the original's hard edges, by real
  * geometry's rules: runs on every line (an open one followed out and back,
- * so it reads as an outline), circles on lines that close.
+ * so it reads as an outline), circles and round parts on lines that close.
  */
 export function edgeFeatures(f: Frame, original: ImageLayer, backgrounds: readonly Color[]): EdgeFeatures {
   const lines = edgeLines(f, original, backgrounds);
   const runs: EdgeRun[] = [];
-  const circles: Circle[] = [];
+  const circles: MeasuredCircle[] = [];
   const band = REAL_GEOMETRY.BAND;
   for (const l of lines) {
+    const outline = l.closed ? l.pts : [...l.pts, ...[...l.pts].reverse()];
+    const own = straightRuns(outline, STRAIGHT_RUN);
     if (l.closed) {
       const c = outlineCircle(l.pts, CIRCLE);
-      if (c && !circles.some((d) => Math.hypot(d.cx - c.cx, d.cy - c.cy) <= band && Math.abs(d.r - c.r) <= band)) circles.push(c);
+      if (c) addCircle(circles, c, band);
+      else for (const part of roundParts(l.pts, CIRCLE, own)) addCircle(circles, part, band);
     }
-    const outline = l.closed ? l.pts : [...l.pts, ...[...l.pts].reverse()];
-    for (const run of straightRuns(outline, STRAIGHT_RUN)) {
+    for (const run of own) {
       const r = { line: run.line, t0: run.t0, t1: run.t1, bow: run.bow, curve: run.curve };
       const k = runs.findIndex((q) => sameRun(q, r, band));
       const at = (t: number): Point => ({ x: r.line.cx + r.line.dx * t, y: r.line.cy + r.line.dy * t });
@@ -319,7 +324,7 @@ export function edgeFeatures(f: Frame, original: ImageLayer, backgrounds: readon
  */
 export interface EdgeFeatureMatch {
   runs: (EdgeRun & { found: boolean; drawn: boolean | null })[];
-  circles: (Circle & { found: boolean; drawn: boolean | null })[];
+  circles: (MeasuredCircle & { found: boolean; drawn: boolean | null })[];
   /** Runs and circles the original has that the separation doesn't. */
   unfound: number;
   /** Of those, the ones the result doesn't draw with real geometry: gaps in the target. */

@@ -70,8 +70,11 @@ target's verdict:
 the owner changed two of #1's real-geometry rules: a straight run that
 visibly bows may be drawn as one curve (#91), and a part meant as a circle
 that the image draws slightly out of round counts when v1 offers to make it
-one exact circle (#84). The evaluation still scores the rules as they stood
-then; those two issues record the decisions.
+one exact circle (#84). Those two issues record the decisions. The
+evaluation scores the first, as it uses real geometry's own check; the
+second it does not yet, and still counts such a circle as a gap (#120).
+Real geometry also finds a circle's round part that runs on into another
+part, such as a keyhole's round end, and checks it as a circle (#84).
 
 Two measures work from v1's own separation: shapes are judged against its
 shape-label map, and real geometry finds its straight runs and circles on
@@ -93,12 +96,13 @@ evaluation adds three checks.
   hard-edge detector's centre lines on the original, at its own pixels, are
   chained into lines; where lines meet, one that carries straight on into
   another (within 20°) is joined to it, so an edge with another standing on
-  it is one line, as the map's outline along it is. Runs and circles are
-  found on these lines by real geometry's own rules (`straightRuns`,
-  `outlineCircle`). Each is matched with those real geometry found on the
+  it is one line, as the map's outline along it is. Runs, circles and
+  circles' round parts are found on these lines by real geometry's own rules
+  (`straightRuns`, `outlineCircle`, `roundParts`), circles and round parts
+  on lines that close. Each is matched with those real geometry found on the
   map: a run when the two lie within 2 px and 2° of each other and overlap by
-  more than half the shorter, a circle when centres and radii are within
-  2 px. Each one the map lacks is checked on the result directly, with real
+  more than half the shorter, a circle or round part when centres and radii
+  are within 2 px. Each one the map lacks is checked on the result directly, with real
   geometry's own checks (`checkFeatures`), and fails the target only if the
   result doesn't draw it with real geometry. The map's outlines step from
   pixel to pixel, so a run or circle close to the 2 px line on the original
@@ -106,11 +110,12 @@ evaluation adds three checks.
   against v1 when v1 draws it right.
 - **The circles the notes list.** Each is matched, within a sixth of its
   radius and 4 px, with a circle found on the map, or failing that along the
-  original's edges, and passes when the result draws it with arcs. A noted
-  circle neither finds is reported as not found, and is a gap: no whole
-  outline there lies within 2 px of a circle, because the image draws it out
-  of round or its outline runs on into another part, such as a keyhole's
-  round end into its slot.
+  original's edges, and passes when the result draws it with arcs. A circle
+  whose outline runs on into another part, such as a keyhole's round end
+  into its slot, is found as a round part. A noted circle neither finds is
+  reported as not found, and is a gap: no outline there lies within 2 px of
+  the whole circle, or of more than half of it running on into another part,
+  as when the image draws it out of round.
 
 **A shape in the background's colour** (under 2 ΔE2000 from it, such as a
 white padlock on a white background) counts as background, as the measuring

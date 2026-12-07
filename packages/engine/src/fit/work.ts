@@ -8,6 +8,8 @@ export interface Feature {
   kind: 'line' | 'circle';
   line: Line | null;
   circle: Circle | null;
+  /** A circle's round part that runs on into another part (roundParts), not a whole outline. */
+  part?: boolean;
 }
 
 /** A point where pieces meet along a chain, at sample `k` (or −0.5 / n − 0.5 at the chain's ends). */

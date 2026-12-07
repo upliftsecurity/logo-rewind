@@ -449,6 +449,18 @@ export function intersectCircles(a: Circle, b: Circle, near: Point): Point | nul
   return dist(p, near) <= dist(q, near) ? p : q;
 }
 
+/** Where a line crosses a circle, nearest a point, or null when it doesn't. */
+export function intersectLineCircle(L: Line, C: Circle, near: Point): Point | null {
+  const t0 = (C.cx - L.cx) * L.dx + (C.cy - L.cy) * L.dy;
+  const foot = { x: L.cx + L.dx * t0, y: L.cy + L.dy * t0 };
+  const h2 = C.r * C.r - (foot.x - C.cx) ** 2 - (foot.y - C.cy) ** 2;
+  if (h2 < 0) return null;
+  const h = Math.sqrt(h2);
+  const p = { x: foot.x - L.dx * h, y: foot.y - L.dy * h };
+  const q = { x: foot.x + L.dx * h, y: foot.y + L.dy * h };
+  return dist(p, near) <= dist(q, near) ? p : q;
+}
+
 /** An ellipse: centre, semi-axes, and the turn of its x-axis in radians (clockwise on screen). */
 export interface Ellipse {
   cx: number;

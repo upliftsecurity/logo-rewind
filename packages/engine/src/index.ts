@@ -65,15 +65,17 @@ export {
 } from './measure/overlay.ts';
 export {
   REAL_GEOMETRY,
+  addCircle,
   checkFeatures,
   checkRealGeometry,
   type CircleCheck,
+  type MeasuredCircle,
   type MeasuredRun,
   type RealGeometryOptions,
   type RealGeometryReport,
   type StraightRunCheck,
 } from './measure/real-geometry.ts';
-export { CIRCLE, STRAIGHT_RUN, across, along, fitLine, outlineCircle, steadyBow, straightRuns, traceOutlines, type Circle, type Line } from './measure/outline.ts';
+export { CIRCLE, STRAIGHT_RUN, across, along, fitLine, outlineCircle, roundParts, steadyBow, straightRuns, traceOutlines, type Circle, type Line, type RoundPart } from './measure/outline.ts';
 export { countGeometryPoints, countPoints, type PointCount } from './measure/points.ts';
 export { POINT_TARGET, measureResult, type MeasureInput, type MeasureReport, type PointReport } from './measure/measure.ts';
 export { SEAMS, placement, seamView, seamsAlongBoundaries, seamsInside, sharedBoundarySites, type BoundarySeam, type InsideSeam } from './measure/seams.ts';
