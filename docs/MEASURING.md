@@ -346,7 +346,12 @@ Shapes that only meet at a shared boundary each anti-alias their own edge,
 so about a quarter of the background shows along it: a seam. Stacking
 removes it (#6; [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Stacking"). Both
 measures draw the shapes with no background at `size` px across the logo's
-longer side (`seamView`), and their constants are `SEAMS`.
+longer side (`seamView`), and their constants are `SEAMS`. They read only
+how covered each pixel is, so each shape whose paint hides what lies under
+it is drawn in solid black (`coverageDrawing`); a see-through paint and any
+glow are drawn as painted. Skia rounds a gradient's edge pixels differently
+on x64 and on ARM64, by enough to move the knot's seams along shared
+boundaries by 0.15 points, where solid fills draw alike on both (#130).
 
 - **Inside the logo** (`seamsInside`): the most background any pixel lying
   wholly inside the logo shows. Inside is the shape-label map shrunk by 2 px

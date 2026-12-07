@@ -12,6 +12,7 @@
 // change at all: a set that would change it is refused.
 import { boxToLogo, moveGradient, ownGradientFromLogoSpace, ownGradientToLogoSpace } from '../model/gradient.ts';
 import { localBounds } from '../model/geometry.ts';
+import { paintIsOpaque } from '../model/paint.ts';
 import { IDENTITY, invert } from '../model/matrix.ts';
 import type { StepKind } from '../model/step.ts';
 import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
@@ -39,13 +40,6 @@ export function solveInput(doc: LogoDocument, set: readonly AcceptedSuggestion[]
   return { constraints: inOrder(set).flatMap((a) => a.constraints.filter((c) => c.kind !== 'paint')), fixedLabels: lettering };
 }
 
-/** Whether a paint hides what lies under it everywhere it draws. */
-function opaque(doc: LogoDocument, p: Paint | Gradient): boolean {
-  if (p.kind === 'solid') return p.opacity >= 1;
-  const gradient = p.kind === 'gradient' ? p.gradient : p.kind === 'shared' ? doc.gradients.find((g) => g.id === p.gradientId)?.gradient : p;
-  return !!gradient && gradient.stops.every((st) => st.opacity >= 1);
-}
-
 /**
  * The painting order solved outlines are stacked by: the one the fit stacked
  * them by, so solving with no constraints stacks them as fitting did. A shape
@@ -64,7 +58,7 @@ export function solvedStackOrder(doc: LogoDocument): StackOrder {
     },
     opaque: (label) => {
       const s = byLabel.get(label);
-      return !!s && opaque(doc, fitted.get(label) ?? s.paint);
+      return !!s && paintIsOpaque(doc, fitted.get(label) ?? s.paint);
     },
   };
 }

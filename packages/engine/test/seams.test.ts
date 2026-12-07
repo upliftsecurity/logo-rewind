@@ -63,6 +63,19 @@ describe('seams', { timeout: 60_000 }, () => {
     expect(b.darkening - b.gaps).toBeCloseTo(b.mean, 12);
   });
 
+  it('reads only how covered each pixel is: shapes in an opaque gradient measure as in a solid colour, and a see-through paint lets the background show', async () => {
+    const stops = [
+      { offset: 0, color: { r: 250, g: 240, b: 10 }, opacity: 1 },
+      { offset: 1, color: { r: 10, g: 30, b: 200 }, opacity: 1 },
+    ];
+    const graded: LogoDocument = { ...cut, shapes: cut.shapes.map((s) => ({ ...s, paint: { kind: 'gradient', gradient: { kind: 'linear', x1: 0, y1: 0, x2: 1, y2: 1, stops } } })) };
+    expect(await seamsAlongBoundaries(graded, labels, 16, rasterizer, { placements: 32 })).toEqual(await seamsAlongBoundaries(cut, labels, 16, rasterizer, { placements: 32 }));
+    expect(await seamsInside(graded, labels, 512, rasterizer)).toEqual(await seamsInside(cut, labels, 512, rasterizer));
+    // The right square half see-through: half the background shows inside it.
+    const faint: LogoDocument = { ...cut, shapes: cut.shapes.map((s) => (s.id === 'right' ? { ...s, paint: solid(40, 40, 200, 0.5) } : s)) };
+    expect((await seamsInside(faint, labels, 512, rasterizer)).worst).toBeGreaterThan(0.45);
+  });
+
   it('has nothing to measure along shared boundaries where no two shapes touch', async () => {
     const one: LabelLayer = { ...labels, data: labels.data.map((l) => (l ? 1 : 0)) };
     expect(await seamsAlongBoundaries(logo(SIZE, SIZE, [cut.shapes[0]!]), one, 16, rasterizer, { placements: 4 })).toBeNull();

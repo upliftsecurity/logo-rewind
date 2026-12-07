@@ -103,10 +103,11 @@ export interface PixelChange {
 /**
  * How much darker, or more see-through, the pixel each site on the shared
  * boundaries of `frame` lies in (sharedBoundarySites) is in `solved` than in
- * `unsolved`, at worst: both drawn at `size` with no background and the
- * pixel averaged over `placements` placements across a pixel, as
- * seamsAlongBoundaries draws them. The shares a seam measure averages along
- * every boundary can hide one place that changed much; this finds it.
+ * `unsolved`, at worst: both drawn at `size` with no background, each shape
+ * in its own paint, and the pixel averaged over `placements` placements
+ * across a pixel, as seamsAlongBoundaries places them. The shares a seam
+ * measure averages along every boundary can hide one place that changed
+ * much; this finds it.
  * Averaged over the placements as the shares are, since at one placement
  * the renderer's own coverage of a pixel several edges cross is off by a
  * tenth either way (#7, decided 2026-12-04).
