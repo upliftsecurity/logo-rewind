@@ -9,7 +9,10 @@ same as at fcb3603 (#92).
 
 These six logos are retired, as [EVALUATION.md](EVALUATION.md) says: the
 fixes for the gaps below were made with them in view. #100 scores v1 on a
-fresh held-out set. Neither set is published.
+fresh held-out set. The brands in the held-out sets (Ridgeline Coffee,
+Foxglove Games and the rest) are made up, and their logos were AI-generated
+for testing. Any match with a real company is coincidental, and the images
+aren't published.
 
 Positions are the image's own pixels, (x, y) from its top left. Lengths,
 widths and radii are px on the measuring frame, where the logo's longer side

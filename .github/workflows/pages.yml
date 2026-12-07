@@ -1,8 +1,8 @@
-# Publishes the app to GitHub Pages: after each push to main, once CI has
-# passed on it, builds the production site from that commit and deploys it.
-# It publishes only while Pages is on with GitHub Actions as its source, and
-# never turns Pages on or changes its source itself. It publishes only the
-# commit main still holds, so the site never goes back to an older one.
+# Publishes the app to GitHub Pages. Each time CI finishes a run on main, it
+# publishes the commit main holds, once CI has passed on a push of that
+# commit; it never publishes an older one. It publishes only while Pages is
+# on with GitHub Actions as its source, and never turns Pages on or changes
+# its source itself.
 name: Pages
 
 on:
@@ -14,8 +14,10 @@ on:
 permissions:
   contents: read
 
-# One run at a time, start to finish, so the check in `latest` still holds
-# when `deploy` runs; a newer run waits for the one in progress.
+# One run at a time, start to finish, so what `latest` found still holds when
+# `deploy` runs. At most one run waits: a newer one replaces it, and as every
+# run publishes what main holds when it starts, the newer one does the work
+# of the one it replaced.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -25,31 +27,25 @@ concurrency:
 # for this repository alone.
 jobs:
   latest:
-    # Only CI's run for a push to main in this repository, and only once it
-    # passed: a fork's branch named main, or a pull request from one, never
-    # gets here. Skipped while Pages is off.
-    if: >-
-      github.event.repository.has_pages &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    # Whichever CI run started this one, it looks at main itself. CI's runs
+    # can finish in either order, be re-run, fail, or come from a fork's
+    # branch named main, and any of them can replace the run waiting to
+    # publish, so none is trusted to name the commit. Skipped while Pages is
+    # off.
+    if: github.event.repository.has_pages
     runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
     permissions:
       contents: read
       pages: read
+      # To find CI's runs for main's commit.
+      actions: read
     outputs:
       publish: ${{ steps.check.outputs.publish }}
+      sha: ${{ steps.check.outputs.sha }}
     steps:
-      # Publish only when Pages takes its site from this workflow, and only
-      # the commit main holds now. CI's runs for two pushes can finish in
-      # either order, and an older run can be re-run; publishing their
-      # commits as they finish could put an older one back. A commit main
-      # has moved past is left for the run of the push that moved it.
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
         shell: python3 -I {0}
         run: |
           import json, os, urllib.request
@@ -62,16 +58,16 @@ jobs:
 
           source = get('/pages')['build_type']
           main = get('/branches/main')['commit']['sha']
-          sha = os.environ['SHA']
-          publish = source == 'workflow' and main == sha
+          passed = get(f'/actions/workflows/ci.yml/runs?head_sha={main}&event=push&branch=main&status=success')['total_count']
+          publish = source == 'workflow' and passed > 0
           if source != 'workflow':
               print(f'Not publishing: Pages takes its site from {source}, not from GitHub Actions.')
-          elif main != sha:
-              print(f'Not publishing {sha}: main has moved on to {main}.')
+          elif not passed:
+              print(f'Not publishing {main}, the commit main holds: CI has not passed on it.')
           else:
-              print(f'Publishing {sha}, the commit main holds.')
+              print(f'Publishing {main}, the commit main holds, which CI passed.')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write(f"publish={'true' if publish else 'false'}\n")
+              out.write(f"publish={'true' if publish else 'false'}\nsha={main}\n")
 
   build:
     needs: latest
@@ -84,8 +80,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The commit CI passed, which `latest` found main holding.
-          ref: ${{ github.event.workflow_run.head_sha }}
+          # The commit `latest` found main holding, which CI passed.
+          ref: ${{ needs.latest.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

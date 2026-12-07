@@ -33,6 +33,10 @@ view, so it can no longer show how v1 does on logos it was never shaped by.
 The final check, #100, scores v1 on a fresh set of six held-out logos, kept
 outside the repository and not published either.
 
+The brands in the held-out sets (Ridgeline Coffee, Foxglove Games and the
+rest) are made up, and their logos were AI-generated for testing. Any match
+with a real company is coincidental, and the images aren't published.
+
 ## Running it
 
 ```sh
