@@ -150,8 +150,9 @@ test('the production build, served under the site’s path, runs every step on a
   expect(trap.hits).toEqual([]);
   expect(await watched.violations()).toEqual([]);
 
-  // The footer's link to the third-party notices finds them under the site's path.
+  // The footer links Kansei's site, and its link to the third-party notices finds them under the site's path.
   await expect(page.locator('footer')).toContainText('Built with Kansei');
+  await expect(page.locator('footer').getByRole('link', { name: 'Kansei', exact: true })).toHaveAttribute('href', 'https://kansei.sh');
   const notices = await page.getByRole('link', { name: 'Third-party notices' }).getAttribute('href');
   expect(notices).toBe(`${SITE_PATH}third-party-notices.txt`);
   expect(await (await page.request.get(new URL(notices!, site).href)).text()).toContain('VTracer (@visioncortex/vtracer)');

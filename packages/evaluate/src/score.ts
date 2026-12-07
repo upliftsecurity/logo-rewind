@@ -8,8 +8,6 @@ import {
   SEPARATION_LAYERS,
   SOURCE_LAYER_ID,
   FRAME,
-  POINT_TARGET,
-  countPoints,
   frameFromLabels,
   logoToFrame,
   measureResult,
@@ -201,7 +199,7 @@ export interface Score {
   /** The original's own runs and circles, matched with the separation's and checked on the result. */
   features: EdgeFeatureMatch;
   notedCircles: NotedCircleScore[];
-  /** Whether the noted circles were scored with the suggestions v1 offers on its result: true for v1's, false for another tool's, which offers none. */
+  /** Whether the noted circles were scored with the suggestions v1 offers on its result (ScoreOptions.suggestions). */
   offers: boolean;
   separation: SeparationCheck;
   colour: ColourJudging;
@@ -255,14 +253,12 @@ function scoreNotedCircles(prepared: Prepared, onMap: readonly CircleCheck[], fe
 
 /** What score takes besides the result: see score. */
 export interface ScoreOptions {
-  /** Shapes left out of the point count, as the baseline leaves out shapes painted as the background (another tool's backdrop). */
-  uncounted?: readonly string[];
-  /** The suggestions v1 offers on its result (findSuggestions), which a noted circle drawn out of round may be met by; left out for another tool's result. */
+  /** The suggestions v1 offers on its result (findSuggestions), which a noted circle drawn out of round may be met by. */
   suggestions?: readonly Suggestion[];
 }
 
-/** Scores a result (v1's, or another tool's placed in the same logo coordinates) against the reference. */
-export async function score(result: LogoDocument, prepared: Prepared, rasterizer: Rasterizer, tracer: Tracer, { uncounted = [], suggestions }: ScoreOptions = {}): Promise<Score> {
+/** Scores v1's result against the reference. */
+export async function score(result: LogoDocument, prepared: Prepared, rasterizer: Rasterizer, tracer: Tracer, { suggestions }: ScoreOptions = {}): Promise<Score> {
   const { separated } = prepared.reference;
   const report = await measureResult({
     result,
@@ -273,11 +269,6 @@ export async function score(result: LogoDocument, prepared: Prepared, rasterizer
     tracer,
     colorJudgedLabels: prepared.colour.judged,
   });
-  if (uncounted.length) {
-    const counted = countPoints({ ...result, shapes: result.shapes.filter((x) => !uncounted.includes(x.id)) });
-    const share = counted.total / report.points.baseline!;
-    report.points = { ...report.points, ...counted, share, pass: share <= POINT_TARGET.MAX_SHARE };
-  }
   const features = matchFeatures(prepared.features, report.realGeometry, result, prepared.labels);
   const notedCircles = scoreNotedCircles(prepared, report.realGeometry.circles, features, suggestions ?? []);
   const o = report.overlay;

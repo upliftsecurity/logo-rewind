@@ -24,8 +24,8 @@ import { TestStepsMenu } from './test-steps-menu.tsx';
 const SHOW_TEST_TOOLS = import.meta.env.DEV || import.meta.env.MODE === 'fixtures';
 const ACCEPT = 'image/png,image/jpeg,image/webp';
 const SOURCE_URL = 'https://github.com/upliftsecurity/logo-rewind';
-/** Kansei's web address, which the footer links "Kansei" to; null while unset, and the footer names it without a link. */
-const KANSEI_URL: string | null = null;
+/** Kansei's web address, which the footer links "Kansei" to. */
+const KANSEI_URL = 'https://kansei.sh';
 const FORMAT_NAMES: Record<ImageFormat, string> = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' };
 
 const FIXTURES = import.meta.env.MODE === 'fixtures';
@@ -429,7 +429,7 @@ export function App() {
       </main>
       <footer>
         <p>
-          Built with {KANSEI_URL ? <a href={KANSEI_URL}>Kansei</a> : 'Kansei'} · <a href={SOURCE_URL}>Source code</a> ·{' '}
+          Built with <a href={KANSEI_URL}>Kansei</a> · <a href={SOURCE_URL}>Source code</a> ·{' '}
           <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a>
         </p>
       </footer>

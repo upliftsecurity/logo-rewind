@@ -3,9 +3,8 @@
 v1 on the six held-out logos, scored as [EVALUATION.md](EVALUATION.md)
 sets out (upliftsecurity/logo-rewind#11): the result v1 makes with no help,
 against every target in the umbrella issue's "How we know v1 works"
-(upliftsecurity/logo-rewind#1), with Vectorizer.AI's results beside it. Made
-with `packages/evaluate` at b8fb279, one logo per run; v1's numbers are the
-same as at fcb3603 (#92).
+(upliftsecurity/logo-rewind#1). Made with `packages/evaluate` at b8fb279,
+one logo per run; v1's numbers are the same as at fcb3603 (#92).
 
 These six logos are retired, as [EVALUATION.md](EVALUATION.md) says: the
 fixes for the gaps below were made with them in view. #100 scores v1 on a
@@ -40,54 +39,20 @@ meant as a circle that the image draws slightly out of round counts when v1
 offers to make it one exact circle. The real-geometry verdicts here follow
 the rules as they stood; #91 and #84 record the decisions.
 
-## Vectorizer.AI
-
-Vectorizer.AI's results come from its free test mode, as the owner decided
-(upliftsecurity/logo-rewind#11). That mode's watermark is rows of
-"VECTORIZER.AI TEST IMAGE" across the whole image, 956 to 958 grey letters on
-each logo, and they cross every logo. So on all six logos every target is
-spoiled by the watermark. The tables below give each measure's numbers and
-why, not a verdict:
-
-- **Points**: 18,651 to 24,978, against a plain trace's 157 to 4,266. The
-  letters alone draw 16,699 to 17,014 of them.
-- **Real geometry**: the letters cross 116 of the 134 straight runs and all 5
-  circles. None of the 18 runs clear of them passes the check. 7 of those are
-  drawn by one straight line from end to end, with no anchor inside. They
-  fail because Vectorizer.AI rounds each corner with a small arc, and the
-  check counts the arc at a run's end among the segments drawing the run.
-- **Shapes**: the letters cut holes in the logo's shapes and add 531 to 869
-  shapes of their own.
-- **Edges and false edges**: where a letter crosses the logo's outline, the
-  letter's edge stands in for the logo's. The letters' outlines come to 266%
-  to 642% of the original's edge length in false edges.
-- **Colour**: the letters' grey on the logo's paint puts the worst mean at
-  7.1 to 9.7.
-
-A real comparison would need Vectorizer.AI's results without the watermark,
-which only a paid plan gives. On 2026-12-05 the owner chose not to buy one,
-so the real comparison wasn't run.
-
 ## Every logo at a glance
 
-| Logo | Tool | Points | Real geometry | Shapes | Edges | False edges | Colour |
-|------|------|--------|---------------|--------|-------|-------------|--------|
-| daybreak-studio | v1 | met: 432 of 4266 (10%) | **not met**: 0 of 29 runs, 0 of 1 circles; of 5 found only on the original, 0 drawn right; no noted circles | met: 2 judged, lowest IoU 0.990; 0 joined or dropped over the bar | **not met**: 90.2% within 2 px, 93.5% within 4 px | **not met**: 20.6% | **not met**: 13 judged, worst mean 2.3, worst 95% 12.9 |
-| daybreak-studio | vectorizer | spoiled by the test watermark: 22273 of 4266 (522%); its letters draw 16828 of them, and the rest include the notches they cut into the logo's shapes | spoiled by the test watermark: 27 of 34 runs crossed; of the 7 clear of it, 0 drawn as one segment; 1 of 1 circle crossed; none clear of it | spoiled by the test watermark: its letters cut holes in the logo's shapes (lowest IoU 0.866) and add 762 shapes the original lacks | spoiled by the test watermark: 94.8% within 2 px, 99.9% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it | spoiled by the test watermark: 468.2%, its letters' outlines | spoiled by the test watermark: its letters' grey sits on the logo's paint (worst mean 8.0) |
-| foxglove-games | v1 | **not met**: 264 of 382 (69%) | **not met**: 4 of 5 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; no noted circles | met: 5 judged, lowest IoU 0.991; 0 joined or dropped over the bar | met: 99.6% within 2 px, 100.0% within 4 px | met: 0.0% | met: 8 judged, worst mean 0.4, worst 95% 1.1 |
-| foxglove-games | vectorizer | spoiled by the test watermark: 24978 of 382 (6539%); its letters draw 16850 of them, and the rest include the notches they cut into the logo's shapes | spoiled by the test watermark: 6 of 6 runs crossed; none clear of it | spoiled by the test watermark: its letters cut holes in the logo's shapes (lowest IoU 0.972) and add 531 shapes the original lacks | spoiled by the test watermark: 96.4% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it | spoiled by the test watermark: 641.6%, its letters' outlines | spoiled by the test watermark: its letters' grey sits on the logo's paint (worst mean 7.1) |
-| lift-off-labs | v1 | **not met**: 66 of 157 (42%) | met: 10 of 10 runs, 2 of 2 circles; none found only on the original; 2 of 2 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.993; 0 joined or dropped over the bar | met: 99.9% within 2 px, 100.0% within 4 px | met: 0.0% | met: 3 judged, worst mean 0.6, worst 95% 1.5 |
-| lift-off-labs | vectorizer | spoiled by the test watermark: 18785 of 157 (11965%); its letters draw 16819 of them, and the rest include the notches they cut into the logo's shapes | spoiled by the test watermark: 10 of 10 runs crossed; none clear of it; 2 of 2 circles crossed; none clear of it | spoiled by the test watermark: its letters cut holes in the logo's shapes (lowest IoU 0.975) and add 862 shapes the original lacks | spoiled by the test watermark: 93.9% within 2 px, 99.9% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it | spoiled by the test watermark: 418.5%, its letters' outlines | spoiled by the test watermark: its letters' grey sits on the logo's paint (worst mean 8.4) |
-| northgate-security | v1 | **not met**: 480 of 380 (126%) | **not met**: 22 of 27 runs, 0 of 0 circles; none found only on the original; 0 of 1 noted circles found and drawn with arcs | **not met**: 5 judged, lowest IoU 0.984; 2 joined or dropped over the bar | met: 99.7% within 2 px, 100.0% within 4 px | met: 0.0% | met: 7 judged, worst mean 0.4, worst 95% 1.3 |
-| northgate-security | vectorizer | spoiled by the test watermark: 24358 of 380 (6410%); its letters draw 16852 of them, and the rest include the notches they cut into the logo's shapes | spoiled by the test watermark: 25 of 27 runs crossed; of the 2 clear of it, 0 drawn as one segment | spoiled by the test watermark: its letters cut holes in the logo's shapes (lowest IoU 0.973) and add 556 shapes the original lacks | spoiled by the test watermark: 96.9% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it | spoiled by the test watermark: 499.9%, its letters' outlines | spoiled by the test watermark: its letters' grey sits on the logo's paint (worst mean 7.2) |
-| ridgeline-coffee | v1 | met: 215 of 975 (22%) | **not met**: 36 of 38 runs, 1 of 1 circles; of 3 found only on the original, 1 drawn right; 0 of 2 noted circles found and drawn with arcs | met: 2 judged, lowest IoU 0.985; 0 joined or dropped over the bar | **not met**: 98.9% within 2 px, 99.7% within 4 px | met: 0.0% | met: 18 judged, worst mean 0.9, worst 95% 2.3 |
-| ridgeline-coffee | vectorizer | spoiled by the test watermark: 23964 of 975 (2458%); its letters draw 17014 of them, and the rest include the notches they cut into the logo's shapes | spoiled by the test watermark: 35 of 40 runs crossed; of the 5 clear of it, 0 drawn as one segment; 2 of 2 circles crossed; none clear of it | spoiled by the test watermark: its letters cut holes in the logo's shapes (lowest IoU 0.969) and add 621 shapes the original lacks | spoiled by the test watermark: 97.2% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it | spoiled by the test watermark: 266.3%, its letters' outlines | spoiled by the test watermark: its letters' grey sits on the logo's paint (worst mean 7.8) |
-| tidal | v1 | met: 67 of 192 (35%) | **not met**: 16 of 16 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; no noted circles | met: 1 judged, lowest IoU 0.992; 0 joined or dropped over the bar | **not met**: 98.9% within 2 px, 99.5% within 4 px | met: 0.0% | met: 6 judged, worst mean 0.7, worst 95% 1.9 |
-| tidal | vectorizer | spoiled by the test watermark: 18651 of 192 (9714%); its letters draw 16699 of them, and the rest include the notches they cut into the logo's shapes | spoiled by the test watermark: 13 of 17 runs crossed; of the 4 clear of it, 0 drawn as one segment | spoiled by the test watermark: its letters cut holes in the logo's shapes (lowest IoU 0.970) and add 869 shapes the original lacks | spoiled by the test watermark: 96.6% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it | spoiled by the test watermark: 372.0%, its letters' outlines | spoiled by the test watermark: its letters' grey sits on the logo's paint (worst mean 9.7) |
+| Logo | Points | Real geometry | Shapes | Edges | False edges | Colour |
+|------|--------|---------------|--------|-------|-------------|--------|
+| daybreak-studio | met: 432 of 4266 (10%) | **not met**: 0 of 29 runs, 0 of 1 circles; of 5 found only on the original, 0 drawn right; no noted circles | met: 2 judged, lowest IoU 0.990; 0 joined or dropped over the bar | **not met**: 90.2% within 2 px, 93.5% within 4 px | **not met**: 20.6% | **not met**: 13 judged, worst mean 2.3, worst 95% 12.9 |
+| foxglove-games | **not met**: 264 of 382 (69%) | **not met**: 4 of 5 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; no noted circles | met: 5 judged, lowest IoU 0.991; 0 joined or dropped over the bar | met: 99.6% within 2 px, 100.0% within 4 px | met: 0.0% | met: 8 judged, worst mean 0.4, worst 95% 1.1 |
+| lift-off-labs | **not met**: 66 of 157 (42%) | met: 10 of 10 runs, 2 of 2 circles; none found only on the original; 2 of 2 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.993; 0 joined or dropped over the bar | met: 99.9% within 2 px, 100.0% within 4 px | met: 0.0% | met: 3 judged, worst mean 0.6, worst 95% 1.5 |
+| northgate-security | **not met**: 480 of 380 (126%) | **not met**: 22 of 27 runs, 0 of 0 circles; none found only on the original; 0 of 1 noted circles found and drawn with arcs | **not met**: 5 judged, lowest IoU 0.984; 2 joined or dropped over the bar | met: 99.7% within 2 px, 100.0% within 4 px | met: 0.0% | met: 7 judged, worst mean 0.4, worst 95% 1.3 |
+| ridgeline-coffee | met: 215 of 975 (22%) | **not met**: 36 of 38 runs, 1 of 1 circles; of 3 found only on the original, 1 drawn right; 0 of 2 noted circles found and drawn with arcs | met: 2 judged, lowest IoU 0.985; 0 joined or dropped over the bar | **not met**: 98.9% within 2 px, 99.7% within 4 px | met: 0.0% | met: 18 judged, worst mean 0.9, worst 95% 2.3 |
+| tidal | met: 67 of 192 (35%) | **not met**: 16 of 16 runs, 0 of 0 circles; of 1 found only on the original, 0 drawn right; no noted circles | met: 1 judged, lowest IoU 0.992; 0 joined or dropped over the bar | **not met**: 98.9% within 2 px, 99.5% within 4 px | met: 0.0% | met: 6 judged, worst mean 0.7, worst 95% 1.9 |
 
 ## Each logo
 
-### daybreak-studio (v1)
+### daybreak-studio
 
 - **Measured on an enlarged map**: v1's separation made its shape-label map 972 px across the logo, under the 1,000 the measuring tools need. It was measured enlarged 2 times, pixel for pixel, so its outlines stay where they were but are placed only to 1.05 frame px.
 - **Points**: 432, against a plain trace's 4266: 10.1% (target at most 40%).
@@ -131,17 +96,7 @@ so the real comparison wasn't run.
 - glow: label 1.
 - Labels no noted shape lies in: 13 (0.37%).
 
-### daybreak-studio (vectorizer)
-
-- **Test watermark**: 958 shapes painted #7f7f7f, its letters, across the whole image. Every target is spoiled by the test watermark, so none is scored; the numbers are given with why.
-- **Points**: 22273 of 4266 (522%); its letters draw 16828 of them, and the rest include the notches they cut into the logo's shapes.
-- **Real geometry**: 27 of 34 runs crossed; of the 7 clear of it, 0 drawn as one segment; 1 of 1 circle crossed; none clear of it. A run or circle is crossed when a letter comes within 4 px of it. Clear of it: a 154 px run from (750, 846) to (894, 855), on the separation, **not drawn as one segment**: 3 anchors inside, 55% drawn by one segment, drawn by cubic segments; a 139 px run from (719, 837) to (849, 844), on the separation, **not drawn as one segment**: 3 anchors inside, 74% drawn by one segment, drawn by arc and cubic and line segments; a 145 px run from (273, 862) to (408, 849), on the separation, **not drawn as one segment**: 6 anchors inside, 81% drawn by one segment, drawn by cubic segments; a 103 px run from (407, 846) to (503, 841), on the separation, **not drawn as one segment**: 0 anchors inside, 0% drawn by one segment, no segment along it; a 262 px run from (504, 843) to (749, 845), on the separation, **not drawn as one segment**: 2 anchors inside, 63% drawn by one segment, drawn by cubic segments; a 196 px run from (399, 842) to (582, 835), only along the original's edges, **not drawn as one segment**; a 275 px run from (399, 848) to (656, 842), only along the original's edges, **not drawn as one segment**.
-- **Shapes**: its letters cut holes in the logo's shapes (lowest IoU 0.866) and add 762 shapes the original lacks.
-- **Edges**: 94.8% within 2 px, 99.9% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it.
-- **False edges**: 468.2%, its letters' outlines.
-- **Colour**: its letters' grey sits on the logo's paint (worst mean 8.0).
-
-### foxglove-games (v1)
+### foxglove-games
 
 - **Points**: 264, against a plain trace's 382: 69.1% (target at most 40%).
 - **Straight runs** on the separation: 5, 1 not drawn as one segment: 117 px from (844, 739) to (930, 655), 2 anchors inside, 98% drawn by one segment.
@@ -173,17 +128,7 @@ so the real comparison wasn't run.
 - nose: label 6.
 - cheeks: label 2.
 
-### foxglove-games (vectorizer)
-
-- **Test watermark**: 958 shapes painted #7f7f7f, its letters, across the whole image. Every target is spoiled by the test watermark, so none is scored; the numbers are given with why.
-- **Points**: 24978 of 382 (6539%); its letters draw 16850 of them, and the rest include the notches they cut into the logo's shapes.
-- **Real geometry**: 6 of 6 runs crossed; none clear of it. A run or circle is crossed when a letter comes within 4 px of it.
-- **Shapes**: its letters cut holes in the logo's shapes (lowest IoU 0.972) and add 531 shapes the original lacks.
-- **Edges**: 96.4% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it.
-- **False edges**: 641.6%, its letters' outlines.
-- **Colour**: its letters' grey sits on the logo's paint (worst mean 7.1).
-
-### lift-off-labs (v1)
+### lift-off-labs
 
 - **Points**: 66, against a plain trace's 157: 42.0% (target at most 40%).
 - **Straight runs** on the separation: 10, 0 not drawn as one segment.
@@ -207,17 +152,7 @@ so the real comparison wasn't run.
 - porthole: label 3.
 - flame: label 2.
 
-### lift-off-labs (vectorizer)
-
-- **Test watermark**: 958 shapes painted #7f7f7f, its letters, across the whole image. Every target is spoiled by the test watermark, so none is scored; the numbers are given with why.
-- **Points**: 18785 of 157 (11965%); its letters draw 16819 of them, and the rest include the notches they cut into the logo's shapes.
-- **Real geometry**: 10 of 10 runs crossed; none clear of it; 2 of 2 circles crossed; none clear of it. A run or circle is crossed when a letter comes within 4 px of it.
-- **Shapes**: its letters cut holes in the logo's shapes (lowest IoU 0.975) and add 862 shapes the original lacks.
-- **Edges**: 93.9% within 2 px, 99.9% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it.
-- **False edges**: 418.5%, its letters' outlines.
-- **Colour**: its letters' grey sits on the logo's paint (worst mean 8.4).
-
-### northgate-security (v1)
+### northgate-security
 
 - **Points**: 480, against a plain trace's 380: 126.3% (target at most 40%).
 - **Straight runs** on the separation: 27, 5 not drawn as one segment: 83 px from (389, 264) to (473, 230), 0 anchors inside, 79% drawn by one segment; 207 px from (226, 398) to (404, 256), 2 anchors inside, 94% drawn by one segment; 299 px from (773, 530) to (1028, 322), 2 anchors inside, 100% drawn by one segment; 159 px from (531, 873) to (705, 873), 1 anchor inside, 50% drawn by one segment; 134 px from (1030, 469) to (1030, 323), 2 anchors inside, 100% drawn by one segment.
@@ -249,17 +184,7 @@ so the real comparison wasn't run.
 - padlock: the background's colour, so counted as background.
 - keyhole: label 7.
 
-### northgate-security (vectorizer)
-
-- **Test watermark**: 957 shapes painted #7f7f7f, its letters, across the whole image. Every target is spoiled by the test watermark, so none is scored; the numbers are given with why.
-- **Points**: 24358 of 380 (6410%); its letters draw 16852 of them, and the rest include the notches they cut into the logo's shapes.
-- **Real geometry**: 25 of 27 runs crossed; of the 2 clear of it, 0 drawn as one segment. A run or circle is crossed when a letter comes within 4 px of it. Clear of it: a 148 px run from (543, 547) to (705, 547), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and line segments; a 88 px run from (579, 808) to (598, 713), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and line segments.
-- **Shapes**: its letters cut holes in the logo's shapes (lowest IoU 0.973) and add 556 shapes the original lacks.
-- **Edges**: 96.9% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it.
-- **False edges**: 499.9%, its letters' outlines.
-- **Colour**: its letters' grey sits on the logo's paint (worst mean 7.2).
-
-### ridgeline-coffee (v1)
+### ridgeline-coffee
 
 - **Points**: 215, against a plain trace's 975: 22.1% (target at most 40%).
 - **Straight runs** on the separation: 38, 2 not drawn as one segment: 88 px from (157, 664) to (251, 665), 0 anchors inside, 86% drawn by one segment; 175 px from (771, 630) to (888, 484), 0 anchors inside, 0% drawn by one segment.
@@ -317,17 +242,7 @@ so the real comparison wasn't run.
 - coffee-E1: label 13.
 - coffee-E2: label 12.
 
-### ridgeline-coffee (vectorizer)
-
-- **Test watermark**: 956 shapes painted #7f7f7f, its letters, across the whole image. Every target is spoiled by the test watermark, so none is scored; the numbers are given with why.
-- **Points**: 23964 of 975 (2458%); its letters draw 17014 of them, and the rest include the notches they cut into the logo's shapes.
-- **Real geometry**: 35 of 40 runs crossed; of the 5 clear of it, 0 drawn as one segment; 2 of 2 circles crossed; none clear of it. A run or circle is crossed when a letter comes within 4 px of it. Clear of it: a 105 px run from (595, 675) to (706, 659), on the separation, **not drawn as one segment**: 6 anchors inside, 75% drawn by one segment, drawn by cubic segments; a 88 px run from (157, 664) to (251, 665), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and cubic segments; a 91 px run from (605, 542) to (652, 458), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and line segments; a 95 px run from (570, 874) to (570, 976), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and line segments; a 116 px run from (795, 676) to (916, 650), only along the original's edges, **not drawn as one segment**.
-- **Shapes**: its letters cut holes in the logo's shapes (lowest IoU 0.969) and add 621 shapes the original lacks.
-- **Edges**: 97.2% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it.
-- **False edges**: 266.3%, its letters' outlines.
-- **Colour**: its letters' grey sits on the logo's paint (worst mean 7.8).
-
-### tidal (v1)
+### tidal
 
 - **Points**: 67, against a plain trace's 192: 34.9% (target at most 40%).
 - **Straight runs** on the separation: 16, 0 not drawn as one segment.
@@ -357,13 +272,3 @@ so the real comparison wasn't run.
 - letter-D: label 2.
 - letter-A: label 3.
 - letter-L: label 5.
-
-### tidal (vectorizer)
-
-- **Test watermark**: 958 shapes painted #7f7f7f, its letters, across the whole image. Every target is spoiled by the test watermark, so none is scored; the numbers are given with why.
-- **Points**: 18651 of 192 (9714%); its letters draw 16699 of them, and the rest include the notches they cut into the logo's shapes.
-- **Real geometry**: 13 of 17 runs crossed; of the 4 clear of it, 0 drawn as one segment. A run or circle is crossed when a letter comes within 4 px of it. Clear of it: a 226 px run from (187, 477) to (412, 477), on the separation, **not drawn as one segment**: 10 anchors inside, 54% drawn by one segment, drawn by cubic and line segments; a 124 px run from (548, 590) to (548, 714), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and line segments; a 122 px run from (582, 714) to (582, 593), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and line segments; a 108 px run from (1033, 714) to (1140, 714), on the separation, **not drawn as one segment**: 0 anchors inside, 100% drawn by one segment, drawn by arc and line segments.
-- **Shapes**: its letters cut holes in the logo's shapes (lowest IoU 0.970) and add 869 shapes the original lacks.
-- **Edges**: 96.6% within 2 px, 100.0% within 4 px; where a letter crosses the logo's outline, the letter's edge stands in for it.
-- **False edges**: 372.0%, its letters' outlines.
-- **Colour**: its letters' grey sits on the logo's paint (worst mean 9.7).
