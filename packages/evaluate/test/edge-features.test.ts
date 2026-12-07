@@ -101,6 +101,27 @@ describe("the original's runs and circles", { timeout: 120_000 }, () => {
     expect(matchFeatures(found, onMap, doc, labels)).toMatchObject({ unfound: 0, missed: 0 });
   });
 
+  // A stroke w px wide, as a letter's stem, its square end's corners rounded rc px as a soft image rounds them; 25 px
+  // above its end an arm 34 px thick leaves its right side square. Its end is half a circle at most, so no round part.
+  it.each([
+    { w: 20, rc: 7 },
+    { w: 22, rc: 5 },
+    { w: 24, rc: 3 },
+  ])("finds no round part at a stroke's square end, $w px wide, its corners rounded $rc px", async ({ w, rc }) => {
+    const [x0, bottom, h, arm] = [200, 1180, 25, 34];
+    const line = (x: number, y: number) => ({ kind: 'line' as const, to: { x, y } });
+    const corner = (x: number, y: number) => ({ kind: 'arc' as const, rx: rc, ry: rc, rotation: 0, largeArc: false, sweep: false, to: { x, y } });
+    const stem = [line(x0, bottom - rc), corner(x0 + rc, bottom), line(x0 + w - rc, bottom), corner(x0 + w, bottom - rc), line(x0 + w, bottom - h)];
+    const side = [line(x0 + w + 600, bottom - h), line(x0 + w + 600, bottom - h - arm), line(x0 + w, bottom - h - arm), line(x0 + w, 100)];
+    const doc: LogoDocument = logo(1300, [
+      shape('k', 1, { kind: 'path', fillRule: 'nonzero', contours: [{ start: { x: x0, y: 100 }, segments: [...stem, ...side], closed: true }] }, solid(20, 40, 120), 1),
+      shape('dot', 2, rect(1150, 100, 40, 40), solid(20, 40, 120), 2),
+    ]);
+    const [original, labels] = await Promise.all([drawOriginal(doc), drawLabels(doc)]);
+    expect(edgeFeatures(frameFromLabels(labels), original, [WHITE]).circles).toEqual([]);
+    expect(checkRealGeometry(doc, labels).circles).toEqual([]);
+  });
+
   it('checks on the result a circle the map lacks: drawn with arcs it passes, drawn with lines it is missed', async () => {
     const exact = reference();
     // The map's ring is a 12-sided polygon, 5 px off round: real geometry finds no circle on it.

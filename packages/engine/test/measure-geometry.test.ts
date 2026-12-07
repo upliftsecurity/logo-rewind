@@ -159,9 +159,10 @@ describe('outlines', () => {
     }
     expect(parts).toHaveLength(1);
     const part = parts[0]!;
-    // At radius 10, a pixel's step moves the circle fitted by half a pixel, and where a part ends by several degrees.
+    // At radius 10, a pixel's step moves the circle fitted by half a pixel.
     expect(Math.abs(part.r - radius)).toBeLessThan(r < 50 ? 1 : 0.5);
-    const slack = r < 50 ? 10 : 2;
+    // Each end within TOLERANCE of arc of where the shape's geometry puts it (2 degrees at least).
+    const slack = Math.max(2, deg((2 * CIRCLE.TOLERANCE) / r));
     const [lo, hi] = Array.isArray(sweep) ? sweep : [sweep - slack, sweep + slack];
     expect(deg(Math.abs(part.turn))).toBeGreaterThanOrEqual(lo);
     expect(deg(Math.abs(part.turn))).toBeLessThanOrEqual(hi);

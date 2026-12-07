@@ -456,14 +456,15 @@ function onOneEllipse(pts: readonly Point[], tolerance: number): boolean {
  *   half disc's straight side, a C's cut, a notch), the circle is cut, and has
  *   no round part; and
  * - the circle goes more than half way round, by more than TOLERANCE of its
- *   length at each end, counted from where it really ends: where the outline
- *   runs on along a line, where that line meets the circle, not where the
- *   outline leaves the TOLERANCE band about it: at the tangent point where
- *   the line passes within TOLERANCE of touching the circle (as a stadium's
- *   sides do), else where it crosses it. The line is the outline's straight
- *   run (`runs`, straightRuns') that carries on across where the outline
- *   leaves the circle, as the check judges that run and fitting draws it;
- *   else the stretch past the end within TOLERANCE of one line, if any.
+ *   length at each end, counted from where it really ends. Where the outline
+ *   runs on along a line, it follows both the circle and the line for a
+ *   while, and the circle ends midway along that, not where the outline
+ *   leaves the TOLERANCE band about the circle: so a stadium's ends are half
+ *   way round. The line is the outline's straight run (`runs`, straightRuns')
+ *   that carries on across where the outline leaves the circle, as the check
+ *   judges that run and fitting draws it; else the stretch past the end
+ *   within TOLERANCE of one line. Where it runs on along neither, the circle
+ *   is taken to end as far back as it would where a tangent ran on.
  * An outline within TOLERANCE of one ellipse has none: it is drawn as that
  * ellipse, and one near round is offered as a circle (suggest/round.ts). The
  * longest parts first, none overlapping another.
@@ -577,7 +578,10 @@ export function roundParts(outline: readonly Point[], o = CIRCLE, runs: readonly
       // The line the outline runs on along: a straight run of the outline
       // that carries on across where it leaves the circle; else the stretch
       // from the end that stays within TOLERANCE of one line, a seed's length
-      // at least.
+      // at least. Past an end that runs on along neither, where the circle
+      // gives way isn't known, so it is taken to end as far back as it would
+      // where a tangent ran on: a tangent line stays within TOLERANCE of the
+      // circle for sqrt(2 TOLERANCE r) of arc past where it touches.
       const leaves = [at(from + dir * (k - 1)), at(from + dir * k)];
       const onRun = (r: StraightRun) => leaves.every((p) => Math.abs(across(r.line, p)) <= o.TOLERANCE && along(r.line, p) >= r.t0 && along(r.line, p) <= r.t1);
       const onto = runs.filter(onRun).sort((p, q) => q.t1 - q.t0 - (p.t1 - p.t0))[0];
@@ -591,7 +595,7 @@ export function roundParts(outline: readonly Point[], o = CIRCLE, runs: readonly
           return q.every((p) => Math.abs(across(M, p)) <= o.TOLERANCE);
         };
         let e = Math.min(Math.max(k, seed), room - 1);
-        if (!straight(e)) return 0;
+        if (!straight(e)) return Math.sqrt((2 * o.TOLERANCE) / c.r);
         let step = seed;
         while (e + step < room && straight(e + step)) {
           e += step;
@@ -605,19 +609,16 @@ export function roundParts(outline: readonly Point[], o = CIRCLE, runs: readonly
         }
         L = fitLine(run(e));
       }
-      // Where the line meets the circle: at the tangent point (the foot of the
-      // centre on it) where it passes within TOLERANCE of touching it, else
-      // where it crosses it nearest the end. Where that lies back inside the
-      // stretch, the circle ends there; past the stretch's end, where it does.
-      const centre = { x: c.cx, y: c.cy };
-      const d = Math.abs(across(L, centre));
-      if (d > c.r + o.TOLERANCE) return 0;
-      const t = along(L, centre);
-      const h = d < c.r - o.TOLERANCE ? Math.sqrt(c.r * c.r - d * d) : 0;
-      const meets = [t - h, t + h].map((s) => ({ x: L.cx + L.dx * s, y: L.cy + L.dy * s }));
-      const end = at(from);
-      const meet = Math.hypot(meets[0]!.x - end.x, meets[0]!.y - end.y) <= Math.hypot(meets[1]!.x - end.x, meets[1]!.y - end.y) ? meets[0]! : meets[1]!;
-      return Math.max(0, -angleStep(c, end, meet) * Math.sign(turn) * dir);
+      // The outline follows both the circle and the line for a stretch about
+      // where one gives way to the other, as far either side of it as each
+      // leaves the other's TOLERANCE band: past a tangent point the two part
+      // with the square of the distance, past a crossing in proportion to it.
+      // So the circle ends midway between where the outline leaves its band
+      // (the stretch's end) and where, back along the stretch, it leaves the line's.
+      let b = 0;
+      while (b < hi - lo && Math.abs(across(L, at(from - dir * b))) <= o.TOLERANCE) b++;
+      const meet = at(from - dir * Math.floor(b / 2));
+      return Math.max(0, -angleStep(c, at(from), meet) * Math.sign(turn) * dir);
     };
     const hiPast = past(hi, 1);
     const loPast = hiPast === null ? null : past(lo, -1);

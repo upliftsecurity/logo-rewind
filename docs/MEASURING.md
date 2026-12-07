@@ -307,14 +307,18 @@ frame.
   attached there; and the circle goes more than half way round, by more than
   2 px at each end. Where the outline turns inside the circle instead (a
   half disc's straight side, a C's cut, a notch), the circle is cut and has
-  no round part. A part ends where its circle does: where a straight run of
-  the outline carries on from it (else a straight stretch past its end),
-  where that line meets the circle, at the tangent point where the line
-  passes within 2 px of touching it, else where it crosses it; not where the
-  outline leaves the 2 px band about the circle, which past a tangent lies
-  some way further on. So a stadium's round ends, exactly half way round,
-  are no round parts, and a map pin's head, 230° round between its tangent
-  sides, is one. An outline within 2 px of one ellipse has none: an oval, or
+  no round part. A part ends where its circle does, not where the outline
+  leaves the 2 px band about the circle. Where the outline runs on along a
+  line (a straight run of the outline carrying on from the part, else a
+  straight stretch past its end), it follows both the circle and the line
+  for a while about where one gives way to the other, as far either side as
+  each leaves the other's band, and the circle ends midway along that: at
+  the tangent point where the line touches the circle, at the crossing where
+  it crosses it. Where it runs on along no line, the circle is taken to end
+  as far back as it would where a tangent ran on, √(2 × 2 px × r) of arc
+  before the band's end. So a stadium's round ends, exactly half way round,
+  and a stroke's square end with softly rounded corners are no round parts,
+  and a map pin's head, 230° round between its tangent sides, is one. An outline within 2 px of one ellipse has none: an oval, or
   a circle the image draws slightly out of round, is drawn as the image
   draws it, and offered as one exact circle (`suggest/round.ts`). A round
   part passes as a circle does, judged on its own stretch of the circle:
