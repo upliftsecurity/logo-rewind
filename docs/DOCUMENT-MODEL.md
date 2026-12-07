@@ -320,9 +320,18 @@ each side of it apart. Sizes here are in the map's pixels.
   is drawn as one line, or as arcs of one circle. Where the shapes either
   side of an edge find it as runs of different lengths, the longer is
   placed first and the shorter joins it, as the check lists that run once,
-  as the longer. A straight run that passes
+  as the longer. So is every other stretch of an outline that runs from a
+  corner and that the check's rule calls straight: the check's search goes
+  on from where its last try ended, so it passes over such a stretch where
+  a try from the corner runs on into a bend and is then too bowed, and a
+  search along the original's own edges can find it there. A stretch with
+  no corner at either end, such as the middle of a wave's slope between a
+  crest and a trough, stays part of its curve. A straight run that passes
   where another shape's corner meets it, or where another shape's point
-  touches it, stays one line in its own shape's outline. A stretch between
+  touches it, stays one line in its own shape's outline. Where a run
+  carries on a few pixels past the corner at which three regions meet, as
+  it can past a corner that turns little, those pixels are the next side's,
+  so the corner stays sharp. A stretch between
   two corners that a line fits, or a circle fits as closely as the check's
   circles must, is one line or one arc, and a shape's arcs round one of its
   whole circles share that circle's centre (a ring's outer edge round its

@@ -87,8 +87,8 @@ export function smoothJunctions(g: BoundaryGraph, work: ChainWork[]): SmoothEnds
   return { ends, pairs };
 }
 
-/** Samples where a chain's outline turns a corner. */
-function corners(cw: ChainWork, closed: boolean): number[] {
+/** Samples where an outline turns a corner: a chain's, or a closed loop's. */
+export function corners(cw: Pick<ChainWork, 'samples' | 'fade'>, closed: boolean): number[] {
   const s = cw.samples;
   const n = s.length;
   const R = FIT.CORNER_REACH;
@@ -151,12 +151,13 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
   const closed = chain.closed;
   const mod = (i: number) => (closed ? ((i % n) + n) % n : i);
   // Feature spans: maximal stretches of one owner; on a closed chain one may run past sample 0 (b ≥ n).
-  let spans: { a: number; b: number; f: number }[] = [];
+  // `held`: how many samples the feature holds there.
+  let spans: { a: number; b: number; f: number; held: number }[] = [];
   for (let i = 0; i < n; ) {
     const f = cw.owner[i]!;
     let j = i;
     while (j + 1 < n && cw.owner[j + 1] === f) j++;
-    if (f >= 0) spans.push({ a: i, b: j, f });
+    if (f >= 0) spans.push({ a: i, b: j, f, held: j - i + 1 });
     i = j + 1;
   }
   // A few samples of a run spilling past a junction aren't a line of their own.
@@ -171,7 +172,7 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
     const first = spans[0]!;
     const last = spans[spans.length - 1]!;
     if (first.a === 0 && last.b === n - 1 && first.f === last.f) {
-      spans = [...spans.slice(1, -1), { a: last.a, b: first.b + n, f: first.f }];
+      spans = [...spans.slice(1, -1), { a: last.a, b: first.b + n, f: first.f, held: first.held + last.held }];
     }
   }
   const featureTangent = (f: number, k: number): Point => {
@@ -192,12 +193,11 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
 
   // Corners: a span that ends near one is carried to it (or cut back to it);
   // corners inside a span are the span's own.
-  const SNAP = 6;
   const found = corners(cw, closed);
   const near = (i: number, k: number) => (closed ? Math.min(Math.abs(mod(i) - mod(k)), n - Math.abs(mod(i) - mod(k))) : Math.abs(i - k));
   for (const sp of spans) {
-    const ca = found.filter((i) => near(i, sp.a) <= SNAP).sort((x, y) => near(x, sp.a) - near(y, sp.a))[0];
-    const cb = found.filter((i) => near(i, sp.b) <= SNAP).sort((x, y) => near(x, sp.b) - near(y, sp.b))[0];
+    const ca = found.filter((i) => near(i, sp.a) <= FIT.CORNER_SNAP).sort((x, y) => near(x, sp.a) - near(y, sp.a))[0];
+    const cb = found.filter((i) => near(i, sp.b) <= FIT.CORNER_SNAP).sort((x, y) => near(x, sp.b) - near(y, sp.b))[0];
     if (ca !== undefined) sp.a = closed ? sp.a + signedNear(ca, sp.a, n) : ca;
     if (cb !== undefined) sp.b = closed ? sp.b + signedNear(cb, sp.b, n) : cb;
     if (!closed) {
@@ -209,10 +209,16 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
         const off = F.line ? Math.abs(lineOffset(F.line, J)) : Math.abs(circleOffset(F.circle!, J));
         return off <= STRAIGHT_RUN.TOLERANCE + (reaches ? 1 : 0);
       };
-      if (sp.a <= SNAP && onIt(chain.from, sp.a === 0)) sp.a = -0.5;
-      if (sp.b >= n - 1 - SNAP && onIt(chain.to, sp.b === n - 1)) sp.b = n - 0.5;
+      if (sp.a <= FIT.CORNER_SNAP && onIt(chain.from, sp.a === 0)) sp.a = -0.5;
+      if (sp.b >= n - 1 - FIT.CORNER_SNAP && onIt(chain.to, sp.b === n - 1)) sp.b = n - 0.5;
     }
   }
+  // A span that another feature's span reaches across, once carried to a
+  // junction or corner, is that feature's: past a corner that turns little,
+  // the outline stays within tolerance of the line beyond it for a few
+  // samples, which the run matched first holds. (Between junctions, where no
+  // span runs past sample 0.)
+  if (!closed) spans = spans.filter((sp) => !spans.some((o) => o.f !== sp.f && o.held > sp.held && o.a <= sp.a && o.b >= sp.b));
   // Creases: two features a few samples apart, lines or circles, meet at a
   // corner, where a sharp corner fits the outline between them. A fade has no
   // corners otherwise, and a join that turns little, such as a round part's

@@ -361,9 +361,8 @@ describe('stacking', { timeout: 120_000 }, () => {
   });
 
   it('carries on under the shape above from where their shared straight edge meets the background, so the two never only touch there, in mirror image and with the edge a fraction of a pixel off', () => {
-    // `straight` false where the measuring tools read the shared edge's straight run as not drawn straight (#83). `sweep` rows, more of
-    // the same, run only with LR_SLOW_TESTS=1.
-    const rows: (RunToCorner & { straight?: boolean; sweep?: boolean })[] = [
+    // `sweep` rows, more of the same, run only with LR_SLOW_TESTS=1.
+    const rows: (RunToCorner & { sweep?: boolean })[] = [
       { wedge: 45, lower: 1, mirrored: false },
       { wedge: 50, lower: 1, mirrored: false },
       { wedge: 52, lower: 1, mirrored: true },
@@ -371,21 +370,21 @@ describe('stacking', { timeout: 120_000 }, () => {
       { wedge: 50, lower: 1, mirrored: true },
       { wedge: 45, lower: 0.6, mirrored: true },
       { wedge: 52, lower: 1, mirrored: true, tilt: -0.501 },
-      { wedge: 52, lower: 1, mirrored: true, dy: 0.3, straight: false },
-      { wedge: 40, lower: 1, mirrored: true, straight: false, sweep: true },
-      { wedge: 45, lower: 1, mirrored: true, straight: false, sweep: true },
+      { wedge: 52, lower: 1, mirrored: true, dy: 0.3 },
+      { wedge: 40, lower: 1, mirrored: true, sweep: true },
+      { wedge: 45, lower: 1, mirrored: true, sweep: true },
       { wedge: 47, lower: 1, mirrored: true, sweep: true },
       { wedge: 50, lower: 1.6, mirrored: true, sweep: true },
       { wedge: 55, lower: 1.6, mirrored: true, sweep: true },
-      { wedge: 52, lower: 1, mirrored: true, tilt: 0.501, straight: false, sweep: true },
-      { wedge: 52, lower: 1, mirrored: true, dy: -0.3, straight: false, sweep: true },
+      { wedge: 52, lower: 1, mirrored: true, tilt: 0.501, sweep: true },
+      { wedge: 52, lower: 1, mirrored: true, dy: -0.3, sweep: true },
     ];
     for (const c of rows.filter((x) => !x.sweep || process.env.LR_SLOW_TESTS === '1')) {
       const name = JSON.stringify(c);
       const layer = runToCorner(c);
       const s = fitAndStack(traced(layer));
       expect(s.notes, name).toEqual([]);
-      if (c.straight !== false) expect(checkRealGeometry(s.stacked, layer).pass, name).toBe(true);
+      expect(checkRealGeometry(s.stacked, layer).pass, name).toBe(true);
       const stacked = geometryOf(s.stacked, 1);
       if (stacked.kind !== 'path') throw new Error('The stacked shape is a path');
       // Drawn as one region, in one outline, wherever the shared edge falls within a pixel.

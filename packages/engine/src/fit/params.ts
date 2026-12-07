@@ -25,6 +25,8 @@ export const FIT = {
   CORNER_SHARPNESS: 0.7,
   /** ...or this many degrees over twice the reach. */
   CORNER_TURN: 90,
+  /** Samples: a feature ending this close to a corner, or to a junction on its line or circle, is carried to it. */
+  CORNER_SNAP: 6,
   /** Degrees: where three regions meet, a shape whose outline turns less than this passes through smoothly. */
   SMOOTH_ANGLE: 12,
   /** Samples each side used to find an outline's direction. */
