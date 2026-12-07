@@ -27,6 +27,12 @@ the stored file still matches what the script makes.
 The manifests were written and approved in the owner's place by phase 1's
 peer reviewer on 2026-12-02. The owner may replace any of them.
 
+## Licence
+
+The repository's MIT License covers its code and documentation, not these
+logo images, nor the images in `fixtures/exports` and `experiments/phase-0`.
+The Kansei name and logos are not licensed.
+
 ## Manifest
 
 The TypeScript type is `FixtureManifest` in `@logo-rewind/fixtures`

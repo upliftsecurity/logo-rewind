@@ -40,20 +40,14 @@ with a real company is coincidental, and the images aren't published.
 ## Running it
 
 ```sh
-node packages/evaluate/scripts/evaluate.ts <held-out folder> <out folder> [--only id,id] [--other name=folder] [--watermark name=#rrggbb] [--no-material]
+node packages/evaluate/scripts/evaluate.ts <held-out folder> <out folder> [--only id,id] [--no-material]
 ```
 
 The held-out folder holds each `<id>.png` and its manifest in
-`manifests/<id>.json`. For each logo the script runs v1, scores the result,
-writes the owner's material under `<out>/<id>/`, and scores each other
-tool's `<folder>/<id>.svg` where there is one. `--watermark` names the
-colour of the letters in a tool's test watermark. That tool's measures are
-then reported as spoiled, as "Compared with Vectorizer.AI" below sets
-out. The scorecard goes to
-`<out>/scorecard.md`, and every number to `<out>/<id>/score-<tool>.json`.
-Both folders must be outside the repository; the script refuses otherwise.
-Scoring another tool's result of thousands of shapes takes a lot of memory,
-so the scorecard with Vectorizer.AI was made one logo per run, with `--only`.
+`manifests/<id>.json`. For each logo the script runs v1, scores the result
+and writes the owner's material under `<out>/<id>/`. The scorecard goes to
+`<out>/scorecard.md`, and every number to `<out>/<id>/score-v1.json`. Both
+folders must be outside the repository; the script refuses otherwise.
 
 ## What is scored
 
@@ -130,9 +124,7 @@ evaluation adds three checks.
   circles matches the noted one as above. Its edges are judged as v1 draws
   them, the suggestion not accepted. The scorecard names each circle met
   so, with the suggestion and how far the edge lies off its circle. Any
-  other is reported as not found, and is a gap. Only v1's result is scored
-  with v1's offers: another tool's offers none, so on its result such a
-  circle is a gap.
+  other is reported as not found, and is a gap.
 
 **A shape in the background's colour** (under 2 ΔE2000 from it, such as a
 white padlock on a white background) counts as background, as the measuring
@@ -166,37 +158,3 @@ gradient and flat versions), each at its real size, magnified, and magnified
 with its warnings outlined, and lists every warning. For each logo the owner
 says whether it reads at 16 px and at 32 px, and names any outlined spot
 that really looks broken; a warning not named counts as judged not real.
-
-## Compared with Vectorizer.AI
-
-The owner decided (#11) to score Vectorizer.AI's results beside v1's, from
-its free test mode only, whose results carry a watermark. Its SVG for each
-logo is placed over the original (`placeResult`) and scored with the same
-tools against the same reference: v1's separation and the same plain trace.
-A noted circle it draws out of round can't be met by an offer, as v1's can
-("The circles the notes list" above). Like the plain trace, its point count leaves out shapes painted within
-5 ΔE2000 of the background, such as a backdrop.
-
-The test mode's watermark is rows of "VECTORIZER.AI TEST IMAGE" across the
-whole image: on each of the six logos, 956 to 958 letters, all painted
-#7f7f7f. They cross every logo, so they spoil every measure:
-
-- **Points**: the letters' own points count, and so do the notches the
-  letters cut into the logo's shapes.
-- **Real geometry**: a letter crossing a straight run or circle breaks it.
-- **Shapes**: the letters cut holes in the logo's shapes and add shapes the
-  original lacks.
-- **Edges**: where a letter crosses the logo's outline, the letter's edge
-  stands in for it.
-- **False edges**: the letters' outlines are edges the original lacks.
-- **Colour**: the letters' grey sits on the logo's paint.
-
-So the scorecard gives every Vectorizer.AI measure as spoiled, with its
-numbers and why, instead of a verdict. The script's `--watermark
-vectorizer=#7f7f7f` names the letters' colour. Real geometry is judged
-only on the straight runs and circles that no letter comes within 4 px of
-(`watermarkEffect`).
-
-A real comparison would need Vectorizer.AI results without the watermark,
-which only a paid plan gives. On 2026-12-05 the owner chose not to buy one,
-so the real comparison wasn't run.
