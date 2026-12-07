@@ -121,7 +121,9 @@ evaluation adds three checks.
   circles matches the noted one as above. Its edges are judged as v1 draws
   them, the suggestion not accepted. The scorecard names each circle met
   so, with the suggestion and how far the edge lies off its circle. Any
-  other is reported as not found, and is a gap.
+  other is reported as not found, and is a gap. Only v1's result is scored
+  with v1's offers: another tool's offers none, so on its result such a
+  circle is a gap.
 
 **A shape in the background's colour** (under 2 ΔE2000 from it, such as a
 white padlock on a white background) counts as background, as the measuring
@@ -162,7 +164,8 @@ The owner decided (#11) to score Vectorizer.AI's results beside v1's, from
 its free test mode only, whose results carry a watermark. Its SVG for each
 logo is placed over the original (`placeResult`) and scored with the same
 tools against the same reference: v1's separation and the same plain trace.
-Like the plain trace, its point count leaves out shapes painted within
+A noted circle it draws out of round can't be met by an offer, as v1's can
+("The circles the notes list" above). Like the plain trace, its point count leaves out shapes painted within
 5 ΔE2000 of the background, such as a backdrop.
 
 The test mode's watermark is rows of "VECTORIZER.AI TEST IMAGE" across the

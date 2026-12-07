@@ -217,13 +217,18 @@ describe('a noted circle drawn a little out of round, on a made-up logo', { time
     expect(card).toContain('oval **not found**: no outline there lies within 2 px of a circle, whole or as a round part, and v1 offers no exact circle for it');
   });
 
-  it('meets the real-geometry target by those offers, and misses it without them', async () => {
+  it('meets the real-geometry target by those offers, and misses it without them, as another tool’s result is scored', async () => {
     const { result, separated, suggestions } = await made;
     const prepared = prepare({ separated, manifest: { ...notes, circles: notes.circles.filter((c) => c.id !== 'oval') } });
     const offered = await score(result, prepared, rasterizer, tracer, { suggestions });
     const none = await score(result, prepared, rasterizer, tracer);
+    expect([offered.offers, none.offers]).toEqual([true, false]);
     expect(offered.verdicts.realGeometry).toBe(true);
     expect(none.verdicts.realGeometry).toBe(false);
     expect(none.notedCircles.map((c) => c.status)).toEqual(['found-on-map', 'not-found', 'not-found', 'not-found']);
+    // Scored without offers, its card says nothing of what v1 offers.
+    const card = detail({ id: notes.id, tool: 'other', score: none });
+    expect(card).toContain('lopsided **not found**: no outline there lies within 2 px of a circle, whole or as a round part;');
+    expect(card).not.toContain('v1 offers');
   });
 });

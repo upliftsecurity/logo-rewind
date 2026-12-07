@@ -81,10 +81,10 @@ function at(s: Score, x: number, y: number): string {
   return `(${(x * s.toImage.scale + s.toImage.x).toFixed(0)}, ${(y * s.toImage.scale + s.toImage.y).toFixed(0)})`;
 }
 
-/** How a noted circle fared, in words. */
-function notedWords(c: NotedCircleScore): string {
+/** How a noted circle fared, in words; `offers`: whether the result was scored with v1's offers (Score.offers). */
+function notedWords(c: NotedCircleScore, offers: boolean): string {
   const none = 'no outline there lies within 2 px of a circle, whole or as a round part';
-  if (c.status === 'not-found') return `**not found**: ${none}, and v1 offers no exact circle for it`;
+  if (c.status === 'not-found') return `**not found**: ${none}${offers ? ', and v1 offers no exact circle for it' : ''}`;
   if (c.status === 'offered') return `offered as one exact circle: ${none}, and v1 offers to make its edge one, which lies within ${c.suggestion!.off.toFixed(1)} px of it (suggestion ${c.suggestion!.id})`;
   return `found on the ${c.status === 'found-on-map' ? 'separation' : 'original only'}, ${c.pass ? 'drawn with arcs' : '**not drawn with arcs**'}`;
 }
@@ -121,7 +121,7 @@ export function detail({ id, tool, score: s, watermark }: Scored): string {
   if (s.notedCircles.length) {
     out.push(
       `- **Circles the notes list**: ${s.notedCircles
-        .map((c) => `${c.id} ${notedWords(c)}`)
+        .map((c) => `${c.id} ${notedWords(c, s.offers)}`)
         .join('; ')}.`,
     );
   }

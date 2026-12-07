@@ -169,7 +169,7 @@ export interface NotedCircleScore {
    * found-on-map: real geometry found it on the separation and checked it;
    * found-on-original: only along the original's edges, and checked on the result there;
    * offered: neither found it, and v1 offers to make its edge one exact circle (`suggestion`);
-   * not-found: neither found it (no outline there is within 2 px of a circle, whole or as a round part), and v1 offers no such circle.
+   * not-found: neither found it (no outline there is within 2 px of a circle, whole or as a round part), and no suggestion it was scored with (`offers`) makes it one.
    */
   status: 'found-on-map' | 'found-on-original' | 'offered' | 'not-found';
   /** Whether it is met: drawn with arcs, as real geometry checks a circle, or offered; null when not found. */
@@ -201,6 +201,8 @@ export interface Score {
   /** The original's own runs and circles, matched with the separation's and checked on the result. */
   features: EdgeFeatureMatch;
   notedCircles: NotedCircleScore[];
+  /** Whether the noted circles were scored with the suggestions v1 offers on its result: true for v1's, false for another tool's, which offers none. */
+  offers: boolean;
   separation: SeparationCheck;
   colour: ColourJudging;
   verdicts: Verdicts;
@@ -255,12 +257,12 @@ function scoreNotedCircles(prepared: Prepared, onMap: readonly CircleCheck[], fe
 export interface ScoreOptions {
   /** Shapes left out of the point count, as the baseline leaves out shapes painted as the background (another tool's backdrop). */
   uncounted?: readonly string[];
-  /** The suggestions v1 offers on its result (findSuggestions), which a noted circle drawn out of round may be met by; none for another tool's. */
+  /** The suggestions v1 offers on its result (findSuggestions), which a noted circle drawn out of round may be met by; left out for another tool's result. */
   suggestions?: readonly Suggestion[];
 }
 
 /** Scores a result (v1's, or another tool's placed in the same logo coordinates) against the reference. */
-export async function score(result: LogoDocument, prepared: Prepared, rasterizer: Rasterizer, tracer: Tracer, { uncounted = [], suggestions = [] }: ScoreOptions = {}): Promise<Score> {
+export async function score(result: LogoDocument, prepared: Prepared, rasterizer: Rasterizer, tracer: Tracer, { uncounted = [], suggestions }: ScoreOptions = {}): Promise<Score> {
   const { separated } = prepared.reference;
   const report = await measureResult({
     result,
@@ -277,7 +279,7 @@ export async function score(result: LogoDocument, prepared: Prepared, rasterizer
     report.points = { ...report.points, ...counted, share, pass: share <= POINT_TARGET.MAX_SHARE };
   }
   const features = matchFeatures(prepared.features, report.realGeometry, result, prepared.labels);
-  const notedCircles = scoreNotedCircles(prepared, report.realGeometry.circles, features, suggestions);
+  const notedCircles = scoreNotedCircles(prepared, report.realGeometry.circles, features, suggestions ?? []);
   const o = report.overlay;
   const verdicts: Verdicts = {
     points: report.points.pass === true,
@@ -291,6 +293,6 @@ export async function score(result: LogoDocument, prepared: Prepared, rasterizer
   const { bounds, image } = prepared.original;
   const px = image.width / bounds.width;
   const toImage = { scale: px / f.scale, x: (f.originX - bounds.x) * px, y: (f.originY - bounds.y) * px };
-  return { report, labelSize: prepared.labelSize, toImage, features, notedCircles, separation: prepared.separation, colour: prepared.colour, verdicts };
+  return { report, labelSize: prepared.labelSize, toImage, features, notedCircles, offers: suggestions !== undefined, separation: prepared.separation, colour: prepared.colour, verdicts };
 }
 
