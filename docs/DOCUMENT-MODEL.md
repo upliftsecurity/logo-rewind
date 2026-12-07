@@ -398,16 +398,19 @@ boundary elsewhere.
 - **Elsewhere** its outline leaves the shared boundary and runs under the
   shapes above at the continuation's depth, crossing a straight run's line
   straight where one ends there.
-- **As one region**, where that takes fewer points, the lower shape is
-  drawn as everything it may cover: its own pixels and wherever it may reach
-  under the shapes above. So a shape under several others keeps no hole
-  repeating their outlines and no specks between them (#82). A hole in it
-  that holds only shapes above that hide it is covered whole; a hole where
-  the background or a shape it may not go under shows stays, carried on
-  under the shapes above round it. Its outline follows its own fitted
-  outline where that bounds the region, and under the shapes above runs in
-  lines just inside where it may reach, with no anchor point on a straight
-  run and no line along a circle the measuring tools read. Where it would
+- **As one region**, where that takes fewer points, the lower shape is drawn
+  as everything it may cover: its own pixels and wherever it may reach under
+  the shapes above. So a shape under several others keeps no hole repeating
+  their outlines and no specks between them (#82). A hole in it that holds
+  only shapes above that hide it is covered whole; a hole where the
+  background or a shape it may not go under shows stays, carried on under
+  the shapes above round it. Its outline follows its own fitted outline
+  where that bounds the region, and under the shapes above runs within 3 px
+  inside where it may reach, in curves or in lines, whichever takes fewer
+  points, with no anchor point on a straight run, no curve along one and no
+  segment along a circle the measuring tools read. Where how far it may
+  reach steps from pixel to pixel along a curve, lines inside it follow
+  every step it bends away from them, and curves follow few. Where it would
   leave or meet its own outline partway along a straight run's line it
   shares with a shape above, with its outline between there and where that
   line ends running only along the line, it leaves or meets it where the

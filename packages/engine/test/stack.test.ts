@@ -134,10 +134,12 @@ const barUnderDisc = labelMap((x, y) => {
 });
 // A shape under one painted above it on its left, whose lower edge slants down to meet it, their top edges in line: where the shape may
 // reach under that one ends a little under a pixel below the shape's top-left corner. With `third`, a third shape painted above it lies on
-// its top edge from a pixel to its left, so a little under a pixel of its own outline lies between where it reaches under the two.
+// its top edge from a pixel to its left, so a little under a pixel of its own outline lies between where it reaches under the two. An eye
+// painted above it lies inside it: drawn as one region, it covers the eye whole; carried on boundary by boundary, it would keep a hole there.
 const cornerUnder = (third: boolean) =>
   labelMap((x, y) => {
     if (y > 1000 || x < 150 || x > 900) return 0;
+    if (Math.hypot(x - 720, y - 650) <= 40) return 4;
     if (y < 300) return third && y >= 250 && x >= 544 ? 3 : 0;
     if (x >= 545) return 1;
     return y < 864.3 - 1.2 * (545 - x) ? 2 : 0;
@@ -230,12 +232,12 @@ function expectContinuations(s: ReturnType<typeof fitAndStack>, layer: LabelLaye
 }
 
 describe('stacking', { timeout: 120_000 }, () => {
-  // `most`: the points the lower shape takes at most. How far it may reach steps from pixel to pixel, and following each step takes 60 points
-  // or more. Under the thin shape above its share sets that, and its curves run in a band round it, following none of the steps; under the
-  // wide one a 16 px icon's pixel does, a hard limit, and its curves keep within half a pixel of it, following each.
+  // `most`: the points the lower shape takes at most. How far it may reach steps from pixel to pixel, and lines inside it follow each step
+  // that bends away from them, in 60 points or more. Drawn as one region, its edge under the shape above runs in curves inside it, following
+  // few: under the wide shape above, where a 16 px icon's pixel sets how far, and under the thin one, where its share does.
   it.each([
-    { name: 'a shape above wider than it may reach', layer: waves, most: 61 },
-    { name: 'a thin shape above', layer: waveBand, most: 45 },
+    { name: 'a shape above wider than it may reach', layer: waves, most: 21 },
+    { name: 'a thin shape above', layer: waveBand, most: 21 },
   ])('carries the lower shape on under the upper one, only under it and no further than a 16 px icon\'s pixel, in at most $most points: $name', ({ layer, most }) => {
     const s = fitAndStack(traced(layer));
     expect(s.notes).toEqual([]);
@@ -348,13 +350,15 @@ describe('stacking', { timeout: 120_000 }, () => {
     expectContinuations(s, holed, 1);
   });
 
-  it('meets its own outline at an anchor point where it would leave a piece of it under a pixel, and draws that outline as fitted', () => {
+  it('drawn as one region, meets its own outline at an anchor point where it would leave a piece of it under a pixel, and draws that outline as fitted', () => {
     for (const third of [false, true]) {
       const layer = cornerUnder(third);
       const s = fitAndStack(traced(layer));
       expect(s.notes).toEqual([]);
       const stacked = geometryOf(s.stacked, 1);
       if (stacked.kind !== 'path') throw new Error('The stacked shape is a path');
+      // Drawn as one region: one outline round all it covers, the eye's too.
+      expect(stacked.contours).toHaveLength(1);
       // No line under a pixel, which the measuring tools would read as drawing whatever edge it lies along.
       for (const c of stacked.contours) {
         let at = c.start;
