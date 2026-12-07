@@ -23,6 +23,9 @@ import { TestStepsMenu } from './test-steps-menu.tsx';
 /** The test logos and test steps are offered in development and the fixtures build, never in production (see vite.config.ts). */
 const SHOW_TEST_TOOLS = import.meta.env.DEV || import.meta.env.MODE === 'fixtures';
 const ACCEPT = 'image/png,image/jpeg,image/webp';
+const SOURCE_URL = 'https://github.com/upliftsecurity/logo-rewind';
+/** Kansei's web address, which the footer links "Kansei" to; null while unset, and the footer names it without a link. */
+const KANSEI_URL: string | null = null;
 const FORMAT_NAMES: Record<ImageFormat, string> = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' };
 
 const FIXTURES = import.meta.env.MODE === 'fixtures';
@@ -237,6 +240,10 @@ export function App() {
     <>
       <header>
         <h1>Logo Rewind</h1>
+        <p>
+          Turn an AI-generated logo image into a clean, editable SVG: exact geometry, simple gradients, and a flat version for small sizes. Free and{' '}
+          <a href={SOURCE_URL}>open source</a>.
+        </p>
         <p>Open a logo image to start. It stays on your computer: nothing is uploaded.</p>
       </header>
       <main>
@@ -420,6 +427,12 @@ export function App() {
           />
         )}
       </main>
+      <footer>
+        <p>
+          Built with {KANSEI_URL ? <a href={KANSEI_URL}>Kansei</a> : 'Kansei'} · <a href={SOURCE_URL}>Source code</a> ·{' '}
+          <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`}>Third-party notices</a>
+        </p>
+      </footer>
     </>
   );
 }

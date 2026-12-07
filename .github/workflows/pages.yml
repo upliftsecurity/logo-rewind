@@ -1,0 +1,77 @@
+# Publishes the app to GitHub Pages: each push to main, once CI has passed
+# on it, builds the production site from that commit and deploys it.
+# It does nothing until Pages is turned on for the repository with GitHub
+# Actions as its source, and it never turns Pages on itself.
+name: Pages
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer commit waits for the one in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# Both jobs run where the organization's variable ORG_LINUX_CI_RUNNER says,
+# as CI's own jobs do; a repository variable of the same name overrides it
+# for this repository alone.
+jobs:
+  build:
+    # Only CI's run for a push to main in this repository, and only once it
+    # passed: a fork's branch named main, or a pull request from one, never
+    # gets here. Skipped while Pages is off.
+    if: >-
+      github.event.repository.has_pages &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    permissions:
+      contents: read
+      # configure-pages reads the site's address.
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit CI passed, not whatever main holds by now.
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          # npm's download cache only on GitHub's own runners, as in CI.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+      - run: npm ci
+      - id: pages
+        uses: actions/configure-pages@v6
+      - name: Build the site
+        # base_path is /logo-rewind for the project site, or empty on a
+        # custom domain; the build wants it with a trailing slash.
+        run: npm run build -w @logo-rewind/web
+        env:
+          LR_BASE: ${{ steps.pages.outputs.base_path }}/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/web/dist
+
+  deploy:
+    # Only this job may publish, with the run's own short-lived token; the
+    # build, which runs every dependency's code, can't.
+    needs: build
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

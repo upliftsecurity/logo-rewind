@@ -3,6 +3,10 @@
   "private": true,
   "description": "Turn AI-generated logo images into clean, editable SVGs",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/upliftsecurity/logo-rewind.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

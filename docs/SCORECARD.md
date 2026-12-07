@@ -7,6 +7,10 @@ against every target in the umbrella issue's "How we know v1 works"
 with `packages/evaluate` at b8fb279, one logo per run; v1's numbers are the
 same as at fcb3603 (#92).
 
+These six logos are retired, as [EVALUATION.md](EVALUATION.md) says: the
+fixes for the gaps below were made with them in view. #100 scores v1 on a
+fresh held-out set. Neither set is published.
+
 Positions are the image's own pixels, (x, y) from its top left. Lengths,
 widths and radii are px on the measuring frame, where the logo's longer side
 is 1,024 px: 0.91 to 1.07 frame px to an image pixel on these logos, and
