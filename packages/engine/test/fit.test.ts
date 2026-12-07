@@ -258,6 +258,46 @@ describe('fitting boundaries', { timeout: 60_000 }, () => {
     expect(await iou(doc, 1)).toBeGreaterThan(0.995);
   });
 
+  // Shapes whose circle of radius 260 at (550, 300) runs on into another part, the map 1040 px tall.
+  const R = 260;
+  const box = (x: number, y: number, cx: number, cy: number, hw: number, hh: number) => {
+    const qx = Math.abs(x - cx) - hw;
+    const qy = Math.abs(y - cy) - hh;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+  };
+  const blend = (a: number, b: number, k: number) => {
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.min(a, b) - (h * h * k) / 4;
+  };
+  const round = (x: number, y: number) => Math.hypot(x - 550, y - 300) - R;
+  const slot = (half: number) => (x: number, y: number) => y > 300 && y < 300 + 3 * R && Math.abs(x - 550) < half;
+  const slotBox = (x: number, y: number) => box(x, y, 550, 300 + 1.5 * R, 0.4 * R, 1.5 * R);
+  it.each([
+    { name: 'a keyhole, sharp where its slot joins', inside: (x: number, y: number) => round(x, y) < 0 || slot(0.4 * R)(x, y) },
+    { name: 'a keyhole with a slot almost as wide as its circle, which joins it at a slight turn', inside: (x: number, y: number) => round(x, y) < 0 || slot(0.85 * R)(x, y) },
+    { name: 'a keyhole with rounded joins', inside: (x: number, y: number) => blend(round(x, y), slotBox(x, y), 0.3 * R) < 0 },
+    { name: 'a keyhole with one join rounded', inside: (x: number, y: number) => (x > 550 ? blend(round(x, y), slotBox(x, y), 0.3 * R) : Math.min(round(x, y), slotBox(x, y))) < 0 },
+    { name: 'a keyhole-shaped hole in a block', inside: (x: number, y: number) => x > 150 && x < 950 && y > 20 && y < 1090 && !(blend(round(x, y), slotBox(x, y), 0.3 * R) < 0) },
+    { name: 'a lollipop', inside: (x: number, y: number) => round(x, y) < 0 || slot(20)(x, y) },
+    {
+      // Its circle of radius 300 at (550, 330); its sides meet at 50 degrees.
+      name: 'a map pin, its sides tangent to the circle',
+      inside: (x: number, y: number) => {
+        const half = (25 * Math.PI) / 180;
+        const [px, py] = [x - 550, y - 330];
+        return Math.hypot(px, py) < 300 || (py >= 300 * Math.sin(half) && py <= 300 / Math.sin(half) && Math.abs(px) < (300 / Math.sin(half) - py) * Math.tan(half));
+      },
+    },
+  ])("draws the round part of $name as one arc of one circle, and the shape's runs as lines", ({ inside }) => {
+    const layer = labelMap((x, y) => (inside(x, y) ? 1 : 0));
+    const doc = fitShapes(traced(layer));
+    const report = checkRealGeometry(doc, layer);
+    const parts = report.circles.filter((c) => c.sweep < 360);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ drawnBy: ['path/arc'], arcsPerShape: 1, pass: true });
+    expect(report.straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+
   it('leaves out specks: a pinhole in a shape and a crumb beside it', () => {
     const layer = labelMap((x, y) => {
       if (x >= 600 && x < 603 && y >= 600 && y < 602) return 0;

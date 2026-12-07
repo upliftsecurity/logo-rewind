@@ -1,7 +1,8 @@
 // The umbrella's "uses real geometry" check: every straight run of the
 // original's outlines is drawn by one straight segment with no anchor points
 // between its ends (or, where it visibly bows, by one curve, #91), and every
-// circle by one circle or at most four arcs. The anchors that count are those
+// circle by one circle or at most four arcs, as is a circle's round part that
+// runs on into another part (#84). The anchors that count are those
 // on the segment drawing the run, and the run must not be split between
 // pieces; another shape's corner touching the run doesn't count (#6).
 import type { Geometry, LabelLayer, LogoDocument, Point, Segment } from '../model/types.ts';
@@ -9,7 +10,7 @@ import { arcToCenter, geometryTransform, pointOnCenterArc } from '../model/geome
 import { multiply } from '../model/matrix.ts';
 import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
 import { frameFromLabels, frameMatrix, labelsOnFrame, type Frame } from './frame.ts';
-import { CIRCLE, STRAIGHT_RUN, across, along, circleBin, circleBins, offCurve, outlineCircle, straightRuns, traceOutlines, type Circle, type Line } from './outline.ts';
+import { CIRCLE, STRAIGHT_RUN, across, along, circleBin, circleBins, intoPart, offCurve, outlineCircle, roundParts, straightRuns, traceOutlines, type Circle, type Line, type RoundPart } from './outline.ts';
 
 export const REAL_GEOMETRY = {
   /** px: a result segment or anchor this close to a run's line (or a circle) lies on it. */
@@ -202,6 +203,8 @@ export interface CircleCheck {
   cx: number;
   cy: number;
   r: number;
+  /** Degrees: how far round its circle it goes: 360 for a whole circle, less for a round part (RoundPart). */
+  sweep: number;
   /** Kinds of the result shapes and segments drawing the circle, as "shape kind/segment kind". */
   drawnBy: string[];
   /** Most arcs one result shape uses for this circle. */
@@ -229,36 +232,54 @@ export function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Li
   return hi - lo > 0.5 * Math.min(a.t1 - a.t0, b.t1 - b.t0);
 }
 
-/** The straight runs and circles of a label map's outlines, on the frame, each listed once. */
+/** A circle to check: a whole circle, or a round part of one. */
+export type MeasuredCircle = Circle | RoundPart;
+
+/** Radians: how far round its circle a measured circle goes. */
+function sweepOf(c: MeasuredCircle): number {
+  return 'turn' in c ? Math.abs(c.turn) : 2 * Math.PI;
+}
+
+/**
+ * Adds a circle to a list of them, once: one within `band` of another, in
+ * centre and radius, is one circle seen from two shapes (or a round part of
+ * it), listed as whichever goes further round.
+ */
+export function addCircle(circles: MeasuredCircle[], c: MeasuredCircle, band: number): void {
+  const k = circles.findIndex((d) => Math.hypot(d.cx - c.cx, d.cy - c.cy) <= band && Math.abs(d.r - c.r) <= band);
+  if (k < 0) circles.push(c);
+  else if (sweepOf(c) > sweepOf(circles[k]!)) circles[k] = c;
+}
+
+/** The straight runs, circles and round parts of a label map's outlines, on the frame, each listed once. */
 export function outlineFeatures(
   labels: Uint16Array,
   w: number,
   h: number,
   options: RealGeometryOptions = {},
-): { runs: MeasuredRun[]; circles: Circle[] } {
+): { runs: MeasuredRun[]; circles: MeasuredCircle[] } {
   const L = limitsOf(options);
   const band = L.g.BAND;
   const ids = [...new Set(labels)].filter((l) => l !== 0);
   const runs: MeasuredRun[] = [];
-  const circles: Circle[] = [];
+  const circles: MeasuredCircle[] = [];
   for (const l of ids) {
     const mask = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) mask[i] = labels[i] === l ? 1 : 0;
     for (const outline of traceOutlines(mask, w, h)) {
       const c = outlineCircle(outline, L.circle);
-      if (c) {
-        if (!circles.some((d) => Math.hypot(d.cx - c.cx, d.cy - c.cy) <= band && Math.abs(d.r - c.r) <= band)) {
-          circles.push(c);
+      if (c) addCircle(circles, c, band);
+      else {
+        const own = straightRuns(outline, L.run);
+        for (const part of roundParts(outline, L.circle, own)) addCircle(circles, part, band);
+        for (const run of own) {
+          const r = { line: run.line, t0: run.t0, t1: run.t1, bow: run.bow, curve: run.curve };
+          // One run seen from two shapes is listed once, as the longer: a
+          // shape's long edge with a short one standing on part of it is checked whole.
+          const k = runs.findIndex((q) => sameRun(q, r, band));
+          if (k < 0) runs.push(r);
+          else if (r.t1 - r.t0 > runs[k]!.t1 - runs[k]!.t0) runs[k] = r;
         }
-        continue;
-      }
-      for (const run of straightRuns(outline, L.run)) {
-        const r = { line: run.line, t0: run.t0, t1: run.t1, bow: run.bow, curve: run.curve };
-        // One run seen from two shapes is listed once, as the longer: a
-        // shape's long edge with a short one standing on part of it is checked whole.
-        const k = runs.findIndex((q) => sameRun(q, r, band));
-        if (k < 0) runs.push(r);
-        else if (r.t1 - r.t0 > runs[k]!.t1 - runs[k]!.t0) runs[k] = r;
       }
     }
   }
@@ -274,6 +295,8 @@ interface RunPiece {
   lo: number;
   hi: number;
   coverage: number;
+  /** The 1 px bins along the run it draws (checkRunNear). */
+  bins: Uint8Array;
 }
 
 /**
@@ -330,7 +353,7 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
     let c = 0;
     for (const v of covered) c += v;
     if (ts.length < g.ON_SHARE * seg.samples.length && c / inner < g.ON_SHARE) continue;
-    const piece = { seg: i, shapeId: seg.shapeId, kind: seg.kind, lo, hi, coverage: c / inner };
+    const piece = { seg: i, shapeId: seg.shapeId, kind: seg.kind, lo, hi, coverage: c / inner, bins: covered };
     pieces.push(piece);
     pieceOf.set(i, piece);
   }
@@ -407,7 +430,20 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
   };
   const anchorsInside = onRun.filter(breaks).length;
   const cornersTouching = onRun.length - anchorsInside;
-  const coverage = own?.coverage ?? 0;
+  // Coverage is counted up to a corner the run's segment ends at (isCorner):
+  // past it, the next side draws the run's last stretch within its band.
+  let coverage = 0;
+  if (own) {
+    const bins = Uint8Array.from(own.bins);
+    for (const a of drawn.anchors) {
+      if (!isCorner(a)) continue;
+      const t = along(line, a.at);
+      const k = Math.floor(t - (t0 + m));
+      if (t >= (own.lo + own.hi) / 2) bins.fill(1, Math.max(0, k));
+      else bins.fill(1, 0, Math.max(0, k + 1));
+    }
+    coverage = bins.reduce((n, v) => n + v, 0) / inner;
+  }
   const segmentKinds = [...new Set(pieces.map((p) => p.kind))].sort();
   // #1: one line, or, where the run visibly bows, one curve; one segment either way.
   const kindsOk = run.bow >= g.VISIBLE_BOW || segmentKinds.every((k) => k === 'line');
@@ -426,10 +462,21 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
   };
 }
 
-function checkCircle(c: Circle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCheck {
-  const near = (p: Point) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= g.BAND;
+/**
+ * A circle's check. A round part is judged on its own stretch of the circle:
+ * the segments drawing it are those with ON_SHARE of their samples on the
+ * circle within that stretch, and its coverage is counted there, END_MARGIN
+ * px at each end left out, where it joins the next part (as a run's corners are).
+ */
+function checkCircle(c: MeasuredCircle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCheck {
+  const sweep = sweepOf(c);
+  const within = (a: number, margin: number) => !('turn' in c) || (intoPart(c, a) >= margin && intoPart(c, a) <= sweep - margin);
+  const angle = (p: Point) => Math.atan2(p.y - c.cy, p.x - c.cx);
+  const margin = 'turn' in c ? g.END_MARGIN / c.r : 0;
+  const near = (p: Point) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= g.BAND && within(angle(p), 0);
   // Segments are sampled about 1 px apart, so a small circle drawn whole fills every bin.
   const bins = circleBins(c.r);
+  const counted = Array.from({ length: bins }, (_, b) => within(-Math.PI + (2 * Math.PI * (b + 0.5)) / bins, margin));
   const covered = new Uint8Array(bins);
   const drawnBy = new Set<string>();
   const arcs = new Map<string, number>();
@@ -443,13 +490,20 @@ function checkCircle(c: Circle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCh
     for (const p of on) covered[circleBin(c, p, bins)] = 1;
   }
   let n = 0;
-  for (const v of covered) n += v;
-  const coverage = n / bins;
+  let of = 0;
+  covered.forEach((v, b) => {
+    if (counted[b]) {
+      n += v;
+      of++;
+    }
+  });
+  const coverage = n / of;
   const arcsPerShape = Math.max(0, ...arcs.values());
   return {
     cx: c.cx,
     cy: c.cy,
     r: c.r,
+    sweep: (sweep * 180) / Math.PI,
     drawnBy: [...drawnBy].sort(),
     arcsPerShape,
     coverage,
@@ -472,7 +526,7 @@ export function checkRealGeometry(result: LogoDocument, labels: LabelLayer, opti
 export function checkFeatures(
   result: LogoDocument,
   labels: LabelLayer,
-  features: { runs: readonly MeasuredRun[]; circles: readonly Circle[] },
+  features: { runs: readonly MeasuredRun[]; circles: readonly MeasuredCircle[] },
   options: RealGeometryOptions = {},
 ): RealGeometryReport {
   const drawn = drawnOnFrame(result, frameFromLabels(labels));

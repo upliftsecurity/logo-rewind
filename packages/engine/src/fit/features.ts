@@ -1,7 +1,7 @@
-// Features: #1's straight runs and whole circles, which fitting must draw as
-// one line and as arcs of one circle (the real-geometry check).
+// Features: #1's straight runs, whole circles and circles' round parts, which
+// fitting must draw as one line and as arcs of one circle (the real-geometry check).
 import { LabelContractError, frameFromLabels, labelsOnFrame, type Frame } from '../measure/frame.ts';
-import { CIRCLE, STRAIGHT_RUN, outlineCircle, straightRuns, traceOutlines, type Circle as OutlineCircle, type Line as OutlineLine } from '../measure/outline.ts';
+import { CIRCLE, STRAIGHT_RUN, intoPart, outlineCircle, roundParts, straightRuns, traceOutlines, type Circle as OutlineCircle, type Line as OutlineLine, type RoundPart } from '../measure/outline.ts';
 import { REAL_GEOMETRY, sameRun } from '../measure/real-geometry.ts';
 import type { LabelLayer, Point } from '../model/types.ts';
 import { fitCircle, fitLine, lineAlong, lineOffset, unit, type Line } from './curves.ts';
@@ -25,6 +25,24 @@ function loopSamples(loop: ChainUse[], work: ChainWork[]): { pts: Point[]; refs:
   return { pts, refs };
 }
 
+/** The indexes of the longest stretch of `on` round a closed outline, in order; null when it is all on or all off. */
+function longestOn(on: boolean[]): number[] | null {
+  const n = on.length;
+  const start = on.findIndex((v) => !v);
+  if (start < 0) return null;
+  let best: number[] | null = null;
+  let i = 0;
+  while (i < n) {
+    if (on[(start + i) % n]) {
+      let j = i;
+      while (j + 1 < n && on[(start + j + 1) % n]) j++;
+      if (!best || j - i + 1 > best.length) best = Array.from({ length: j - i + 1 }, (_, k) => (start + i + k) % n);
+      i = j + 1;
+    } else i++;
+  }
+  return best;
+}
+
 /** The least-squares line through the points, those within `margin` of either end (along it) aside. */
 function coreLine(pts: Point[], margin: number): Line {
   const L = fitLine(pts);
@@ -36,10 +54,10 @@ function coreLine(pts: Point[], margin: number): Line {
 }
 
 /**
- * #1's straight runs and whole circles, found on the measuring frame exactly
- * as the measuring tools find them (#1 sets their sizes at the 1024 scale),
- * each matched to the stretch of its shape's outline it lies along; each
- * sample's feature goes in its chain's `owner`.
+ * #1's straight runs, whole circles and circles' round parts, found on the
+ * measuring frame exactly as the measuring tools find them (#1 sets their
+ * sizes at the 1024 scale), each matched to the stretch of its shape's outline
+ * it lies along; each sample's feature goes in its chain's `owner`.
  */
 export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLayer): Feature[] {
   // A map coarser than the label contract has no measuring frame, so no runs
@@ -132,13 +150,18 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
   // but each shape's outline draws all of its own.
   const runs: { line: OutlineLine; t0: number; t1: number; label: number }[] = [];
   const circles: (OutlineCircle & { label: number })[] = [];
+  const parts: (RoundPart & { label: number })[] = [];
   const mask = new Uint8Array(frame.width * frame.height);
   for (const label of [...g.outlines.keys()].sort((a, b) => a - b)) {
     for (let i = 0; i < mask.length; i++) mask[i] = frameLabels[i] === label ? 1 : 0;
     for (const outline of traceOutlines(mask, frame.width, frame.height)) {
       const c = outlineCircle(outline);
       if (c) circles.push({ ...c, label });
-      else for (const run of straightRuns(outline)) runs.push({ line: run.line, t0: run.t0, t1: run.t1, label });
+      else {
+        const own = straightRuns(outline);
+        for (const part of roundParts(outline, CIRCLE, own)) parts.push({ ...part, label });
+        for (const run of own) runs.push({ line: run.line, t0: run.t0, t1: run.t1, label });
+      }
     }
   }
   const loopsOf = new Map<number, { pts: Point[]; refs: Ref[]; onFrame: Point[] }[]>();
@@ -178,26 +201,14 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
   for (const r of ordered) {
     let best: Ref[] = [];
     for (const { refs, onFrame } of loopData(r.label)) {
-      const n = onFrame.length;
-      const on = onFrame.map((p) => {
-        const t = (p.x - r.line.cx) * r.line.dx + (p.y - r.line.cy) * r.line.dy;
-        const a = (p.x - r.line.cx) * r.line.nx + (p.y - r.line.cy) * r.line.ny;
-        return Math.abs(a) <= STRAIGHT_RUN.TOLERANCE + 0.5 && t >= r.t0 - 1 && t <= r.t1 + 1;
-      });
-      // The longest stretch on the run, round the closed outline.
-      const start = on.findIndex((v) => !v);
-      if (start < 0) continue;
-      let i = 0;
-      while (i < n) {
-        if (!on[(start + i) % n]) {
-          i++;
-          continue;
-        }
-        let j = i;
-        while (j + 1 < n && on[(start + j + 1) % n]) j++;
-        if (j - i + 1 > best.length) best = Array.from({ length: j - i + 1 }, (_, k) => refs[(start + i + k) % n]!);
-        i = j + 1;
-      }
+      const stretch = longestOn(
+        onFrame.map((p) => {
+          const t = (p.x - r.line.cx) * r.line.dx + (p.y - r.line.cy) * r.line.dy;
+          const a = (p.x - r.line.cx) * r.line.nx + (p.y - r.line.cy) * r.line.ny;
+          return Math.abs(a) <= STRAIGHT_RUN.TOLERANCE + 0.5 && t >= r.t0 - 1 && t <= r.t1 + 1;
+        }),
+      );
+      if (stretch && stretch.length > best.length) best = stretch.map((k) => refs[k]!);
     }
     // The run's line fitted without the pixels its corners round, so long as
     // it stays near the run's own line (as the measuring tools fitted it).
@@ -210,6 +221,21 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
       const line = ends.every((e) => Math.abs(lineOffset(tight, e)) <= FIT.RUN_DRIFT) ? tight : own;
       add({ kind: 'line', line, circle: null }, best);
     }
+  }
+  // A round part: the longest stretch of its shape's outline on its circle,
+  // within the way round the part goes (past that, a tangent running on from
+  // it stays near the circle for a while, and is the next part's). After the
+  // runs: where a run meets it at a slight angle, both hold the stretch where
+  // the outline follows both, and a short run needs it more (placeKnots
+  // then puts their join where the run's line meets the circle).
+  for (const c of parts) {
+    const within = (p: Point) => intoPart(c, Math.atan2(p.y - c.cy, p.x - c.cx)) <= Math.abs(c.turn);
+    let best: Ref[] = [];
+    for (const { refs, onFrame } of loopData(c.label)) {
+      const stretch = longestOn(onFrame.map((p) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= CIRCLE.TOLERANCE + 1 && within(p)));
+      if (stretch && stretch.length > best.length) best = stretch.map((k) => refs[k]!);
+    }
+    if (best.length >= 8) add({ kind: 'circle', line: null, circle: fitCircle(best.map((r) => work[r.chain]!.samples[r.k]!)), part: true }, best);
   }
   return features;
 }

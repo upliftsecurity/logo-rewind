@@ -1,5 +1,6 @@
 // Outlines of the shapes in a label map, and the straight runs and circles in
 // them, following phase 0's defect analysis (experiments/phase-0/lib/geometry.mjs).
+import { ellipseNearest, fitEllipse } from '../fit/curves.ts';
 import type { Point } from '../model/types.ts';
 
 /**
@@ -414,4 +415,269 @@ export function outlineCircle(outline: readonly Point[], o = CIRCLE): Circle | n
   if (outline.length < 8) return null;
   const c = fitCircle(outline);
   return c.r >= o.MIN_RADIUS && c.max <= o.TOLERANCE && roundShare(outline, c) >= o.MIN_COVERAGE ? c : null;
+}
+
+/** A round part of an outline (roundParts): its circle, and how far round it the part goes. */
+export interface RoundPart extends Circle {
+  /** Radians: where the part begins on its circle, seen from the centre (as Math.atan2(y - cy, x - cx)). */
+  start: number;
+  /** Radians: how far round its circle the part goes from `start`, signed the way the outline runs. */
+  turn: number;
+}
+
+/** Radians round a round part's circle from its start to angle a (as RoundPart.start is), the way the part turns: 0 up to 2π. */
+export function intoPart(part: RoundPart, a: number): number {
+  const d = ((a - part.start) * Math.sign(part.turn)) % (2 * Math.PI);
+  return d < 0 ? d + 2 * Math.PI : d;
+}
+
+/** The signed angle from a to b round centre c, the short way. */
+function angleStep(c: { cx: number; cy: number }, a: Point, b: Point): number {
+  const d = Math.atan2(b.y - c.cy, b.x - c.cx) - Math.atan2(a.y - c.cy, a.x - c.cx);
+  return d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+}
+
+/** Whether every point lies within `tolerance` of the ellipse fitted to them. */
+function onOneEllipse(pts: readonly Point[], tolerance: number): boolean {
+  const E = fitEllipse(pts);
+  return !!E && pts.every((p) => {
+    const q = ellipseNearest(E, p);
+    return Math.hypot(q.x - p.x, q.y - p.y) <= tolerance;
+  });
+}
+
+/**
+ * The round parts of a closed outline that is no circle: a circle's part that
+ * runs on into another part, such as a keyhole's round end (#84). A round part
+ * is a stretch of the outline within TOLERANCE of the circle fitted to it,
+ * radius MIN_RADIUS or more, where
+ * - past each end the outline runs on outside the circle (more than TOLERANCE
+ *   out): another part is attached there. Where it turns inside the circle (a
+ *   half disc's straight side, a C's outer edge at its cut, a notch), the
+ *   circle is cut, and has no round part; and
+ * - the circle goes more than half way round, by more than TOLERANCE of its
+ *   length at each end, counted from where it really ends. The outline runs
+ *   on along a line, and follows both the circle and the line for a while,
+ *   and the circle ends midway along that, not where the outline leaves the
+ *   TOLERANCE band about the circle: so a stadium's ends are half way round,
+ *   and a C's inner edge goes round to its cut. The line is the outline's
+ *   straight run (`runs`, straightRuns') that carries on across where the
+ *   outline leaves the circle, as the check judges that run and fitting
+ *   draws it; else the stretch past the end within TOLERANCE of one line,
+ *   where that runs on a seed's length or more; else, where the outline turns
+ *   again sooner (as at a thin C's cut), the straight stretch where it leaves
+ *   the circle, up to the corner it turns at each way.
+ * An outline within TOLERANCE of one ellipse has none: it is drawn as that
+ * ellipse, and one near round is offered as a circle (suggest/round.ts). The
+ * longest parts first, none overlapping another.
+ */
+export function roundParts(outline: readonly Point[], o = CIRCLE, runs: readonly StraightRun[] = straightRuns(outline)): RoundPart[] {
+  const n = outline.length;
+  // Outline points a stretch is grown from, about a point per px: a quarter of the smallest circle's.
+  const seed = Math.max(8, Math.floor((Math.PI * o.MIN_RADIUS) / 2));
+  if (n < 2 * seed || outlineCircle(outline, o) || onOneEllipse(outline, o.TOLERANCE)) return [];
+  const at = (k: number) => outline[((k % n) + n) % n]!;
+  const span = (i: number, j: number) => {
+    const s: Point[] = [];
+    for (let k = i; k <= j; k++) s.push(at(k));
+    return s;
+  };
+  // A circle more than half way round holds two ends of a diameter, so none is wider than the outline.
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of outline) [x0, y0, x1, y1] = [Math.min(x0, p.x), Math.min(y0, p.y), Math.max(x1, p.x), Math.max(y1, p.y)];
+  const widest = Math.hypot(x1 - x0, y1 - y0) / 2 + o.TOLERANCE;
+  const fits = (i: number, j: number) => {
+    if (j - i + 1 >= n) return false;
+    const c = fitCircle(span(i, j));
+    return c.max <= o.TOLERANCE && c.r <= widest;
+  };
+  // The stretch from i to j grown each way while one circle holds it within
+  // TOLERANCE: by doubling steps, then halving back to the last that fits.
+  const grow = (s: number): [number, number] | null => {
+    let lo = s;
+    let hi = s + seed - 1;
+    if (!fits(lo, hi)) return null;
+    for (let round = 0; round < 2; round++) {
+      let step = seed;
+      let ok = hi;
+      while (fits(lo, ok + step)) {
+        ok += step;
+        step *= 2;
+      }
+      let bad = ok + step;
+      while (bad - ok > 1) {
+        const m = (ok + bad) >> 1;
+        if (fits(lo, m)) ok = m;
+        else bad = m;
+      }
+      hi = ok;
+      step = seed;
+      ok = lo;
+      while (fits(ok - step, hi)) {
+        ok -= step;
+        step *= 2;
+      }
+      bad = ok - step;
+      while (ok - bad > 1) {
+        const m = (ok + bad) >> 1;
+        if (fits(m, hi)) ok = m;
+        else bad = m;
+      }
+      lo = ok;
+    }
+    return [lo, hi];
+  };
+  const turnOf = (c: Circle, lo: number, hi: number) => {
+    let t = 0;
+    for (let k = lo + 1; k <= hi; k++) t += angleStep(c, at(k - 1), at(k));
+    return t;
+  };
+  const seen = new Uint8Array(n);
+  const mark = (lo: number, hi: number) => {
+    for (let k = lo; k <= hi; k++) seen[((k % n) + n) % n] = 1;
+  };
+  // The round part grown from seed s, with the stretch it lies along; or null.
+  const partFrom = (s: number): (RoundPart & { lo: number; hi: number }) | null => {
+    let g = grow(s);
+    if (!g) return null;
+    // Grown from its own middle, a stretch that turns a quarter or more is no
+    // longer held back by where its seed began. One that turns less is none:
+    // from a seed on a round part, one circle holds it within TOLERANCE well
+    // past a quarter turn.
+    mark(g[0], g[1]);
+    if (Math.abs(turnOf(fitCircle(span(g[0], g[1])), g[0], g[1])) < Math.PI / 2) return null;
+    const again = grow((g[0] + g[1] - seed + 1) >> 1);
+    if (again && again[1] - again[0] > g[1] - g[0]) g = again;
+    // Settled to the points either way from its middle within TOLERANCE of the
+    // circle fitted to them: growth stops short where a circle's fit sits just
+    // over TOLERANCE for a while, as it can where the outline starts to leave.
+    let [lo, hi] = g;
+    for (let it = 0; it < 8; it++) {
+      const c = fitCircle(span(lo, hi));
+      const on = (k: number) => Math.abs(Math.hypot(at(k).x - c.cx, at(k).y - c.cy) - c.r) <= o.TOLERANCE;
+      let a = (lo + hi) >> 1;
+      let b = a;
+      while (on(a - 1) && b - a + 2 < n) a--;
+      while (on(b + 1) && b - a + 2 < n) b++;
+      if (a === lo && b === hi) break;
+      [lo, hi] = [a, b];
+    }
+    mark(lo, hi);
+    const c = fitCircle(span(lo, hi));
+    const turn = turnOf(c, lo, hi);
+    if (c.r < o.MIN_RADIUS || Math.abs(turn) <= Math.PI) return null;
+    const room = n - (hi - lo + 1);
+    const off = (k: number) => Math.hypot(at(k).x - c.cx, at(k).y - c.cy) - c.r;
+    // How far the stretch runs on past where its circle ends, from its end
+    // `from` going `dir`: radians; or null where the outline turns inside.
+    const past = (from: number, dir: 1 | -1): number | null => {
+      let k = 1;
+      while (k < room && off(from + dir * k) <= o.TOLERANCE) {
+        if (off(from + dir * k) < -o.TOLERANCE) return null;
+        k++;
+      }
+      if (k >= room) return null;
+      // The line the outline runs on along: a straight run of the outline
+      // that carries on across where it leaves the circle; else the stretch
+      // from the end within TOLERANCE of one line, where that is a seed long
+      // or more; else, where the outline turns again sooner (as at a thin C's
+      // cut), the straight stretch where it leaves the circle, up to the
+      // corner it turns at each way.
+      const leaves = [at(from + dir * (k - 1)), at(from + dir * k)];
+      const onRun = (r: StraightRun) => leaves.every((p) => Math.abs(across(r.line, p)) <= o.TOLERANCE && along(r.line, p) >= r.t0 && along(r.line, p) <= r.t1);
+      const onto = runs.filter(onRun).sort((p, q) => q.t1 - q.t0 - (p.t1 - p.t0))[0];
+      let L: Line;
+      if (onto) L = onto.line;
+      else {
+        // The outline from a points back along the stretch to e points past its end.
+        const run = (a: number, e: number) => Array.from({ length: a + e + 1 }, (_, j) => at(from + dir * (j - a)));
+        const straight = (a: number, e: number) => {
+          const q = run(a, e);
+          const M = fitLine(q);
+          return q.every((p) => Math.abs(across(M, p)) <= o.TOLERANCE);
+        };
+        // The longest n up to most for which ok(n) holds, from ok(from): by doubling steps from step, then halving back.
+        const longest = (ok: (n: number) => boolean, most: number, from = 1, step = 1) => {
+          let n = from;
+          while (n + step <= most && ok(n + step)) {
+            n += step;
+            step *= 2;
+          }
+          let bad = Math.min(most + 1, n + step);
+          while (bad - n > 1) {
+            const m = (n + bad) >> 1;
+            if (ok(m)) n = m;
+            else bad = m;
+          }
+          return n;
+        };
+        // A line fitted across a corner tilts to hold both its sides, so a
+        // stretch within TOLERANCE of one line can turn a short way round a
+        // corner. The corner is the point furthest from the line through the
+        // stretch's ends, where that is more than TOLERANCE off it: its index
+        // from the end (negative back along the stretch), or null.
+        const corner = (a: number, e: number) => {
+          const q = run(a, e);
+          const chord = fitLine([q[0]!, q[a + e]!]);
+          let far = 0;
+          q.forEach((p, j) => {
+            if (Math.abs(across(chord, p)) > Math.abs(across(chord, q[far]!))) far = j;
+          });
+          return Math.abs(across(chord, q[far]!)) > o.TOLERANCE ? far - a : null;
+        };
+        const seedOn = Math.min(Math.max(k, seed), room - 1);
+        if (straight(0, seedOn)) L = fitLine(run(0, longest((m) => straight(0, m), room - 1, seedOn, seed)));
+        else {
+          // Fewer points than a seed set no direction of their own: a line
+          // fitted to them alone tilts round the corner they end at, as a
+          // stroke's side does where it turns into an arm 5 px past the
+          // circle. So on from the end as far as it stays straight, cut back
+          // to the first corner; then back along the stretch the same way:
+          // where a line runs on from a tangent, the stretch about the tangent
+          // point lies along it too, and sets its direction. Two points always
+          // lie on one line.
+          let e = longest((m) => straight(0, m), room - 1);
+          for (let bend = corner(0, e); bend !== null; bend = corner(0, e)) e = bend;
+          let a = straight(1, e) ? longest((m) => straight(m, e), hi - lo) : 0;
+          for (let bend = corner(a, e); bend !== null; bend = corner(a, e)) a = Math.max(0, -bend);
+          L = fitLine(run(a, e));
+        }
+      }
+      // The outline follows both the circle and the line for a stretch about
+      // where one gives way to the other, as far either side of it as each
+      // leaves the other's TOLERANCE band: past a tangent point the two part
+      // with the square of the distance, past a crossing in proportion to it.
+      // So the circle ends midway between where the outline leaves its band
+      // (the stretch's end) and where, back along the stretch, it leaves the line's.
+      let b = 0;
+      while (b < hi - lo && Math.abs(across(L, at(from - dir * b))) <= o.TOLERANCE) b++;
+      const meet = at(from - dir * Math.floor(b / 2));
+      return Math.max(0, -angleStep(c, at(from), meet) * Math.sign(turn) * dir);
+    };
+    const hiPast = past(hi, 1);
+    const loPast = hiPast === null ? null : past(lo, -1);
+    if (hiPast === null || loPast === null) return null;
+    // More than half way round, by more than TOLERANCE of its length at each end.
+    const round = Math.abs(turn) - hiPast - loPast;
+    if (round <= Math.PI + (2 * o.TOLERANCE) / c.r) return null;
+    const first = at(lo);
+    return { ...c, start: Math.atan2(first.y - c.cy, first.x - c.cx) + Math.sign(turn) * loPast, turn: Math.sign(turn) * round, lo, hi };
+  };
+  const parts: (RoundPart & { lo: number; hi: number })[] = [];
+  for (let s = 0; s < n; s += seed >> 1) {
+    const part = seen[s] ? null : partFrom(s);
+    if (part) parts.push(part);
+  }
+  // The longest first: one overlapping a longer one is the same part grown from another seed.
+  const kept: RoundPart[] = [];
+  const own = new Uint8Array(n);
+  for (const { lo, hi, ...part } of parts.sort((a, b) => b.hi - b.lo - (a.hi - a.lo))) {
+    let clash = false;
+    for (let k = lo; k <= hi && !clash; k++) clash = own[((k % n) + n) % n] === 1;
+    if (!clash) {
+      for (let k = lo; k <= hi; k++) own[((k % n) + n) % n] = 1;
+      kept.push(part);
+    }
+  }
+  return kept;
 }

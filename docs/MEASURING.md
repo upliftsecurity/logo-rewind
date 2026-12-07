@@ -256,6 +256,11 @@ frame.
   far as the map's outline can lie off the edge it follows. A piece drawn
   almost in line with the run never leaves the band, and a corner drawn
   short of where the edge turns leaves it too soon, so each still breaks it.
+  The run's coverage is counted up to such a corner: past it, the next side
+  draws the run's last stretch within its band. Without that, a short run
+  meeting a circle or another run at a slight turn could not pass drawn
+  exactly: a 127 px run meeting a circle at 7° runs on 18 px past where its
+  line crosses the circle, and its own segment covers 0.896 of it.
 - **A run that visibly bows** may be drawn by one curve instead of one line,
   with no anchor between its ends either way (#91). It visibly bows when its
   middle stands at least 1 px off the line between its ends
@@ -294,10 +299,42 @@ frame.
   round, is still a circle, and stays checked as one. A thin arc going less
   than 90% round whose radius is under 1,500 px is checked by neither rule,
   as a thicker open arc never was.
+- **Round parts** (#84): a circle that runs on into another part, such as a
+  keyhole's round end into its slot, is no whole outline. A stretch of an
+  outline is a round part (`roundParts`) when it lies within 2 px of the
+  circle fitted to it, of radius 10 px or more; the outline past each of its
+  ends runs on outside the circle, more than 2 px out, so another part is
+  attached there; and the circle goes more than half way round, by more than
+  2 px at each end. Where the outline turns inside the circle instead (a
+  half disc's straight side, a C's outer edge at its cut, a notch), the
+  circle is cut and has no round part. A part ends where its circle does,
+  not where the outline leaves the 2 px band about the circle. The outline
+  runs on along a line: a straight run of the outline carrying on from the
+  part; else the stretch past its end within 2 px of one line, where that
+  runs on 15 outline points or more (about 15 px, a quarter of the smallest
+  circle's round); else, where the outline turns again sooner, as at a thin
+  C's cut, the straight stretch where it leaves the circle, up to the corner
+  it turns at each way. It follows both the circle and the line for a while
+  about where one gives way to the other, as far either side as each leaves
+  the other's band, and the circle ends midway along that: at the tangent
+  point where the line touches the circle, at the crossing where it crosses
+  it. So a stadium's round ends, exactly half way round, and a stroke's
+  square end with softly rounded corners are no round parts, a map pin's
+  head, 230° round between its tangent sides, is one, and so is a thin C's
+  inner edge, 300° round to its short cut. An outline within 2 px of one ellipse has none: an oval, or
+  a circle the image draws slightly out of round, is drawn as the image
+  draws it, and offered as one exact circle (`suggest/round.ts`). A round
+  part passes as a circle does, judged on its own stretch of the circle:
+  the segments drawing it are those with at least half of their samples
+  within 2 px of the circle along that stretch, and its coverage is counted
+  there, 6 px at each end left out, where it joins the next part.
+  `CircleCheck.sweep` says how far round a circle goes: 360° for a whole one.
 
 A run or circle two shapes share is listed once. Where two runs overlap,
 the longer is kept: a shape's long edge with a short one standing on part
-of it is checked whole.
+of it is checked whole. Where a circle is seen whole from one shape and as a
+round part from another, or as two round parts, the one going further round
+is kept.
 
 `checkFeatures` makes the same checks on runs and circles found some other
 way. Phase 9 finds them along the original's own hard edges too, so a run or

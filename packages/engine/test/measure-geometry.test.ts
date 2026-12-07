@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CIRCLE, REAL_GEOMETRY, along, checkFeatures, frameFromLabels, logoToFrame, checkRealGeometry, countGeometryPoints, countPoints, fitLine, outlineCircle, steadyBow, traceOutlines, type Geometry, type LabelLayer, type LogoDocument, type Point, type Segment } from '../src/index.ts';
+import { CIRCLE, REAL_GEOMETRY, along, checkFeatures, frameFromLabels, logoToFrame, checkRealGeometry, countGeometryPoints, countPoints, fitLine, outlineCircle, roundParts, steadyBow, traceOutlines, type Geometry, type LabelLayer, type LogoDocument, type Point, type Segment } from '../src/index.ts';
 import { bow, fitCircle } from '../src/measure/outline.ts';
 import { drawLabels, logo, shape, solid } from './measure-helpers.ts';
 
@@ -81,6 +81,100 @@ describe('outlines', () => {
     expect(fit.max).toBeLessThanOrEqual(CIRCLE.TOLERANCE);
     expect(fit.r).toBeGreaterThanOrEqual(CIRCLE.MIN_RADIUS);
     expect(outlineCircle(outline!) !== null).toBe(circle);
+  });
+
+  /** A rounded box's signed distance: centre (cx, cy), half sizes hw and hh. */
+  const box = (x: number, y: number, cx: number, cy: number, hw: number, hh: number) => {
+    const qx = Math.abs(x - cx) - hw;
+    const qy = Math.abs(y - cy) - hh;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+  };
+  /** Two signed distances joined by a round blend k wide. */
+  const blend = (a: number, b: number, k: number) => {
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.min(a, b) - (h * h * k) / 4;
+  };
+  const deg = (a: number) => (a * 180) / Math.PI;
+  // Shapes of a circle of radius r with its centre at (r + 20, r + 20), and how far round their round part goes
+  // (degrees, from the shape's own geometry): none where the circle runs on into no other part.
+  const disc = (r: number) => (x: number, y: number) => Math.hypot(x - r - 20, y - r - 20);
+  const slot = (r: number, half: number, shift = 0) => (x: number, y: number) => y > r + 20 && y < 4 * r + 20 && Math.abs(x - r - 20 - shift) < half;
+  const keyholeBlend = (r: number) => (x: number, y: number) => blend(disc(r)(x, y) - r, box(x, y, r + 20, 2.5 * r + 20, 0.4 * r, 1.5 * r), 0.3 * r);
+  const shapes: { name: string; at?: number[]; size: (r: number) => [number, number]; inside: (r: number) => (x: number, y: number) => boolean; sweep: ((r: number) => number | [number, number]) | null; radius?: (r: number) => number }[] = [
+    { name: 'a stadium, its sides tangent to its round ends', size: (r) => [6 * r + 80, 2 * r + 40], inside: (r) => (x, y) => box(x, y, 3 * r + 40, r + 20, 2 * r, 0) < r, sweep: null },
+    {
+      name: 'a stadium turned 17 degrees',
+      size: (r) => [6 * r + 80, 4 * r + 80],
+      inside: (r) => (x, y) => {
+        const a = (17 * Math.PI) / 180;
+        const [u, v] = [(x - 3 * r - 40) * Math.cos(a) + (y - 2 * r - 40) * Math.sin(a), -(x - 3 * r - 40) * Math.sin(a) + (y - 2 * r - 40) * Math.cos(a)];
+        return box(u, v, 0, 0, 2 * r, 0) < r;
+      },
+      sweep: null,
+    },
+    { name: 'a bar with one round end', size: (r) => [6 * r + 80, 2 * r + 40], inside: (r) => (x, y) => (x < 3 * r + 40 ? Math.abs(y - r - 20) < r && x > 20 : Math.hypot(x - 3 * r - 40, y - r - 20) < r), sweep: null },
+    { name: 'a half disc', size: (r) => [2 * r + 40, 2 * r + 40], inside: (r) => (x, y) => x > r + 20 && disc(r)(x, y) < r, sweep: null },
+    { name: 'a disc, which is a whole circle', size: (r) => [2 * r + 40, 2 * r + 40], inside: (r) => (x, y) => disc(r)(x, y) < r, sweep: null },
+    { name: 'a keyhole with sharp joins, its slot 0.8 r wide', size: (r) => [2 * r + 40, 5 * r + 40], inside: (r) => (x, y) => disc(r)(x, y) < r || slot(r, 0.4 * r)(x, y), sweep: () => 360 - 2 * deg(Math.asin(0.4)) },
+    { name: 'a keyhole with a wide slot, 1.7 r', at: [50, 300], size: (r) => [2 * r + 40, 5 * r + 40], inside: (r) => (x, y) => disc(r)(x, y) < r || slot(r, 0.85 * r)(x, y), sweep: () => 360 - 2 * deg(Math.asin(0.85)) },
+    { name: 'a keyhole with its slot off centre', size: (r) => [2 * r + 40, 5 * r + 40], inside: (r) => (x, y) => disc(r)(x, y) < r || slot(r, 0.35 * r, 0.3 * r)(x, y), sweep: () => 360 - deg(Math.asin(0.65)) - deg(Math.asin(0.05)) },
+    // The blends take some of the circle, as far as the sharp keyhole's slot does or further.
+    { name: 'a keyhole with rounded joins', size: (r) => [2 * r + 40, 5 * r + 40], inside: (r) => (x, y) => keyholeBlend(r)(x, y) < 0, sweep: () => [270, 313] },
+    { name: 'a keyhole-shaped hole in a block', size: (r) => [2 * r + 80, 5 * r + 80], inside: (r) => (x, y) => x > 10 && y > 10 && x < 2 * r + 70 && y < 5 * r + 70 && !(keyholeBlend(r)(x, y) < 0), sweep: () => [270, 313] },
+    { name: 'a lollipop, its stick 0.16 r wide (4 px at least)', size: (r) => [2 * r + 40, 5 * r + 40], inside: (r) => (x, y) => disc(r)(x, y) < r || slot(r, Math.max(2, 0.08 * r))(x, y), sweep: (r) => 360 - 2 * deg(Math.asin(Math.max(2, 0.08 * r) / r)) },
+    {
+      name: 'a map pin, its sides tangent to the circle and meeting at 50 degrees',
+      size: (r) => [2 * r + 40, Math.ceil(r + r / Math.sin((25 * Math.PI) / 180)) + 60],
+      inside: (r) => (x, y) => {
+        const half = (25 * Math.PI) / 180;
+        const [px, py] = [x - r - 20, y - r - 20];
+        if (Math.hypot(px, py) < r) return true;
+        return py >= r * Math.sin(half) && py <= r / Math.sin(half) && Math.abs(px) < (r / Math.sin(half) - py) * Math.tan(half);
+      },
+      sweep: () => 230,
+    },
+    // Its outer edge is cut inward, so it has none; its inner edge (radius 0.6 r) runs on into the cut: at radius 10, 6 px, too small to be a circle.
+    {
+      name: 'a letter C, 60 degrees open',
+      size: (r) => [2 * r + 40, 2 * r + 40],
+      inside: (r) => (x, y) => disc(r)(x, y) < r && disc(r)(x, y) > 0.6 * r && Math.abs(Math.atan2(y - r - 20, x - r - 20)) > Math.PI / 6,
+      sweep: (r) => (0.6 * r >= CIRCLE.MIN_RADIUS ? 300 : NaN),
+      radius: (r) => 0.6 * r,
+    },
+    // Its cut is shorter than a stretch a round part is grown from.
+    ...[8, 10].map((t) => ({
+      name: `a thin letter C, its ring ${t} px thick`,
+      at: [40, 100],
+      size: (r: number): [number, number] => [2 * r + 40, 2 * r + 40],
+      inside: (r: number) => (x: number, y: number) => disc(r)(x, y) < r && disc(r)(x, y) > r - t && Math.abs(Math.atan2(y - r - 20, x - r - 20)) > Math.PI / 6,
+      sweep: () => 300,
+      radius: (r: number) => r - t,
+    })),
+  ];
+  const nearRound: { name: string; size: number; inside: (x: number, y: number) => boolean }[] = [
+    { name: 'an oval 1% longer than wide, radius 545', size: 1200, inside: (x, y) => ((x - 600) / 550.5) ** 2 + ((y - 600) / 545) ** 2 < 1 },
+    { name: 'a ring 1% out of round, radii 545 and 505', size: 1200, inside: (x, y) => ((x - 600) / 550) ** 2 + ((y - 600) / 545) ** 2 < 1 && ((x - 600) / 509) ** 2 + ((y - 600) / 503) ** 2 > 1 },
+    { name: 'a disc of radius 300 2 px out of round, with a 1 px three-lobed wobble', size: 700, inside: (x, y) => { const a = Math.atan2(y - 350, x - 350); return Math.hypot(x - 350, y - 350) < 300 + 2 * Math.cos(2 * a + 0.4) + Math.sin(3 * a); } },
+  ];
+  it.each([
+    ...shapes.flatMap((s) => (s.at ?? [10, 50, 300]).map((r) => ({ name: `${s.name}, radius ${r}`, r, size: s.size(r), inside: s.inside(r), sweep: s.sweep?.(r) ?? null, radius: s.radius?.(r) ?? r }))),
+    // Out of round, not running on into another part: drawn as the image draws it, and offered as one circle (suggest/round.ts).
+    ...nearRound.map((s) => ({ name: s.name, r: 300, size: [s.size, s.size] as [number, number], inside: s.inside, sweep: null, radius: 0 })),
+  ])('finds the round part of $name where the circle runs on into another part, and how far round it goes', ({ r, size: [w, h], inside, sweep, radius }) => {
+    const parts = outlines(w, h, inside).flatMap((o) => roundParts(o));
+    if (sweep === null || Number.isNaN(sweep)) {
+      expect(parts).toEqual([]);
+      return;
+    }
+    expect(parts).toHaveLength(1);
+    const part = parts[0]!;
+    // At radius 10, a pixel's step moves the circle fitted by half a pixel.
+    expect(Math.abs(part.r - radius)).toBeLessThan(r < 50 ? 1 : 0.5);
+    // Each end within TOLERANCE of arc of where the shape's geometry puts it (2 degrees at least).
+    const slack = Math.max(2, deg((2 * CIRCLE.TOLERANCE) / radius));
+    const [lo, hi] = Array.isArray(sweep) ? sweep : [sweep - slack, sweep + slack];
+    expect(deg(Math.abs(part.turn))).toBeGreaterThanOrEqual(lo);
+    expect(deg(Math.abs(part.turn))).toBeLessThanOrEqual(hi);
   });
 });
 
@@ -456,6 +550,36 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(dot).toBeDefined();
     expect(dot!.pass).toBe(false);
     expect(checkRealGeometry(eight, labels, { limits: { MAX_ARCS: 8 } }).pass).toBe(true);
+  });
+
+  it("checks a circle's round part that runs on into another part on its own stretch: passes drawn as one arc, fails drawn with curves", async () => {
+    // A keyhole: a circle of radius 300 with a slot 240 px wide running down from it, sharp where they join.
+    const [cx, cy, r, half] = [700, 450, 300, 120];
+    const join = cy + Math.sqrt(r * r - half * half);
+    const sides = [line(cx - half, 1300), line(cx + half, 1300)];
+    const asArc: Segment = { kind: 'arc', rx: r, ry: r, rotation: 0, largeArc: true, sweep: false, to: { x: cx - half, y: join } };
+    // The same round part as four cubic curves, each within a fraction of a pixel of the circle.
+    const a0 = Math.atan2(join - cy, half);
+    const a1 = Math.PI - a0 - 2 * Math.PI;
+    const at = (a: number) => ({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+    const asCubics: Segment[] = [1, 2, 3, 4].map((k) => {
+      const [s, e] = [a0 + ((a1 - a0) * (k - 1)) / 4, a0 + ((a1 - a0) * k) / 4];
+      const t = ((4 / 3) * Math.tan((e - s) / 4)) * r;
+      const [p, q] = [at(s), at(e)];
+      return { kind: 'cubic', c1: { x: p.x - t * Math.sin(s), y: p.y + t * Math.cos(s) }, c2: { x: q.x + t * Math.sin(e), y: q.y - t * Math.cos(e) }, to: q };
+    });
+    const keyhole = (round: Segment[]) =>
+      logo(1400, 1400, [shape('keyhole', 1, { kind: 'path', fillRule: 'nonzero', contours: [{ start: at(a0), segments: [...round, ...sides], closed: true }] }, solid(200, 0, 0), 1)]);
+    const labels = await drawLabels(keyhole([asArc]), 1400, 1400);
+    const round = checkRealGeometry(keyhole([asArc]), labels);
+    expect(round.circles).toHaveLength(1);
+    // The slot takes 2 asin(120 / 300) = 47 degrees of the circle.
+    expect(Math.abs(round.circles[0]!.sweep - 312.8)).toBeLessThan(2);
+    expect(round.circles[0]).toMatchObject({ drawnBy: ['path/arc'], arcsPerShape: 1, pass: true });
+    expect(round.pass).toBe(true);
+    const curved = checkRealGeometry(keyhole(asCubics), labels);
+    expect(curved.circles[0]).toMatchObject({ drawnBy: ['path/cubic'], pass: false });
+    expect(curved.straightRuns.every((s) => s.pass)).toBe(true);
   });
 
   it('fails a circle drawn with cubic curves', async () => {

@@ -14,6 +14,7 @@ import {
   fitCircle,
   fitLine,
   intersectCircles,
+  intersectLineCircle,
   intersectLines,
   lineAlong,
   lineOffset,
@@ -212,44 +213,74 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
       if (sp.b >= n - 1 - SNAP && onIt(chain.to, sp.b === n - 1)) sp.b = n - 0.5;
     }
   }
-  // Creases: two lines a few samples apart meet at a corner, where a sharp
-  // corner fits the outline between them. A fade has no corners otherwise,
-  // but #1's straight runs that meet can only be drawn to a corner: a curve
-  // joining them would lie along each for over half its length.
+  // Creases: two features a few samples apart, lines or circles, meet at a
+  // corner, where a sharp corner fits the outline between them. A fade has no
+  // corners otherwise, and a join that turns little, such as a round part's
+  // into a wide straight-sided part, may have none either; but #1's straight
+  // runs and circles that meet can only be drawn to a corner: a curve joining
+  // two runs would lie along each for over half its length, and a piece
+  // between a circle's arc and a run would lie along the circle. A run and a
+  // circle meet where the run's line crosses the circle, or, where it only
+  // touches it (passing within TOLERANCE of it), smoothly at the tangent
+  // point; either may lie back along the stretch the outline follows both of
+  // them, which the feature matched first holds.
   const pairs = spans.map((p, i) => [p, spans[i + 1]] as const).filter((x) => !!x[1]) as [typeof spans[number], typeof spans[number]][];
   if (closed && spans.length > 1) pairs.push([spans[spans.length - 1]!, spans[0]!]);
   for (const [p, q] of pairs) {
     const A = features[p.f]!;
     const B = features[q.f]!;
-    if (A.kind !== 'line' || B.kind !== 'line' || p.f === q.f || p.b < 0 || q.a > n - 1 || p.b > (closed ? 3 * n : n - 1) || q.a < 0) continue;
+    if (p.f === q.f || p.b < 0 || q.a > n - 1 || p.b > (closed ? 3 * n : n - 1) || q.a < 0) continue;
     let qa = q.a;
     while (qa <= p.b) qa += closed ? n : Infinity;
     const gap = qa - p.b - 1;
     if (!Number.isFinite(gap) || gap > FIT.CREASE_GAP) continue;
-    // Where the lines meet; for lines nearly in line, halfway between their ends.
-    let X = intersectLines(A.line!, B.line!);
-    const mid = () => {
-      const e1 = lineProject(A.line!, cw.samples[mod(p.b)]!);
-      const e2 = lineProject(B.line!, cw.samples[mod(qa)]!);
-      return { x: (e1.x + e2.x) / 2, y: (e1.y + e2.y) / 2 };
-    };
-    if (!X || dist(X, cw.samples[mod(p.b)]!) > FIT.CORNER_MOVE + gap) X = mid();
-    let best = p.b;
-    for (let k = p.b; k <= qa; k++) if (dist(cw.samples[mod(k)]!, X) < dist(cw.samples[mod(best)]!, X)) best = k;
-    if (dist(cw.samples[mod(best)]!, X) > FIT.CORNER_MOVE) continue;
-    const e1 = lineProject(A.line!, cw.samples[mod(p.b - 6)]!);
-    const e2 = lineProject(B.line!, cw.samples[mod(qa + 6)]!);
-    // The outline between the lines' ends, within the tolerance the lines themselves keep.
-    let ok = true;
-    for (let k = p.b + 1; k < qa && ok; k++) {
-      const pt = cw.samples[mod(k)]!;
-      if (Math.min(toSegment(pt, e1, X), toSegment(pt, X, e2)) > Math.max(cw.tol[mod(k)]!, STRAIGHT_RUN.TOLERANCE)) ok = false;
+    const end = cw.samples[mod(p.b)]!;
+    const tol = (k: number) => Math.max(cw.tol[mod(k)]!, STRAIGHT_RUN.TOLERANCE);
+    let X: Point | null;
+    let smoothly = false;
+    // The samples the join may be at: between the features' ends, and, beside
+    // a circle, back along either one while the outline stays on the other too.
+    let lo = p.b;
+    let hi = qa;
+    if (A.line && B.line) {
+      // Where the lines meet; for lines nearly in line, halfway between their ends.
+      X = intersectLines(A.line, B.line);
+      if (!X || dist(X, end) > FIT.CORNER_MOVE + gap) {
+        const e1 = lineProject(A.line, end);
+        const e2 = lineProject(B.line, cw.samples[mod(qa)]!);
+        X = { x: (e1.x + e2.x) / 2, y: (e1.y + e2.y) / 2 };
+      }
+    } else {
+      const offOf = (F: Feature, k: number) => Math.abs(F.line ? lineOffset(F.line, cw.samples[mod(k)]!) : circleOffset(F.circle!, cw.samples[mod(k)]!));
+      while (lo - 1 > p.a && offOf(B, lo - 1) <= tol(lo - 1)) lo--;
+      while (hi + 1 < q.b + (qa - q.a) && offOf(A, hi + 1) <= tol(hi + 1)) hi++;
+      const [L, C] = A.line ? [A.line, B.circle!] : B.line ? [B.line, A.circle!] : [null, null];
+      X = !L || !C ? intersectCircles(A.circle!, B.circle!, end) : intersectLineCircle(L, C, end);
+      if (L && C && !X && Math.abs(lineOffset(L, { x: C.cx, y: C.cy })) <= C.r + CIRCLE.TOLERANCE) {
+        X = lineProject(L, { x: C.cx, y: C.cy });
+        smoothly = true;
+      }
     }
+    if (!X) continue;
+    const corner = X;
+    let best = p.b;
+    for (let k = lo; k <= hi; k++) if (dist(cw.samples[mod(k)]!, corner) < dist(cw.samples[mod(best)]!, corner)) best = k;
+    if (dist(cw.samples[mod(best)]!, corner) > FIT.CORNER_MOVE) continue;
+    // Each feature's side of the corner, from where it lies 6 samples back to the corner.
+    const side = (F: Feature, k: number) => {
+      const e = F.line ? lineProject(F.line, cw.samples[mod(k)]!) : circleProject(F.circle!, cw.samples[mod(k)]!);
+      return (pt: Point) => (F.line ? toSegment(pt, e, corner) : offArc(F.circle!, e, corner, pt));
+    };
+    const offA = side(A, Math.min(p.b, best) - 6);
+    const offB = side(B, Math.max(qa, best) + 6);
+    // The outline between their ends, within the tolerance the features themselves keep.
+    let ok = true;
+    for (let k = p.b + 1; k < qa && ok; k++) if (Math.min(offA(cw.samples[mod(k)]!), offB(cw.samples[mod(k)]!)) > tol(k)) ok = false;
     if (!ok) continue;
     p.b = best;
     q.a = closed ? mod(best) : best;
     if (closed && q.a > q.b) q.b += n;
-    found.push(mod(best));
+    if (!smoothly) found.push(mod(best));
   }
   spans = spans.filter((sp) => sp.b > sp.a);
   const inSpan = (i: number) => spans.some((sp) => (closed ? [i, i + n].some((k) => k >= sp.a && k <= sp.b) : i >= sp.a && i <= sp.b));
@@ -323,6 +354,16 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
     const f = p.opens >= 0 && p.opens === q.closes ? spans[p.opens]!.f : -1;
     cw.pieces.push(f >= 0 ? { kind: 'feature', feature: f, line: features[f]!.line, circle: features[f]!.circle } : { kind: 'curve', feature: -1, line: null, circle: null });
   }
+}
+
+/** How far a point lies from the shorter arc of circle C from a to b (both on it). */
+function offArc(C: Circle, a: Point, b: Point, p: Point): number {
+  const c = { x: C.cx, y: C.cy };
+  const turn = (u: Point, v: Point) => Math.atan2(u.x * v.y - u.y * v.x, dot(u, v));
+  const ab = turn(sub(a, c), sub(b, c));
+  const ap = turn(sub(a, c), sub(p, c));
+  const onIt = Math.sign(ap) === Math.sign(ab) && Math.abs(ap) <= Math.abs(ab);
+  return onIt ? Math.abs(circleOffset(C, p)) : Math.min(dist(p, a), dist(p, b));
 }
 
 /** How far sample i lies from sample k round a closed chain of n, signed the short way. */
@@ -456,6 +497,7 @@ function arcFit(cw: ChainWork, idx: number[], betweenCorners: boolean): Circle |
  * A shape's arcs around one of its whole circles (a ring's outer edge round
  * its hole) are drawn about that circle's centre, where a circle there fits
  * them as an arc must; arcs round one centre share one radius where they can.
+ * So is a round part round it (Feature.part), on one circle across all its pieces.
  */
 export function concentricArcs(g: BoundaryGraph, work: ChainWork[], features: Feature[]): void {
   const circlesOf = new Map<number, Circle[]>();
@@ -467,20 +509,29 @@ export function concentricArcs(g: BoundaryGraph, work: ChainWork[], features: Fe
   });
   for (const [label, holes] of circlesOf) {
     for (const H of holes) {
-      const found: { piece: Piece; pts: Point[] }[] = [];
+      const found: { pieces: Piece[]; pts: Point[] }[] = [];
+      const parts = new Map<number, { pieces: Piece[]; pts: Point[]; fits: boolean }>();
       work.forEach((cw, c) => {
         const ch = g.chains[c]!;
         if ((ch.right !== label && ch.left !== label) || !cw.knots.length) return;
         cw.pieces.forEach((piece, i) => {
-          if (piece.kind !== 'arc' && piece.kind !== 'curve') return;
           const p = cw.knots[i]!;
           const q = cw.knots[(i + 1) % cw.knots.length]!;
-          if (!p.corner || !q.corner) return;
           const idx = between(cw, p, q);
+          if (piece.kind === 'feature' && features[piece.feature]!.part) {
+            const e = parts.get(piece.feature) ?? { pieces: [], pts: [], fits: true };
+            parts.set(piece.feature, e);
+            e.pieces.push(piece);
+            e.pts.push(...idx.map((k) => cw.samples[k]!));
+            e.fits &&= !!concentricFit(cw, idx, H);
+            return;
+          }
+          if ((piece.kind !== 'arc' && piece.kind !== 'curve') || !p.corner || !q.corner) return;
           const C = concentricFit(cw, idx, H);
-          if (C) found.push({ piece, pts: idx.map((k) => cw.samples[k]!) });
+          if (C) found.push({ pieces: [piece], pts: idx.map((k) => cw.samples[k]!) });
         });
       });
+      for (const e of parts.values()) if (e.fits) found.push(e);
       if (!found.length) continue;
       // One radius for all of them, where it still fits each.
       const all = found.flatMap((f) => f.pts);
@@ -489,8 +540,10 @@ export function concentricArcs(g: BoundaryGraph, work: ChainWork[], features: Fe
       const common = found.every((f) => f.pts.every((p) => Math.abs(circleOffset(shared, p)) <= CIRCLE.TOLERANCE));
       for (const f of found) {
         const r = common ? R : f.pts.reduce((a, p) => a + Math.hypot(p.x - H.cx, p.y - H.cy), 0) / f.pts.length;
-        f.piece.kind = 'arc';
-        f.piece.circle = { cx: H.cx, cy: H.cy, r };
+        for (const piece of f.pieces) {
+          if (piece.kind !== 'feature') piece.kind = 'arc';
+          piece.circle = { cx: H.cx, cy: H.cy, r };
+        }
       }
     }
   }
