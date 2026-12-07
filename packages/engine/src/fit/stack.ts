@@ -45,8 +45,28 @@ export const STACK = {
   HIDDEN_AT: [16, 32, 512, 2048],
   /** Label px added to that diagonal: how far the fit may draw an edge from the map's pixels, and half a pixel from a centre to its edge. */
   SLACK: 0.5,
-  /** Label px: a continuation's outline is drawn within this of its depth, or half the depth where that is less. */
+  /** Label px: where a hard limit sets a continuation's depth, or curves in its band would leave the shapes above (bandAt), its outline is drawn within this of that depth, or half the depth where that is less; its straight lines within this of their points. */
   TOLERANCE: 0.5,
+  /**
+   * Label px: how wide the band is that a continuation's curves run in,
+   * centred on its depth, where its share sets that depth with room under
+   * its hard limits for half the band (bandAt). Its depth is read off whole
+   * pixels, so it steps by up to a pixel's diagonal from one to the next:
+   * curves held within STACK.TOLERANCE of it follow those steps, one curve
+   * for every few. Where a hard limit sets the depth, a band under it shows
+   * more background at tab sizes and one past it shows the continuation at
+   * 2048 px, so there curves keep within STACK.TOLERANCE. 2 is a guess: the
+   * test logos' stacking checks pass at 2 px...
+   */
+  BAND: 2,
+  /**
+   * ...and the band reaches no shallower than a pixel at this size, px
+   * across the logo's longer side, or than its depth where that is less: at
+   * that size the measuring tools judge seams inside the logo, and a
+   * continuation covering less of the pixel a shared boundary passes through
+   * leaves background in it.
+   */
+  BAND_FLOOR_AT: 512,
   /**
    * Label px: along a straight run (#1's, a line of the fit), a continuation's
    * own outline keeps this far either side of the shared boundary, beyond
@@ -241,9 +261,13 @@ function room(r: Reach, k: number): number {
   const kind = r.kind[k]!;
   if (kind === 1) return 1;
   if (kind === 0) return -1;
+  return Math.min(r.share[k]! * (r.a[k]! + r.b[k]!) - r.a[k]!, hardRoom(r, k));
+}
+
+/** On a pixel of a shape above that hides the shape, how far it lies inside its limits that keep a continuation hidden and short (negative outside): the share aside. */
+function hardRoom(r: Reach, k: number): number {
   const a = r.a[k]!;
-  const b = r.b[k]!;
-  return Math.min(r.share[k]! * (a + b) - a, r.cap - a, b - marginAt(r, a));
+  return Math.min(r.cap - a, r.b[k]! - marginAt(r, a));
 }
 
 /** Label px between the points fittedEdges takes along each boundary. */
@@ -556,25 +580,28 @@ export interface RunPoint {
  * where the measuring tools read no anchor point on a straight run, as near
  * its ends, STACK.MIN_DEPTH), a closed outline (drawPiece). Where one would
  * cross the run or itself, leave the shapes above (keeping the margin it
- * keeps), or leave the shape on its way in, the depth there halves until it
- * doesn't, or is too little to draw.
+ * keeps), or leave the shape on its way in, its curves keep within
+ * STACK.TOLERANCE of the depths; where they would still, the depth there
+ * halves until it doesn't, or is too little to draw.
  */
 function runPieces(pts: RunPoint[], first: number, last: number, r: Reach): Contour[] {
   const n = pts.length;
   if (last - first < 2) return [];
   // Depths along the run and the stretches beside it, so they fall to none only where the shared boundary ends; drawn along the run itself, points first to last.
-  const all = runDepths(pts, r).depth;
+  const { depth: all, hard } = runDepths(pts, r);
   const depth = pts.map((_, k) => (k >= first && k <= last ? all[k]! : 0));
   // Where the measuring tools read no anchor point on a straight run, as near its ends, a continuation may be shallower than STACK.INSET.
   const least = (k: number) => (k >= first && k <= last && offRuns(r, pts[k]!.p) ? STACK.MIN_DEPTH : STACK.INSET);
   const out: Contour[] = [];
+  const tight = new Uint8Array(n);
   for (let i = Math.max(1, first); i < Math.min(n - 1, last + 1); i++) {
     if (depth[i]! < least(i)) continue;
     let j = i;
     while (j + 1 < n - 1 && depth[j + 1]! >= least(j + 1)) j++;
-    const piece = drawPiece(pts, depth, i, j, r, first, last);
+    const piece = drawPiece(pts, depth, hard, i, j, r, first, last, tight);
     if (typeof piece === 'number') {
-      shallower(depth, piece, i, j, least);
+      // Where its curves leave the shapes above, they keep within STACK.TOLERANCE of its depth there before it gives any depth up.
+      if (!tighten(tight, piece, i, j)) shallower(depth, piece, i, j, least);
       i -= 1;
       continue;
     }
@@ -595,10 +622,11 @@ function runPieces(pts: RunPoint[], first: number, last: number, r: Reach): Cont
  * on its right) redrawn to carry on under the shapes above: followed every
  * STACK.STEP px, at each point as deep along its normal as the shape may
  * reach, smoothed; where the depth is some, the fewest curves within
- * tolerance of those points, joined to the stretch where the depth falls to
- * none, as it does at its ends. Where those curves would cross the stretch
- * or leave the shapes above (keeping the margin they keep), the depth there
- * halves until they don't, or is none. Where a straight run's line (any
+ * bandAt's band round those points, joined to the stretch where the depth
+ * falls to none, as it does at its ends. Where those curves would cross the
+ * stretch or leave the shapes above (keeping the margin they keep), they
+ * keep within STACK.TOLERANCE of the points; where those would too, the
+ * depth there halves until they don't, or is none. Where a straight run's line (any
  * shape's) ends at one of its ends, an excursion leaves from that end
  * itself, or keeps enough of the stretch's own outline first that less than
  * LINE_SHARE of it lies along the line. Each continuation on its own (out
@@ -608,7 +636,7 @@ function offsetRun(run: ChainDrawing, r: Reach, pieces: Contour[]): ChainDrawing
   const pts = alongDrawing(run, STACK.STEP);
   const n = pts.length;
   if (n < 3) return run;
-  const { depth } = runDepths(pts, r);
+  const { depth, hard } = runDepths(pts, r);
   // Straight runs' lines (any shape's) through the stretch's ends.
   const through = (p: Point) => r.lines.filter((l) => nearLine(p, l) && Math.min(dist(p, l.a), dist(p, l.b)) < 0.5 + STACK.LINE_BAND);
   // Next to a straight run's line, the stretch keeps its own outline until less than LINE_SHARE of what it keeps lies along the line, so nothing it keeps reads as drawing the run.
@@ -628,17 +656,20 @@ function offsetRun(run: ChainDrawing, r: Reach, pieces: Contour[]): ChainDrawing
   const head = Math.max(0, ...atStart.map((l) => keepFrom(l, idx)));
   const tail = Math.max(0, ...atEnd.map((l) => keepFrom(l, idx.slice().reverse())));
   const segs: Segment[] = [];
+  const tight = new Uint8Array(n);
   let cur = 0;
   for (let i = 1; i < n - 1; i++) {
     if (depth[i]! < STACK.MIN_DEPTH) continue;
     let j = i;
     while (j + 1 < n - 1 && depth[j + 1]! >= STACK.MIN_DEPTH) j++;
-    // No sliver of the stretch's own outline is left before or after an excursion that starts or ends near its ends: within a pixel, or, next to a straight run's line, short enough to lie along it.
-    const from = i - 1 <= Math.max(2, head) ? 0 : i - 1;
+    // No sliver of the stretch's own outline is left before or after an excursion that starts or ends near its ends: within a pixel, or, next to a straight run's line, short enough to lie along it;
+    // nor between two excursions, which meet where the first ended.
+    const from = i - 1 - cur <= Math.max(2, cur ? 0 : head) ? cur : i - 1;
     const to = j + 1 >= n - 1 - Math.max(2, tail) ? n - 1 : j + 1;
-    const drawnHere = excursion(pts, depth, from, to, r, from === 0 ? atStart : [], to === n - 1 ? atEnd : []);
+    const drawnHere = excursion(pts, depth, hard, from, to, r, from === 0 ? atStart : [], to === n - 1 ? atEnd : [], tight);
     if (typeof drawnHere === 'number') {
-      shallower(depth, drawnHere, i, j, () => STACK.MIN_DEPTH);
+      // Where its curves leave the shapes above, they keep within STACK.TOLERANCE of its depth there before it gives any depth up.
+      if (!tighten(tight, drawnHere, i, j)) shallower(depth, drawnHere, i, j, () => STACK.MIN_DEPTH);
       i = from;
       continue;
     }
@@ -660,22 +691,22 @@ function offsetRun(run: ChainDrawing, r: Reach, pieces: Contour[]): ChainDrawing
 
 /**
  * The curves of one excursion off a stretch, from its point `from` to its
- * point `to`, through the points between at their depth; where they would
- * cross the stretch or leave the shapes above, the stretch's point nearest
- * that.
+ * point `to`, within bandAt's band round the depths of the points between
+ * (within STACK.TOLERANCE of them at those `tight`); where they would cross
+ * the stretch or leave the shapes above, the stretch's point nearest that.
  */
-function excursion(pts: RunPoint[], depth: number[], from: number, to: number, r: Reach, linesAtStart: Line2[], linesAtEnd: Line2[]): Segment[] | number {
+function excursion(pts: RunPoint[], depth: number[], hard: number[], from: number, to: number, r: Reach, linesAtStart: Line2[], linesAtEnd: Line2[], tight: Uint8Array): Segment[] | number {
   const off: Point[] = [];
   const tol: number[] = [];
   let last = pts[from]!.p;
   for (let k = from + 1; k < to; k++) {
     const q = pts[k]!;
-    const d = depth[k]!;
-    const c = { x: q.p.x + q.n.x * d, y: q.p.y + q.n.y * d };
+    const at = bandAt(r, depth[k]!, hard[k]!, 0, !!tight[k]);
+    const c = { x: q.p.x + q.n.x * at.at, y: q.p.y + q.n.y * at.at };
     // Where the stretch turns away from the shapes above, the offsets fold back: leave those out.
     if (off.length && (c.x - last.x) * q.t.x + (c.y - last.y) * q.t.y <= 0) continue;
     off.push(c);
-    tol.push(Math.max(0.25, Math.min(STACK.TOLERANCE, d / 2)));
+    tol.push(at.tol);
     last = c;
   }
   // From an end a straight run's line passes through, it crosses that line's band straight, so no curve lies along the run.
@@ -715,6 +746,35 @@ function shallower(depth: number[], at: number, i: number, j: number, least: (k:
 }
 
 
+/**
+ * Marks the points of i to j within 4 px of point `at` (moved into i to j)
+ * as `tight`, so curves are drawn there within STACK.TOLERANCE of their
+ * depth, as shallower halves them; false where that point already was.
+ */
+function tighten(tight: Uint8Array, at: number, i: number, j: number): boolean {
+  const c = Math.min(Math.max(at, i), j);
+  if (tight[c]) return false;
+  for (let k = Math.max(i, c - 8); k <= Math.min(j, c + 8); k++) tight[k] = 1;
+  return true;
+}
+
+/**
+ * Where a continuation of shape `r.label` runs at a point it may reach
+ * `depth` deep, and `hard` deep for its hard limits alone, no shallower than
+ * `least`: how deep its curves aim and how far either side of that they may
+ * be drawn. Where its share sets its depth with room under `hard` for half a
+ * band, they run in a band STACK.BAND px wide centred on its depth
+ * (STACK.BAND_FLOOR_AT); elsewhere, or `tight`, within STACK.TOLERANCE of
+ * its depth, or half the depth where that is less, at least a quarter of a
+ * pixel.
+ */
+function bandAt(r: Reach, depth: number, hard: number, least: number, tight: boolean): { at: number; tol: number } {
+  const hi = depth + STACK.BAND / 2;
+  if (tight || hi > hard) return { at: depth, tol: Math.max(0.25, Math.min(STACK.TOLERANCE, depth / 2)) };
+  const lo = Math.max(least, depth - STACK.BAND / 2, Math.min(depth, r.longer / STACK.BAND_FLOOR_AT));
+  return { at: (lo + hi) / 2, tol: (hi - lo) / 2 };
+}
+
 /** Next to a straight run's line, at most this share of what a stretch keeps of its own outline lies along it: the measuring tools count a segment as drawing a run when half of it does. */
 const LINE_SHARE = 0.45;
 
@@ -724,24 +784,27 @@ const LEAD = 8;
 /**
  * One continuation's closed outline along a straight run, for run points i
  * to j: from a point STACK.INSET inside the shape near i, straight across
- * the run to i's depth, the fewest curves within tolerance through the
- * depths to j's (straight lines where they come within STACK.INSET of the
- * run, as they may near its ends), straight back across to a point
- * STACK.INSET inside near j, and back along the run that far inside it. Its
- * points either side of the run lie more than the 2 px band from it, except
- * where the measuring tools read no anchor point there. Null when the shape
- * has no room inside; where it would cross the run or itself, leave the
- * shapes above or the shape, or pass a far edge of theirs too near
- * (lineClear), the run point nearest that.
+ * the run to i's depth, the fewest curves within bandAt's band round the
+ * depths to j's (within STACK.TOLERANCE of them at those `tight`; straight
+ * lines where they come within STACK.INSET of the run, as they may near its
+ * ends), straight back across to a point STACK.INSET inside near j, and
+ * back along the run that far inside it. Its points either side of the run
+ * lie more than the 2 px band from it, except where the measuring tools
+ * read no anchor point there. Null when the shape has no room inside; where
+ * it would cross the run or itself, leave the shapes above or the shape, or
+ * pass a far edge of theirs too near (lineClear), the run point nearest
+ * that.
  */
 function drawPiece(
   pts: RunPoint[],
   depth: number[],
+  hard: number[],
   i: number,
   j: number,
   r: Reach,
   coreFirst: number,
   coreLast: number,
+  tight: Uint8Array,
 ): Contour | null | number | { hard: number } {
   const c = STACK.INSET;
   const at = (k: number, d: number): Point => ({ x: pts[k]!.p.x - pts[k]!.n.x * d, y: pts[k]!.p.y - pts[k]!.n.y * d });
@@ -780,13 +843,16 @@ function drawPiece(
   while (p0 < off.length && depth[offK[p0]!]! < c) p0++;
   let p1 = off.length - 1;
   while (p1 >= p0 && depth[offK[p1]!]! < c) p1--;
+  // Where its curves aim, and how far either side of that they may be drawn (bandAt), no shallower than the run's band.
+  const bands = offK.map((k) => bandAt(r, depth[k]!, hard[k]!, c, !!tight[k]));
+  const aim = offK.map((k, m) => ({ x: pts[k]!.p.x + pts[k]!.n.x * bands[m]!.at, y: pts[k]!.p.y + pts[k]!.n.y * bands[m]!.at }));
   const lines = (from: number, to: number): Segment[] => simplify(off.slice(from, to + 1), STACK.TOLERANCE).slice(1).map((to) => ({ kind: 'line', to }));
   const outer: Segment[] =
     p0 > p1
       ? lines(0, off.length - 1)
       : [
           ...lines(0, p0),
-          ...(p1 > p0 ? fitGap(off.slice(p0 + 1, p1), Array(Math.max(0, p1 - p0 - 1)).fill(STACK.TOLERANCE), off[p0]!, off[p1]!, null, null) : []),
+          ...(p1 > p0 ? fitGap(aim.slice(p0 + 1, p1), bands.slice(p0 + 1, p1).map((b) => b.tol), off[p0]!, off[p1]!, null, null) : []),
           ...lines(p1, off.length - 1),
         ];
   // Where the way in or out leaves the shapes or the shape, a shorter one; elsewhere, the run point nearest where it leaves.
@@ -1030,12 +1096,20 @@ function nearLine(p: Point, l: { a: Point; b: Point }): boolean {
   return Math.abs(((p.x - l.a.x) * dy - (p.y - l.a.y) * dx) / len) <= STACK.LINE_BAND;
 }
 
-/** How deep the shape may reach from each point of a run along its normal (raw), and that smoothed over 2 px either way, never deeper than it may reach there. */
-function runDepths(pts: RunPoint[], r: Reach): { raw: number[]; depth: number[] } {
+/**
+ * How deep the shape may reach from each point of a run along its normal,
+ * smoothed over 2 px either way, never deeper than it may reach there
+ * (`depth`); and as deep as its hard limits alone allow, smoothed the same
+ * way (`hard`), never shallower than `depth`.
+ */
+function runDepths(pts: RunPoint[], r: Reach): { depth: number[]; hard: number[] } {
   const n = pts.length;
-  const raw = pts.map((q, i) => (i === 0 || i === n - 1 ? 0 : depthAlong(q.p, q.n, r)));
-  const avg = slide(raw, 4, (w) => w.reduce((s, v) => s + v, 0) / w.length);
-  return { raw, depth: avg.map((v, i) => (i === 0 || i === n - 1 ? 0 : Math.min(v, raw[i]!))) };
+  const raw = pts.map((q, i) => (i === 0 || i === n - 1 ? { depth: 0, hard: 0 } : depthAlong(q.p, q.n, r)));
+  const smoothed = (v: number[]) => {
+    const avg = slide(v, 4, (w) => w.reduce((s, x) => s + x, 0) / w.length);
+    return avg.map((x, i) => (i === 0 || i === n - 1 ? 0 : Math.min(x, v[i]!)));
+  };
+  return { depth: smoothed(raw.map((d) => d.depth)), hard: smoothed(raw.map((d) => d.hard)) };
 }
 
 /** The points every STACK.STEP px along each stretch of the runs of boundaries shape `r.label` shares with shapes above it, and whether it lies along a straight run. */
@@ -1054,7 +1128,7 @@ export function carriedPixels(r: Reach, runs: { pts: RunPoint[]; straight: boole
   for (const { pts, straight } of runs) {
     const n = pts.length;
     if (n < 3) continue;
-    const { depth } = runDepths(pts, r);
+    const { depth, hard } = runDepths(pts, r);
     const least = straight ? STACK.INSET : STACK.MIN_DEPTH;
     const lead = straight ? LEAD : 1;
     for (let i = 1; i < n - 1; i++) {
@@ -1064,7 +1138,10 @@ export function carriedPixels(r: Reach, runs: { pts: RunPoint[]; straight: boole
       const s = Math.max(0, i - lead);
       const e = Math.min(n - 1, j + lead);
       const poly: Point[] = [pts[s]!.p];
-      for (let k = i; k <= j; k++) poly.push({ x: pts[k]!.p.x + pts[k]!.n.x * depth[k]!, y: pts[k]!.p.y + pts[k]!.n.y * depth[k]! });
+      for (let k = i; k <= j; k++) {
+        const at = bandAt(r, depth[k]!, hard[k]!, straight ? STACK.INSET : 0, false).at;
+        poly.push({ x: pts[k]!.p.x + pts[k]!.n.x * at, y: pts[k]!.p.y + pts[k]!.n.y * at });
+      }
       for (let k = e; k >= s; k--) poly.push(pts[k]!.p);
       fillPolygon(poly, r, out);
       i = j;
@@ -1102,10 +1179,16 @@ function fillPolygon(poly: Point[], r: Reach, out: Uint8Array): void {
   }
 }
 
-/** How far from p along unit normal nrm the shape may reach: until `room` turns negative, or nothing if the normal doesn't lead onto a shape above. */
-function depthAlong(p: Point, nrm: Point, r: Reach): number {
+/**
+ * How far from p along unit normal nrm the shape may reach (`depth`): until
+ * `room` turns negative; and how far its hard limits alone allow (`hard`):
+ * until hardRoom does. Both nothing if the normal doesn't lead onto a shape
+ * above.
+ */
+function depthAlong(p: Point, nrm: Point, r: Reach): { depth: number; hard: number } {
   const step = 0.25;
   let entered = false;
+  let depth = -1;
   let last = 0;
   for (let s = step; s <= r.cap + 2; s += step) {
     const q = { x: p.x + nrm.x * s, y: p.y + nrm.y * s };
@@ -1113,14 +1196,17 @@ function depthAlong(p: Point, nrm: Point, r: Reach): number {
     if (!entered) {
       // The fit lies within a couple of pixels of the map's edge: it may start on the shape's own pixels.
       if (k === 1 && s < 3) continue;
-      if (k !== 2) return 0;
+      if (k !== 2) return { depth: 0, hard: 0 };
       entered = true;
     }
     // Out to the far edge of the last pixel it may cover.
-    if (k !== 2 || room(r, (Math.floor(q.y) - r.y0) * r.w + Math.floor(q.x) - r.x0) < 0) return last;
+    if (k !== 2) break;
+    const px = (Math.floor(q.y) - r.y0) * r.w + Math.floor(q.x) - r.x0;
+    if (depth < 0 && room(r, px) < 0) depth = last;
+    if (hardRoom(r, px) < 0) break;
     last = s;
   }
-  return last;
+  return { depth: depth < 0 ? last : depth, hard: last };
 }
 
 /** `f` of each window of values within `half` either side. */
