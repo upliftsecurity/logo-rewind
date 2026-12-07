@@ -218,6 +218,7 @@ function edgeCircles(view: FitView, corners: ReadonlySet<FoundPiece>, bands: rea
         constraints: [{ kind: 'circle', pieces: e.pieces.map((p) => p.ref) }],
         shapes,
         off: e.off,
+        circles: [e.C],
         description: `${cap(e.owners.length === 1 ? `the edge of shape ${e.owners[0]}` : whose)} lies within ${px(e.off)} of a circle: make it one exact circle?`,
         label: `Made ${whose} one circle`,
       });
@@ -238,6 +239,7 @@ function edgeCircles(view: FitView, corners: ReadonlySet<FoundPiece>, bands: rea
       ],
       shapes,
       off,
+      circles: ring.radii.map((r) => ({ cx: ring.cx, cy: ring.cy, r })),
       description: `Both edges of shape ${shape}'s ring lie within ${px(off)} of two circles of one centre: make them exact circles, the ring keeping its width?`,
       label: `Made shape ${shape}'s ring two circles of one centre`,
     });

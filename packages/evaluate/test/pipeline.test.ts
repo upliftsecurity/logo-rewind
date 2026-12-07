@@ -2,17 +2,20 @@
 // automatic target scored, another tool's SVG in the image's pixels scored the
 // same way, and the owner's material written. Kansei's wordmark K comes out of
 // separation in two pieces without the correction the fixtures' tests make,
-// which the check against the notes reports.
+// which the check against the notes reports. On a made-up logo, a noted
+// circle drawn a little out of round counts where v1 offers to make it one
+// exact circle.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SOURCE_LAYER_ID, documentToSvg, invert, multiply, transformGeometry, withoutGlows, type ImageLayer, type LogoDocument, type Matrix } from '@logo-rewind/engine';
+import { SOURCE_LAYER_ID, documentToSvg, findSuggestions, invert, multiply, transformGeometry, withoutGlows, type ImageLayer, type LogoDocument, type Matrix } from '@logo-rewind/engine';
 import { loadFixture } from '@logo-rewind/fixtures/node';
 import { labelAt } from '@logo-rewind/fixtures';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { V1_STEPS, colourJudgedLabels, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, type EvaluationManifest } from '../src/index.ts';
 import { placeResult, watermarkEffect, watermarkShapes } from '../src/index.ts';
+import { contours, drawOriginal, logo, polar, shape, solid } from './helpers.ts';
 
 const rasterizer = new NodeRasterizer();
 const tracer = loadTracer();
@@ -101,7 +104,7 @@ describe('the evaluation on a test logo', { timeout: 900_000 }, () => {
     const v1 = await scored;
     const placed = placeResult(inImagePixels(run.after.repaint), run.after.separate);
     expect(placed.backgroundShapes).toEqual([]);
-    const other = await score(placed.document, prepared, rasterizer, tracer, placed.backgroundShapes);
+    const other = await score(placed.document, prepared, rasterizer, tracer, { uncounted: placed.backgroundShapes });
     expect(other.report.points.total).toBe(v1.report.points.total);
     expect(other.report.overlay.edges.within2Share).toBeCloseTo(v1.report.overlay.edges.within2Share, 3);
     expect(other.report.overlay.falseEdges.share).toBeCloseTo(v1.report.overlay.falseEdges.share, 3);
@@ -121,7 +124,7 @@ describe('the evaluation on a test logo', { timeout: 900_000 }, () => {
     const grey = { r: 127, g: 127, b: 127 };
     const letters = watermarkShapes(placed.document, grey);
     expect(letters).toHaveLength(1);
-    const other = await score(placed.document, prepared, rasterizer, tracer, placed.backgroundShapes);
+    const other = await score(placed.document, prepared, rasterizer, tracer, { uncounted: placed.backgroundShapes });
     const w = await watermarkEffect(placed.document, letters, grey, other, rasterizer);
     expect(w).toMatchObject({ color: grey, letters: 1 });
     expect(other.report.points.total).toBe(v1.report.points.total + w.letterPoints);
@@ -149,5 +152,78 @@ describe('the evaluation on a test logo', { timeout: 900_000 }, () => {
     expect(new Set(views.map((v) => v.size))).toEqual(new Set([16, 32]));
     for (const v of views) expect(existsSync(join(out, 'small-sizes', v.file))).toBe(true);
     expect(readFileSync(join(out, 'small-sizes', 'index.html'), 'utf8')).toContain('readable at 16 px and at 32 px');
+  });
+});
+
+describe('a noted circle drawn a little out of round, on a made-up logo', { timeout: 300_000 }, () => {
+  // Four discs on white, 1254 px square as the held-out logos are, each noted as a circle: one exact; one out of
+  // round, an oval's swing of 3 px with a 1 px three-lobed wobble on it; a ring whose two edges are out of round so;
+  // and one drawn 21% longer than high, an ellipse rather than a circle.
+  const wobbly = (r: number, swing: number, lobe: number) => (a: number) => r + swing * Math.cos(2 * a + 0.4) + lobe * Math.sin(3 * a);
+  const S = 1254;
+  const drawn = logo(S, [
+    shape('exact', 1, { kind: 'circle', cx: 290, cy: 290, r: 170 }, solid(30, 60, 200)),
+    shape('lopsided', 2, contours(polar(960, 290, wobbly(170, 3, 1))), solid(200, 40, 40)),
+    shape('ring', 3, contours(polar(290, 960, wobbly(170, 2.6, 1.2)), polar(290, 960, wobbly(120, 2.6, 1.2))), solid(30, 150, 60)),
+    shape('oval', 4, contours(polar(960, 960, (a) => 1 / Math.hypot(Math.cos(a) / 170, Math.sin(a) / 140))), solid(230, 140, 20)),
+  ]);
+  const noted = (id: string, x: number, y: number) => ({ id, paint: 'solid' as const, description: `The ${id} disc.`, points: [[x, y] as [number, number]] });
+  const notes: EvaluationManifest = {
+    id: 'made-up-rounds',
+    width: S,
+    height: S,
+    background: '#ffffff',
+    shapes: [noted('exact', 290, 290), noted('lopsided', 960, 290), noted('ring', 290, 815), noted('oval', 960, 960)],
+    sharedGlows: [],
+    hasLettering: false,
+    relationships: [],
+    traits: [],
+    smallSizeProblems: null,
+    circles: [
+      { id: 'exact', shape: 'exact', description: 'A disc.', centre: [290, 290], radius: 170 },
+      { id: 'lopsided', shape: 'lopsided', description: 'A disc, drawn a little out of round.', centre: [960, 290], radius: 170 },
+      { id: 'ring-outer', shape: 'ring', description: "The ring's outer edge, drawn a little out of round.", centre: [290, 960], radius: 170 },
+      { id: 'ring-inner', shape: 'ring', description: "The ring's inner edge, drawn a little out of round.", centre: [290, 960], radius: 120 },
+      { id: 'oval', shape: 'oval', description: 'A disc, drawn 21% longer than high.', centre: [960, 960], radius: 155 },
+    ],
+  };
+  const made = (async () => {
+    const v1 = runV1((await drawOriginal(drawn)).image, notes.id, tracer);
+    return { result: v1.after.repaint, separated: v1.after.separate, suggestions: findSuggestions(v1.after.repaint) };
+  })();
+
+  it('counts one as met where v1 offers to make its edge, or its ring, exact circles, and the scorecard says which', async () => {
+    const { result, separated, suggestions } = await made;
+    const s = await score(result, prepare({ separated, manifest: notes }), rasterizer, tracer, { suggestions });
+    expect(s.notedCircles.map((c) => [c.id, c.status, c.pass])).toEqual([
+      ['exact', 'found-on-map', true],
+      ['lopsided', 'offered', true],
+      ['ring-outer', 'offered', true],
+      ['ring-inner', 'offered', true],
+      // v1 draws it as an ellipse, and offers no circle for it: it stays a gap.
+      ['oval', 'not-found', null],
+    ]);
+    const [, lopsided, outer, inner] = s.notedCircles;
+    expect(lopsided!.suggestion!.id).toMatch(/^edge-/);
+    // One suggestion makes both of the ring's edges circles of one centre.
+    expect(outer!.suggestion!.id).toMatch(/^ring-/);
+    expect(inner!.suggestion).toEqual(outer!.suggestion);
+    // Further off a circle than #1's 2 px, which is why neither the map nor the original's edges find them.
+    for (const c of [lopsided!, outer!]) expect(c.suggestion!.off).toBeGreaterThan(2);
+    expect(s.verdicts.realGeometry).toBe(false);
+    expect(summaryTable([{ id: notes.id, tool: 'v1', score: s }])).toContain('1 of 5 noted circles found and drawn with arcs, 3 offered as one exact circle');
+    const card = detail({ id: notes.id, tool: 'v1', score: s });
+    expect(card).toContain(`lopsided offered as one exact circle: no outline there lies within 2 px of a circle, whole or as a round part, and v1 offers to make its edge one, which lies within ${lopsided!.suggestion!.off.toFixed(1)} px of it (suggestion ${lopsided!.suggestion!.id})`);
+    expect(card).toContain('oval **not found**: no outline there lies within 2 px of a circle, whole or as a round part, and v1 offers no exact circle for it');
+  });
+
+  it('meets the real-geometry target by those offers, and misses it without them', async () => {
+    const { result, separated, suggestions } = await made;
+    const prepared = prepare({ separated, manifest: { ...notes, circles: notes.circles.filter((c) => c.id !== 'oval') } });
+    const offered = await score(result, prepared, rasterizer, tracer, { suggestions });
+    const none = await score(result, prepared, rasterizer, tracer);
+    expect(offered.verdicts.realGeometry).toBe(true);
+    expect(none.verdicts.realGeometry).toBe(false);
+    expect(none.notedCircles.map((c) => c.status)).toEqual(['found-on-map', 'not-found', 'not-found', 'not-found']);
   });
 });

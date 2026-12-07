@@ -37,6 +37,20 @@ export function rect(x: number, y: number, width: number, height: number): Geome
   return { kind: 'rect', x, y, width, height, rotation: 0 };
 }
 
+/** An outline round (cx, cy), `rho(a)` from it at angle a, drawn with `n` sides, as one contour of a path. */
+export function polar(cx: number, cy: number, rho: (a: number) => number, n = 720) {
+  const at = (k: number): Point => {
+    const a = (2 * Math.PI * k) / n;
+    return { x: cx + rho(a) * Math.cos(a), y: cy + rho(a) * Math.sin(a) };
+  };
+  return { start: at(0), segments: Array.from({ length: n - 1 }, (_, k) => ({ kind: 'line' as const, to: at(k + 1) })), closed: true };
+}
+
+/** Contours filled even-odd as one shape. */
+export function contours(...cs: ReturnType<typeof polar>[]): Geometry {
+  return { kind: 'path', fillRule: 'evenodd', contours: cs };
+}
+
 /** A circle with `n` sides, or exact (arcs) when `n` is 0, as one contour of a path. */
 function round(cx: number, cy: number, r: number, n: number) {
   if (n === 0) {
@@ -49,8 +63,7 @@ function round(cx: number, cy: number, r: number, n: number) {
       closed: true,
     };
   }
-  const at = (k: number): Point => ({ x: cx + r * Math.cos((2 * Math.PI * k) / n), y: cy + r * Math.sin((2 * Math.PI * k) / n) });
-  return { start: at(0), segments: Array.from({ length: n - 1 }, (_, k) => ({ kind: 'line' as const, to: at(k + 1) })), closed: true };
+  return polar(cx, cy, () => r, n);
 }
 
 /** A ring (annulus) filled even-odd: exact, or its two circles drawn as `n`-sided polygons. */
