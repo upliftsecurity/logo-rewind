@@ -46,6 +46,7 @@ function run(k: number, layout: Partial<ShieldLayout>, out: string) {
   const why: string[] = [];
   (globalThis as any).__cross = (m: string) => ((globalThis as any).__lastCross = m);
   (globalThis as any).__why = (t: string, a: number, b: number, r: string) => why.push(`${Math.min(a, b)}-${Math.max(a, b)}|${t}|${r}`);
+  (globalThis as any).__jlog = (r: any) => why.push(`${Math.min(r.a, r.b)}-${Math.max(r.a, r.b)}|band|J ${r.type} ${r.ok ? 'OK' : 'NO'} ${r.why} pa=${r.pa} pb=${r.pb} ea=${r.ea} eb=${r.eb} ${r.j3 ?? ''} ${r.width ?? ''} ${r.course ?? ''} ${r.bridge ?? ''} ${r.sides ?? ''}`);
   const joined = joinPieces(lab, cleaned, W, H, SEGMENT.MIN_REGION * W * H);
   (globalThis as any).__why = undefined;
   // Post label of each cleaned piece.

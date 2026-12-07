@@ -36,7 +36,10 @@ import { labToRgb } from './color.ts';
 import { SEPARATE_FRAME, boxesInFrame, cropToLogo, cropTransparent, standInBackground, type Crop } from './crop.ts';
 import { findEffects } from './effects.ts';
 import { findGlows, glowField, glowLayer, type FoundGlow } from './glow.ts';
-import { flatColours, joinPieces } from './join.ts';
+import { flatColours, joinPieces as mainJoinPieces } from './join.ts';
+// Scratch switch (reference branch only): LR_JOIN_PROTO=1 runs the scratch join copy.
+const protoJoin = process.env.LR_JOIN_PROTO ? await import('../../test/scratch-join-dbg.ts') : null;
+const joinPieces: typeof mainJoinPieces = protoJoin ? protoJoin.joinPieces : mainJoinPieces;
 import { matteShapes, nearHardEdges, outlineMarks } from './matte.ts';
 import { shadingOrder } from './order.ts';
 import { fitPaint, type PaintGlow, type PaintMatte } from './paint.ts';

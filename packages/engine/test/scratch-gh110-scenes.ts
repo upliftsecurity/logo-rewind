@@ -1,7 +1,7 @@
 // Scratch probe for #110, not for merge: draws a made-up scene of yellow pieces and counts the yellow
 // shapes main's join and the band-join prototype (scratch-join-dbg.ts) leave.
 // Run from the repository root: node --no-osr-from-maglev packages/engine/test/scratch-gh110-scenes.ts <scene>
-// with GH110_BAND=1 GH110_EDGE=1 GH110_FLANK=surround (or GH110_FLANK=both, with GH110_FLANKAT=1 for one fixed
+// with LR_J=j2 or LR_J=j3 (the joining model in scratch-jmodel.ts) or GH110_FLANK=surround, each with GH110_BAND=1 GH110_EDGE=1 (or GH110_FLANK=both, with GH110_FLANKAT=1 for one fixed
 // distance); SHOWWHY=1 prints the band join's reasons.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +98,13 @@ if (scene === 'bars-on-banner') { // two collinear yellow bars on a navy panel
 } else if (scene === 'windows') { // a navy building with a 3 x 3 grid of lit yellow windows
   ctx.fillStyle = N; ctx.fillRect(250, 150, 500, 750);
   ctx.fillStyle = Y; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) ctx.fillRect(310 + c * 150, 230 + r * 200, 80, 120);
+} else if (scene === 'white-margin-squares') { // squares each in an 8 px white margin cut out of a navy panel
+  ctx.fillStyle = N; ctx.fillRect(100, 380, 800, 240);
+  for (let k = 0; k < 4; k++) { ctx.fillStyle = '#ffffff'; ctx.fillRect(162 + k * 180, 442, 116, 116); ctx.fillStyle = Y; ctx.fillRect(170 + k * 180, 450, 100, 100); }
+} else if (scene === 'white-margin-bars') { // two collinear bars, each in a 6 px white margin cut out of a navy panel
+  ctx.fillStyle = N; ctx.fillRect(100, 380, 800, 240);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(154, 474, 332, 52); ctx.fillRect(534, 474, 312, 52);
+  ctx.fillStyle = Y; ctx.fillRect(160, 480, 320, 40); ctx.fillRect(540, 480, 300, 40);
 } else if (scene === 'text-on-banner') {
   ctx.fillStyle = N; ctx.fillRect(60, 360, 880, 280);
   ctx.fillStyle = Y; ctx.font = 'bold 200px sans-serif'; ctx.textBaseline = 'middle'; ctx.fillText(process.argv[3] ?? 'TITLE', 110, 505);

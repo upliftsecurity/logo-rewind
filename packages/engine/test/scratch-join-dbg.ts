@@ -26,6 +26,7 @@
 // two (the band drawn see-through over it), those pixels are the band.
 import { deltaE2000 } from '../src/measure/color-math.ts';
 import { components, distanceTransform, erode } from '../src/measure/raster-ops.ts';
+import { makeJModel, type Accept } from './scratch-jmodel.ts';
 
 const WHY = (t: string, a: number, b: number, r: string) => (globalThis as any).__why?.(t, a, b, r);
 export const JOIN = {
@@ -832,6 +833,8 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
     return Math.abs(middle(e, u) - middle(f, u)) <= JOIN.LATERAL * wd + 0.1 * L;
   };
   const linedUp: LinedUp = (A, B, wd) => onLine(A, B, wd) && onLine(B, A, wd);
+  const JM_MODE = process.env.LR_J ?? '';
+  const jm = JM_MODE ? makeJModel({ labels, W, H, P, px, same, holesOf, crosses, mode: JM_MODE, lab, seen: (pix: number, over: number, under: number) => mixed([lab[pix * 3]!, lab[pix * 3 + 1]!, lab[pix * 3 + 2]!], P.get(over)!.lab, P.get(under)!.lab).mixed }) : null;
 
   const ends = [...P.values()].flatMap((p) => p.ends);
   const joins: Join[] = [];
@@ -858,6 +861,7 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
           if (j.ok) { j.ok = crosses(j.mainOccluder!, [(A.p[0] + B.p[0]) / 2, (A.p[1] + B.p[1]) / 2], [v[0] / L, v[1] / L], wd); if (!j.ok) WHY('straight', A.piece, B.piece, 'crosses ' + (globalThis as any).__lastCross); }
           if (j.ok) { j.ok = linedUp(A, B, wd); if (!j.ok) WHY('straight', A.piece, B.piece, 'linedUp'); }
           if (j.ok) WHY('straight', A.piece, B.piece, 'OK');
+          if (jm) j.ok = jm.accept('straight', A, B, [A.p, B.p], A.d, B.d, () => linedUp(A, B, wd));
           joins.push({ type: 'straight', a: A, b: B, ok: j.ok, occluders: j.occluders });
           continue;
         }
@@ -878,6 +882,7 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
             if (!j.ok) WHY('corner', A.piece, B.piece, 'judge');
             if (Math.min(hidden(cov, A, tA), hidden(cov, B, tB)) < JOIN.HIDDEN) { j.ok = false; WHY('corner', A.piece, B.piece, `hidden ${hidden(cov, A, tA).toFixed(2)} ${hidden(cov, B, tB).toFixed(2)}`); }
             if (j.ok) WHY('corner', A.piece, B.piece, 'OK');
+            if (jm) j.ok = jm.accept('corner', A, B, [A.p, X, B.p], A.d, B.d, () => true);
             joins.push({ type: 'corner', a: A, b: B, ok: j.ok, occluders: j.occluders });
             if (j.ok) continue;
           }
@@ -890,6 +895,27 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
       ] as [End, End][]) {
         const c = E.circle;
         if (!c || c.rms > JOIN.ARC_FIT * wd || c.R < 3 * wd || c.R > 3000) { WHY('arc', E.piece, F.piece, `fit ${c ? c.rms.toFixed(1) + ' R' + c.R.toFixed(0) : 'none'} lim ${(JOIN.ARC_FIT * wd).toFixed(1)}`); continue; }
+        if (jm && JM_MODE === 'j3') {
+          // J3 replaces the direction test; the radial test stays, so the bridge along E's circle reaches F.
+          if (Math.abs(Math.hypot(F.p[0] - c.cx, F.p[1] - c.cy) - c.R) > JOIN.ARC_RADIAL * wd) continue;
+          const aE = Math.atan2(E.p[1] - c.cy, E.p[0] - c.cx);
+          const aF = Math.atan2(F.p[1] - c.cy, F.p[0] - c.cx);
+          const sense = -Math.sin(aE) * E.d[0] + Math.cos(aE) * E.d[1] >= 0 ? 1 : -1;
+          let sweep = sense * (aF - aE);
+          while (sweep < 0) sweep += 2 * Math.PI;
+          while (sweep >= 2 * Math.PI) sweep -= 2 * Math.PI;
+          if (deg(sweep) > JOIN.ARC_SWEEP) continue;
+          const pts: Vec[] = [];
+          for (let s = 0; s <= 40; s++) {
+            const t = aE + (sense * sweep * s) / 40;
+            pts.push([c.cx + c.R * Math.cos(t), c.cy + c.R * Math.sin(t)]);
+          }
+          pts[0] = E.p;
+          pts.push(F.p);
+          const ok = jm.accept('arc', E, F, pts, E.d, F.d, () => true);
+          joins.push({ type: 'arc', a: E, b: F, ok, occluders: judge(A, B, pts).occluders });
+          break;
+        }
         if (Math.abs(Math.hypot(F.p[0] - c.cx, F.p[1] - c.cy) - c.R) > JOIN.ARC_RADIAL * wd) { WHY('arc', E.piece, F.piece, `radial ${(Math.hypot(F.p[0] - c.cx, F.p[1] - c.cy) - c.R).toFixed(0)}`); continue; }
         // The sweep from E to F in E's direction, and the tangent at F.
         const aE = Math.atan2(E.p[1] - c.cy, E.p[0] - c.cx);
@@ -908,14 +934,15 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
         }
         const j = judge(A, B, pts);
         WHY('arc', E.piece, F.piece, j.ok ? 'OK' : 'judge');
+        if (jm) j.ok = jm.accept('arc', E, F, pts.concat([F.p]), E.d, F.d, () => true);
         joins.push({ type: 'arc', a: E, b: F, ok: j.ok, occluders: j.occluders });
         break;
       }
     }
   }
-  joins.push(...stubJoins(W, P, px, ends, same, judge, crosses, linedUp));
-  joins.push(...cutFaces(labels, W, H, P, px, same, crosses, linedUp));
-  if (process.env.GH110_BAND) joins.push(...bandJoins(labels, W, H, P, px, same));
+  joins.push(...stubJoins(W, P, px, ends, same, judge, crosses, linedUp, jm?.accept));
+  joins.push(...cutFaces(labels, W, H, P, px, same, crosses, linedUp, jm?.accept));
+  if (process.env.GH110_BAND) joins.push(...bandJoins(labels, W, H, P, px, same, jm?.accept));
   return { pieces: P, joins };
 }
 
@@ -935,6 +962,7 @@ function stubJoins(
   judge: (A: End, B: End, pts: Vec[]) => Judged,
   crosses: Crosses,
   linedUp: LinedUp,
+  accept?: Accept,
 ): Join[] {
   const out: Join[] = [];
   for (const B of P.values()) {
@@ -983,6 +1011,7 @@ function stubJoins(
       if (j.ok) { j.ok = crosses(j.mainOccluder!, [(A.p[0] + Bend.p[0]) / 2, (A.p[1] + Bend.p[1]) / 2], A.d, wd); if (!j.ok) WHY('stub', A.piece, bid, 'crosses ' + (globalThis as any).__lastCross); }
       if (j.ok) { j.ok = linedUp(A, Bend, wd); if (!j.ok) WHY('stub', A.piece, bid, 'linedUp'); }
       if (j.ok) WHY('stub', A.piece, bid, 'OK');
+      if (accept) j.ok = accept('stub', A, Bend, [A.p, Bend.p], A.d, Bend.d, () => linedUp(A, Bend, wd));
       out.push({ type: 'straight', a: A, b: Bend, ok: j.ok, occluders: j.occluders });
     }
   }
@@ -1004,6 +1033,7 @@ function cutFaces(
   same: SameColour,
   crosses: Crosses,
   linedUp: LinedUp,
+  accept?: Accept,
 ): Join[] {
   // Whether a pixel is within MARGIN of piece c: a distance transform over
   // c's box grown by MARGIN + 1, since no pixel outside it is that close.
@@ -1108,9 +1138,11 @@ function cutFaces(
         const wd = Math.max(A.width, B.width);
         let ok = overlap >= 0.5 * Math.min(lenA, lenB) && faceOk(lenA, A) && faceOk(lenB, B) && runsOn(A, cA) && runsOn(B, cB);
         if (!ok) WHY('cut', A.id, B.id, `c${c} faces overlap=${overlap.toFixed(0)} lenA=${lenA.toFixed(0)} lenB=${lenB.toFixed(0)} wA=${A.width.toFixed(0)} wB=${B.width.toFixed(0)} runsOn=${runsOn(A, cA)},${runsOn(B, cB)}`);
+        const geom = ok;
         if (ok) { ok = crosses(c, [(cA[0] + cB[0]) / 2, (cA[1] + cB[1]) / 2], n, wd, zA.concat(zB)); if (!ok) WHY('cut', A.id, B.id, `crosses ${(globalThis as any).__lastCross}`); }
         if (ok) { ok = linedUp(a, b, wd); if (!ok) WHY('cut', A.id, B.id, `c${c} linedUp`); }
         if (ok) WHY('cut', A.id, B.id, `c${c} OK`);
+        if (accept) ok = geom && accept('cut', a, b, [cA, cB], n, [-n[0], -n[1]], () => linedUp(a, b, wd));
         out.push({ type: 'cut', a, b, ok, occluders: [c] });
       }
     }
@@ -1326,6 +1358,7 @@ export function movePatches(labels: Int32Array, W: number, H: number, patches: P
  * under one label (renumbering is the caller's).
  */
 export function joinPieces(lab: Float32Array, labels: Int32Array, W: number, H: number, minArea: number): Int32Array {
+  (globalThis as any).__joinIn?.(labels, W, H);
   const out = Int32Array.from(labels);
   let max = 0;
   for (const l of out) if (l > max) max = l;
@@ -1337,6 +1370,7 @@ export function joinPieces(lab: Float32Array, labels: Int32Array, W: number, H: 
   movePatches(out, W, H, patches, minArea);
   if (patches.length) ({ pieces: P, joins } = findJoins(lab, out, W, H, ids));
   const all = joins.filter((j) => j.ok).concat(first);
+  (globalThis as any).__joined?.(all);
   const parent = new Int32Array(max + 1).map((_, i) => i);
   const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
   for (const group of own) for (const i of group) parent[find(i)] = find(group[0]!);
@@ -1497,7 +1531,8 @@ function edgeBandCircle(px: number[], W: number, labels: Int32Array, piece: numb
   const on = edge.filter((p) => { const r2 = Math.hypot(p[0] - cx, p[1] - cy); return Math.abs(r2 - c1.R) <= 2 || Math.abs(r2 - c2.R) <= 2; }).length;
   return { model, lo: Math.min(c1.R, c2.R), hi: Math.max(c1.R, c2.R), par, on };
 }
-function bandJoins(labels: Int32Array, W: number, H: number, P: Map<number, Piece>, px: Map<number, number[]>, same: SameColour): Join[] {
+function bandJoins(labels: Int32Array, W: number, H: number, P: Map<number, Piece>, px: Map<number, number[]>, same: SameColour, accept?: Accept): Join[] {
+  const orient = (d: Vec, a: Vec, b: Vec): Vec => ((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1] >= 0 ? d : [-d[0], -d[1]]);
   const bgm = new Uint8Array(W * H);
   for (let i = 0; i < W * H; i++) bgm[i] = labels[i] ? 0 : 1;
   const cc = components(bgm, W, H, false);
@@ -1677,8 +1712,14 @@ function bandJoins(labels: Int32Array, W: number, H: number, P: Map<number, Piec
         const res = corridorAndPast(eb.model, eb.lo, eb.hi, ylo, yhi, ypts, X.id, Y.id, nearPx(X.id, px0, ER));
         if (res !== 'OK') { WHY('band', X.id, Y.id, `X${X.id} ${res}`); continue; }
         WHY('band', X.id, Y.id, `X${X.id} OK edge ${eb.model.kind}`);
-        out.push({ type: 'cut', a: { piece: X.id, p: px0, d: eb.d, width: eb.hi - eb.lo, circle: null }, b: { piece: Y.id, p: py0, d: [-eb.d[0], -eb.d[1]], width: eb.hi - eb.lo, circle: null }, ok: true, occluders: [] });
-        done = true;
+        {
+          const dd = orient(eb.d, px0, py0);
+          const ea: End = { piece: X.id, p: px0, d: dd, width: eb.hi - eb.lo, circle: null };
+          const eb2: End = { piece: Y.id, p: py0, d: [-dd[0], -dd[1]], width: eb.hi - eb.lo, circle: null };
+          const ok = accept ? accept('band', ea, eb2, [px0, py0], dd, eb2.d, () => true) : true;
+          out.push({ type: 'cut', a: ea, b: eb2, ok, occluders: [] });
+          done = ok;
+        }
         continue;
         }
         WHY('band', X.id, Y.id, `X${X.id} no edge band, circle path`);
@@ -1757,8 +1798,14 @@ function bandJoins(labels: Int32Array, W: number, H: number, P: Map<number, Piec
       WHY('band', X.id, Y.id, `X${X.id} OK ${um.kind}`);
       const d0v = um.point(0, 1), d00 = um.point(0, 0);
       const dd: Vec = [d0v[0] - d00[0], d0v[1] - d00[1]];
-      out.push({ type: 'cut', a: { piece: X.id, p: px0, d: dd, width: xm.width, circle: null }, b: { piece: Y.id, p: py0, d: [-dd[0], -dd[1]], width: xm.width, circle: null }, ok: true, occluders: [] });
-      done = true;
+      {
+        const d2 = orient(dd, px0, py0);
+        const ea: End = { piece: X.id, p: px0, d: d2, width: xm.width, circle: null };
+        const eb2: End = { piece: Y.id, p: py0, d: [-d2[0], -d2[1]], width: xm.width, circle: null };
+        const ok = accept ? accept('band', ea, eb2, [px0, py0], d2, eb2.d, () => true) : true;
+        out.push({ type: 'cut', a: ea, b: eb2, ok, occluders: [] });
+        done = ok;
+      }
     }
   }
   return out;
