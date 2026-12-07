@@ -34,3 +34,8 @@ npm run check                   # licenses, engine boundary, types, tests and bu
   sizes, and the warnings for what breaks there.
 - [docs/EVALUATION.md](docs/EVALUATION.md): how v1 is scored on logos held
   out of its development, and [the scorecard](docs/SCORECARD.md).
+
+## License
+
+[MIT](LICENSE), for the code and documentation. The logo images, and the
+Kansei name and logos, are not covered: [NOTICE](NOTICE) names them.
