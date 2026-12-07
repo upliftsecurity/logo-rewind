@@ -2,34 +2,47 @@
 // fill each shape keeps, fading out read apart from shading, a shape others
 // carry on under kept opaque, complex shading flagged, the step, and a glow
 // that fades into the background drawn with no hard edge at its outline (#86).
+// With LR_REPAINT_CHAIN=1, also a made-up logo taken from its image through
+// separation, tracing and fitting (a minute or more): rays in front of a glow.
+import { loadTracer } from '@logo-rewind/raster-node';
 import { describe, expect, it } from 'vitest';
 import {
   OUTLINE,
   REPAINT,
   RepaintError,
   SEPARATION_LAYERS,
+  SOURCE_LAYER_ID,
   StepRegistry,
   applyToPoint,
   chooseFill,
   chooseGradient,
   coverOf,
   coverShapes,
+  createDocument,
   documentToSvg,
+  fitAndStack,
   gradientRgbaAt,
+  measureOverlay,
   ownGradientToLogoSpace,
   repaintAndReport,
   repaintStep,
+  separate,
   svgToDocument,
+  traceStep,
   validateDocument,
   type Color,
   type FitResult,
   type Geometry,
+  type ImageLayer,
+  type LabelLayer,
   type LogoDocument,
   type PaintFit,
   type RgbaImage,
   type SeparationWarning,
   type Shape,
 } from '../src/index.ts';
+import { rasterizer } from './measure-helpers.ts';
+import { SUN_RAYS, sunRays } from './separate-helpers.ts';
 
 const rect = (x: number, y: number, width: number, height: number): Geometry => ({ kind: 'rect', x, y, width, height, rotation: 0 });
 const poly = (pts: [number, number][], fillRule: 'nonzero' | 'evenodd' = 'nonzero'): Geometry => ({
@@ -388,5 +401,38 @@ describe('a shape that fades into the background at its outline', () => {
 
   it('reads the fade only where the outline meets the background, not where it meets another shape', () => {
     expect(repaintAndReport(glowLogo('all')).doc.shapes).toEqual(repaintAndReport(input).doc.shapes);
+  });
+});
+
+// The app's chain on a made-up logo (separate-helpers.ts): rays in front of a
+// glow that fades into the background, each ray a flat colour.
+describe.runIf(process.env.LR_REPAINT_CHAIN === '1')('rays in front of a glow, from the image', { timeout: 600_000 }, () => {
+  it("repaints each ray solid in the ray's own colour, and drawn it meets the colour target", async () => {
+    const { image, rayAt } = sunRays();
+    const separated = separate(createDocument(image, 'rays'));
+    const stack = fitAndStack({ ...traceStep(loadTracer()).run(separated, {}), version: 'rays-traced' });
+    const out = repaintAndReport({ ...stack.stacked, version: 'rays-fitted' });
+    const labels = separated.layers.find((l) => l.id === SEPARATION_LAYERS.labels) as LabelLayer;
+    const original = out.doc.layers.find((l) => l.id === SOURCE_LAYER_ID) as ImageLayer;
+    const scale = original.bounds.width / original.image.width;
+    // The shapes holding the rays: their pixels well inside a ray, by shape.
+    const inRays = new Map<number, number>();
+    for (let i = 0; i < labels.data.length; i++) {
+      const x = (i % labels.width) + 0.5;
+      const y = Math.floor(i / labels.width) + 0.5;
+      if (rayAt((x - original.bounds.x) / scale, (y - original.bounds.y) / scale, 2)) inRays.set(labels.data[i]!, (inRays.get(labels.data[i]!) ?? 0) + 1);
+    }
+    const rayLabels = [...inRays].filter(([, n]) => n >= 500).map(([l]) => l);
+    expect(rayLabels.length).toBeGreaterThan(0);
+    const report = await measureOverlay({ result: out.doc, original, labels, background: out.doc.background, rasterizer, colorJudgedLabels: rayLabels });
+    for (const l of rayLabels) {
+      const shape = out.doc.shapes.find((s) => s.labelId === l)!;
+      expect(shape.paint.kind, `shape ${l}`).toBe('solid');
+      if (shape.paint.kind !== 'solid') continue;
+      const { r, g, b } = shape.paint.color;
+      expect([r, g, b].map((v, k) => Math.abs(v - SUN_RAYS.ray[k]!)).every((d) => d <= 2), `shape ${l}: ${r},${g},${b}`).toBe(true);
+      const drawn = report.shapes.find((s) => s.labelId === l)!;
+      expect(drawn.colorPass, `shape ${l}: mean ${drawn.color?.mean}, 95% within ${drawn.color?.p95}`).toBe(true);
+    }
   });
 });

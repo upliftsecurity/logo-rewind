@@ -1,21 +1,25 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
 // JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
-// stripes a lock cuts, and a thin strip of background between two shapes.
+// stripes a lock cuts, a thin strip of background between two shapes, and
+// rays in front of a glow.
 import { describe, expect, test } from 'vitest';
-import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
+import { SEGMENT, TARGETS, cropToLogo, labelPaints, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import {
   CROSS_BG,
   HUE_BG,
   PAINT_BG,
   SEE_THROUGH,
   SUNRISE,
+  SUN_RAYS,
   areas,
   crossingImages,
+  horizonDepth,
   horizonTop,
   huePair,
   matchRegions,
   paintImages,
   stripedShield,
+  sunRays,
   sunrise,
   viaJpeg,
   type Sampling,
@@ -225,6 +229,100 @@ describe.each<[string, SunriseOptions & { gap: number }]>([
 
   test('the edges beside it meet the edge target', () => {
     const off = found().flatMap((c) => [Math.abs(c.sunFound - c.sunDrawn), Math.abs(c.lineFound - c.lineDrawn)]);
+    const share = (d: number) => off.filter((e) => e <= d).length / off.length;
+    expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
+    expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
+  });
+});
+
+// Rays in front of a glow, on a made-up logo: a half sun whose rays' hard
+// edges meet the faint outskirts of a glow behind them. A ray must not take
+// a patch of those outskirts, as a tint it doesn't have, across its edge:
+// repainted opaque, it would fade toward white there.
+
+describe('rays in front of a glow that fades into the background', { timeout: 300_000 }, () => {
+  test("each ray's shape, its paint fitted opaque as repainting fits it, is read solid in the ray's colour", () => {
+    const { image: drawnImage, rayAt } = sunRays();
+    const { image, background, crop } = cropToLogo(drawnImage);
+    const { labels, count } = splitShapes(image, background, crop.scale);
+    const w = image.width;
+    // The shapes holding the rays: their pixels well inside a ray, by shape.
+    const inRays = new Map<number, number>();
+    for (let i = 0; i < labels.length; i++) {
+      const x = (i % w) + 0.5;
+      const y = Math.floor(i / w) + 0.5;
+      if (rayAt(x / crop.scale + crop.originX, y / crop.scale + crop.originY, 2)) inRays.set(labels[i]!, (inRays.get(labels[i]!) ?? 0) + 1);
+    }
+    const rayShapes = [...inRays].filter(([, n]) => n >= 500).map(([l]) => l);
+    expect(rayShapes.length).toBeGreaterThan(0);
+    const paints = labelPaints(image, labels, count, { alpha: new Float32Array(labels.length).fill(1), background });
+    for (const l of rayShapes) {
+      const p = paints.find((q) => q.labelId === l)!;
+      expect(p.kind, `shape ${l}`).toBe('solid');
+      expect([p.flat.color.r, p.flat.color.g, p.flat.color.b].map((v, k) => Math.abs(v - SUN_RAYS.ray[k]!)).every((d) => d <= 2), `shape ${l}: ${JSON.stringify(p.flat.color)}`).toBe(true);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A line that tapers to a point at both ends, on a made-up logo: the half
+// sun's horizon line, tapered. Near its points the line is too narrow to
+// hold a seed, and the background lies beside it all along; the background
+// must not take the points before the line's shape grows out along them.
+
+/**
+ * The tapered parts of the line, beyond the sun's ends, column by column
+ * where the line is drawn at least TARGETS.EDGE_NEAR px thick: how far the
+ * top and bottom edges of the line's shape lie from the drawn ones, frame px,
+ * or Infinity where its shape doesn't reach the column. Thinner than that,
+ * both edges lie within the target of any point on the line, so the target
+ * can't tell a point from a stub.
+ */
+function taperOffsets(options: SunriseOptions): number[] {
+  const { image, background, crop } = cropToLogo(sunrise({ ...options, taper: true }));
+  const { labels } = splitShapes(image, background, crop.scale);
+  const w = image.width;
+  const fx = (x: number) => (x - crop.originX) * crop.scale;
+  const fy = (y: number) => (y - crop.originY) * crop.scale;
+  const line = labels[Math.floor(fy(horizonTop(SUNRISE.cx) + SUNRISE.thick / 2)) * w + Math.floor(fx(SUNRISE.cx))]!;
+  const off: number[] = [];
+  for (let x = Math.ceil(fx(SUNRISE.cx - SUNRISE.half)); x <= fx(SUNRISE.cx + SUNRISE.half); x++) {
+    const X = (x + 0.5) / crop.scale + crop.originX;
+    const depth = horizonDepth(X, true) * crop.scale;
+    if (depth < TARGETS.EDGE_NEAR || Math.abs(X - SUNRISE.cx) < SUNRISE.sun) continue;
+    const top = fy(horizonTop(X));
+    let first = -1;
+    let last = -1;
+    for (let y = Math.floor(top - 40); y <= top + depth + 40; y++) {
+      if (labels[y * w + x] !== line) continue;
+      if (first < 0) first = y;
+      last = y + 1;
+    }
+    off.push(...(first < 0 ? [Infinity, Infinity] : [Math.abs(first - top), Math.abs(last - top - depth)]));
+  }
+  return off;
+}
+
+const TAPERS: [string, SunriseOptions][] = [
+  ['in front of a glow, crisp', { glow: true }],
+  ['on a plain background, crisp', { glow: false }],
+  ['on a plain background, softened', { glow: false, soft: 1, noise: 2 }],
+];
+
+describe('a line that tapers to a point at both ends', { timeout: 300_000 }, () => {
+  const found = new Map<string, number[]>();
+  const offsets = (name: string, options: SunriseOptions) => found.get(name) ?? found.set(name, taperOffsets(options)).get(name)!;
+
+  test.each(TAPERS)('%s: its shape reaches every place it is drawn at least the edge target thick', (name, options) => {
+    const off = offsets(name, options);
+    expect(off.length).toBeGreaterThan(500);
+    expect(off.filter((e) => e === Infinity)).toHaveLength(0);
+  });
+
+  // In front of the glow, the line's shape still takes some of the glow's
+  // faint edge beside its points, before the background reaches it.
+  test.each(TAPERS.filter(([, o]) => !o.glow))('%s: its edges meet the edge target', (name, options) => {
+    const off = offsets(name, options);
     const share = (d: number) => off.filter((e) => e <= d).length / off.length;
     expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
     expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);

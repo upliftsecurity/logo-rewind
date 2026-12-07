@@ -301,14 +301,17 @@ export function splitLeaks(
   return { seeds: cur, count: n };
 }
 
-/** Grows labelled pixels (>= 0) into unlabelled ones (-1), each taking the neighbouring label of least cost. */
-export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number) => number): void {
+/**
+ * Grows labelled pixels (>= 0) into unlabelled ones (-1), each taking the
+ * neighbouring label of least cost. Pixels `walls` marks stay unlabelled.
+ */
+export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number) => number, walls?: Uint8Array): void {
   for (;;) {
     const assign: number[] = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
-        if (labels[i]! >= 0) continue;
+        if (labels[i]! >= 0 || walls?.[i]) continue;
         let best = -1;
         let bestCost = Infinity;
         for (let dy = -1; dy <= 1; dy++) {
@@ -396,11 +399,197 @@ export function segmentRegions(
   means.set(bg, 0);
   for (let l = 1; l <= n; l++) for (let c = 0; c < 3; c++) means[l * 3 + c] = sum[l * 4 + c]! / sum[l * 4 + 3]!;
   const seeded = Int32Array.from(labels);
-  growInto(labels, w, h, (i, l) =>
-    deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!),
-  );
+  const cost = (i: number, l: number) => deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!);
+  if (process.env.LR_GROW === 'old') {
+    growInto(labels, w, h, cost);
+  } else {
+    growInto(labels, w, h, cost, band);
+    floodBand(labels, lab, band, w, h, cost);
+  }
   returnStrips(labels, seeded, lab, smooth, band, means, w, h);
   return renumberByArea(labels);
+}
+
+/**
+ * Hands out the pixels growing left unlabelled (-1): the hard-edge band and
+ * anything reachable only across it. A priority flood, cheapest first: a
+ * label enters from the pixels it holds beside them, and each pixel's cost is
+ * its CIE76 distance from that label's colour where it entered (the mean of
+ * its off-band pixels within SEGMENT.STRIP_REACH px of the entry), kept fixed
+ * as the flood goes on. Changes `labels`.
+ */
+function floodBand(labels: Int32Array, lab: Float32Array, band: Uint8Array, w: number, h: number, seedCost: (i: number, label: number) => number): void {
+  const r = SEGMENT.STRIP_REACH;
+  const refs: number[] = [];
+  const refAt = new Int32Array(w * h).fill(-1);
+  // The label's colour around pixel i: its off-band pixels within r px.
+  const localRef = (i: number): number => {
+    if (refAt[i]! >= 0) return refAt[i]!;
+    const l = labels[i]!;
+    const x = i % w;
+    const y = (i - x) / w;
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let n = 0;
+    for (let qy = Math.max(0, y - r); qy <= Math.min(h - 1, y + r); qy++) {
+      for (let qx = Math.max(0, x - r); qx <= Math.min(w - 1, x + r); qx++) {
+        const q = qy * w + qx;
+        if (labels[q] !== l || band[q]) continue;
+        s0 += lab[q * 3]!;
+        s1 += lab[q * 3 + 1]!;
+        s2 += lab[q * 3 + 2]!;
+        n++;
+      }
+    }
+    if (!n) {
+      s0 = lab[i * 3]!;
+      s1 = lab[i * 3 + 1]!;
+      s2 = lab[i * 3 + 2]!;
+      n = 1;
+    }
+    refAt[i] = refs.length / 3;
+    refs.push(s0 / n, s1 / n, s2 / n);
+    return refAt[i]!;
+  };
+  // A binary heap of offers: cost, pixel, label, colour.
+  const cost: number[] = [];
+  const pix: number[] = [];
+  const lbl: number[] = [];
+  const ref: number[] = [];
+  const heap: number[] = [];
+  const less = (a: number, b: number) => cost[a]! < cost[b]! || (cost[a] === cost[b] && a < b);
+  const push = (j: number, l: number, rf: number) => {
+    const e = cost.length;
+    cost.push(deltaE76(lab[j * 3]!, lab[j * 3 + 1]!, lab[j * 3 + 2]!, refs[rf * 3]!, refs[rf * 3 + 1]!, refs[rf * 3 + 2]!));
+    pix.push(j);
+    lbl.push(l);
+    ref.push(rf);
+    let k = heap.length;
+    heap.push(e);
+    while (k > 0) {
+      const p = (k - 1) >> 1;
+      if (!less(heap[k]!, heap[p]!)) break;
+      [heap[k], heap[p]] = [heap[p]!, heap[k]!];
+      k = p;
+    }
+  };
+  const pop = (): number => {
+    const top = heap[0]!;
+    const last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      let k = 0;
+      for (;;) {
+        const a = 2 * k + 1;
+        const b = a + 1;
+        let m = k;
+        if (a < heap.length && less(heap[a]!, heap[m]!)) m = a;
+        if (b < heap.length && less(heap[b]!, heap[m]!)) m = b;
+        if (m === k) break;
+        [heap[k], heap[m]] = [heap[m]!, heap[k]!];
+        k = m;
+      }
+    }
+    return top;
+  };
+  const offerAround = (i: number, l: number, rf: number) => {
+    const x = i % w;
+    const y = (i - x) / w;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if ((!dx && !dy) || nx < 0 || nx >= w) continue;
+        const j = ny * w + nx;
+        if (labels[j] === -1) push(j, l, rf < 0 ? localRef(i) : rf);
+      }
+    }
+  };
+  const hasUnlabelled = (i: number): boolean => {
+    const x = i % w;
+    const y = (i - x) / w;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && labels[ny * w + nx] === -1) return true;
+      }
+    return false;
+  };
+  // The two sides of the edge a pixel lies on: across it in one of four
+  // directions, the first labelled pixels within r px each way, of two
+  // different labels; the nearest such pair. A pixel with sides goes to one
+  // of them, not to a third label flooding along the edge.
+  const refOf = new Int32Array(w * h).fill(-1);
+  const sideA = new Int32Array(w * h).fill(-1);
+  const sideB = new Int32Array(w * h).fill(-1);
+  if (process.env.LR_SIDES !== '0') {
+    const DIRS: [number, number][] = [
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [1, -1],
+    ];
+    const first = (x: number, y: number, dx: number, dy: number): [number, number] => {
+      for (let k = 1; k <= r; k++) {
+        const nx = x + dx * k;
+        const ny = y + dy * k;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) return [-1, 0];
+        const l = labels[ny * w + nx]!;
+        if (l >= 0) return [l, k];
+      }
+      return [-1, 0];
+    };
+    for (let i = 0; i < w * h; i++) {
+      if (labels[i] !== -1) continue;
+      const x = i % w;
+      const y = (i - x) / w;
+      let best = Infinity;
+      for (const [dx, dy] of DIRS) {
+        const [a, da] = first(x, y, dx, dy);
+        if (a < 0) continue;
+        const [b, db] = first(x, y, -dx, -dy);
+        if (b < 0 || b === a) continue;
+        const d = (da + db) * (dx && dy ? Math.SQRT2 : 1);
+        if (d < best) {
+          best = d;
+          sideA[i] = a;
+          sideB[i] = b;
+        }
+      }
+    }
+  }
+  const keepRow = process.env.LR_KEEPROW === '1';
+  const flood = (sided: boolean) => {
+    while (heap.length) {
+      const e = pop();
+      const j = pix[e]!;
+      if (labels[j] !== -1) continue;
+      const l = lbl[e]!;
+      if (sided && sideA[j]! >= 0 && l !== sideA[j] && l !== sideB[j]) continue;
+      labels[j] = l;
+      refOf[j] = ref[e]!;
+      offerAround(j, l, ref[e]!);
+    }
+  };
+  // Between one shape and the background, the edge's pixels go as main
+  // grows them: first reach, ties by the seeds' mean colours.
+  if (keepRow) {
+    const walls = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      if (labels[i] !== -1) continue;
+      const row = sideA[i]! >= 0 && (sideA[i] === 0 || sideB[i] === 0);
+      if (!row) walls[i] = 1;
+    }
+    growInto(labels, w, h, seedCost, walls);
+  }
+  for (let i = 0; i < w * h; i++) if (labels[i]! >= 0) offerAround(i, labels[i]!, -1);
+  flood(true);
+  // Pixels neither side reached: flood them from whatever holds them in.
+  for (let i = 0; i < w * h; i++) if (labels[i]! >= 0 && hasUnlabelled(i)) offerAround(i, labels[i]!, refOf[i]!);
+  flood(false);
 }
 
 
