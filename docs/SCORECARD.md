@@ -16,9 +16,9 @@ v1 on the fresh held-out logos (upliftsecurity/logo-rewind#100), scored as
 [EVALUATION.md](EVALUATION.md) sets out, against #1's targets as they stand
 after phase 9: a straight run that visibly bows may be one curve (#91), and
 a part meant as a circle that the image draws slightly out of round counts
-when v1 offers to make it one exact circle (#84, #120). v1 is `main` at
-2562d0c, with all of phase 9's fixes; the scores were made with
-`packages/evaluate` at SHA_EVAL, all six logos in one run.
+when v1 offers to make it one exact circle (#84, #120). Made with
+`packages/evaluate` on `main` at 8027141, with all of phase 9's fixes, all
+six logos in one run; the numbers are the same at 2562d0c.
 
 Positions are the image's own pixels, (x, y) from its top left. Lengths,
 widths and radii are px on the measuring frame, where the logo's longer side
