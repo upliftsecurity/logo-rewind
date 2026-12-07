@@ -141,6 +141,15 @@ describe('outlines', () => {
       sweep: (r) => (0.6 * r >= CIRCLE.MIN_RADIUS ? 300 : NaN),
       radius: (r) => 0.6 * r,
     },
+    // Its cut is shorter than a stretch a round part is grown from.
+    ...[8, 10].map((t) => ({
+      name: `a thin letter C, its ring ${t} px thick`,
+      at: [40, 100],
+      size: (r: number): [number, number] => [2 * r + 40, 2 * r + 40],
+      inside: (r: number) => (x: number, y: number) => disc(r)(x, y) < r && disc(r)(x, y) > r - t && Math.abs(Math.atan2(y - r - 20, x - r - 20)) > Math.PI / 6,
+      sweep: () => 300,
+      radius: (r: number) => r - t,
+    })),
   ];
   const nearRound: { name: string; size: number; inside: (x: number, y: number) => boolean }[] = [
     { name: 'an oval 1% longer than wide, radius 545', size: 1200, inside: (x, y) => ((x - 600) / 550.5) ** 2 + ((y - 600) / 545) ** 2 < 1 },
@@ -162,7 +171,7 @@ describe('outlines', () => {
     // At radius 10, a pixel's step moves the circle fitted by half a pixel.
     expect(Math.abs(part.r - radius)).toBeLessThan(r < 50 ? 1 : 0.5);
     // Each end within TOLERANCE of arc of where the shape's geometry puts it (2 degrees at least).
-    const slack = Math.max(2, deg((2 * CIRCLE.TOLERANCE) / r));
+    const slack = Math.max(2, deg((2 * CIRCLE.TOLERANCE) / radius));
     const [lo, hi] = Array.isArray(sweep) ? sweep : [sweep - slack, sweep + slack];
     expect(deg(Math.abs(part.turn))).toBeGreaterThanOrEqual(lo);
     expect(deg(Math.abs(part.turn))).toBeLessThanOrEqual(hi);

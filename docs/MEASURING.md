@@ -306,19 +306,22 @@ frame.
   ends runs on outside the circle, more than 2 px out, so another part is
   attached there; and the circle goes more than half way round, by more than
   2 px at each end. Where the outline turns inside the circle instead (a
-  half disc's straight side, a C's cut, a notch), the circle is cut and has
-  no round part. A part ends where its circle does, not where the outline
-  leaves the 2 px band about the circle. Where the outline runs on along a
-  line (a straight run of the outline carrying on from the part, else a
-  straight stretch past its end), it follows both the circle and the line
-  for a while about where one gives way to the other, as far either side as
-  each leaves the other's band, and the circle ends midway along that: at
-  the tangent point where the line touches the circle, at the crossing where
-  it crosses it. Where it runs on along no line, the circle is taken to end
-  as far back as it would where a tangent ran on, √(2 × 2 px × r) of arc
-  before the band's end. So a stadium's round ends, exactly half way round,
-  and a stroke's square end with softly rounded corners are no round parts,
-  and a map pin's head, 230° round between its tangent sides, is one. An outline within 2 px of one ellipse has none: an oval, or
+  half disc's straight side, a C's outer edge at its cut, a notch), the
+  circle is cut and has no round part. A part ends where its circle does,
+  not where the outline leaves the 2 px band about the circle. The outline
+  runs on along a line: a straight run of the outline carrying on from the
+  part; else the stretch past its end within 2 px of one line, where that
+  runs on 15 outline points or more (about 15 px, a quarter of the smallest
+  circle's round); else, where the outline turns again sooner, as at a thin
+  C's cut, the straight stretch where it leaves the circle, up to the corner
+  it turns at each way. It follows both the circle and the line for a while
+  about where one gives way to the other, as far either side as each leaves
+  the other's band, and the circle ends midway along that: at the tangent
+  point where the line touches the circle, at the crossing where it crosses
+  it. So a stadium's round ends, exactly half way round, and a stroke's
+  square end with softly rounded corners are no round parts, a map pin's
+  head, 230° round between its tangent sides, is one, and so is a thin C's
+  inner edge, 300° round to its short cut. An outline within 2 px of one ellipse has none: an oval, or
   a circle the image draws slightly out of round, is drawn as the image
   draws it, and offered as one exact circle (`suggest/round.ts`). A round
   part passes as a circle does, judged on its own stretch of the circle:
