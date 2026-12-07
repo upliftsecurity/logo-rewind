@@ -62,7 +62,8 @@ const BLACK = { kind: 'solid' as const, color: { r: 0, g: 0, b: 0 }, opacity: 1 
  * glows as painted. Their colours don't change how covered a pixel is, but
  * the renderer's path for them can: Skia rounds a gradient's edge pixels
  * differently on x64 and on ARM64, by enough to move the knot's seams along
- * shared boundaries by 0.15 points, where solid fills draw alike (#130).
+ * shared boundaries at 16 px by 0.15 points. Drawn in solid black, the
+ * knot's figures there were the same on both (#130).
  */
 export function coverageDrawing(doc: LogoDocument): LogoDocument {
   return { ...doc, background: null, shapes: doc.shapes.map((s) => (paintIsOpaque(doc, s.paint) ? { ...s, paint: BLACK } : s)) };

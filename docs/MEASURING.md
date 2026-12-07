@@ -351,7 +351,8 @@ how covered each pixel is, so each shape whose paint hides what lies under
 it is drawn in solid black (`coverageDrawing`); a see-through paint and any
 glow are drawn as painted. Skia rounds a gradient's edge pixels differently
 on x64 and on ARM64, by enough to move the knot's seams along shared
-boundaries by 0.15 points, where solid fills draw alike on both (#130).
+boundaries at 16 px by 0.15 points. Drawn in solid black, the knot's figures
+there were the same on both (#130).
 
 - **Inside the logo** (`seamsInside`): the most background any pixel lying
   wholly inside the logo shows. Inside is the shape-label map shrunk by 2 px
