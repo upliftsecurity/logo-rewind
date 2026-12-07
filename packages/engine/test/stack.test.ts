@@ -99,6 +99,9 @@ const fromWave = (p: Point) => {
   return d;
 };
 
+// The wave with shape 2 a band 30 px wide along it, the background beyond: how far shape 1 may reach under it steps from pixel to pixel.
+const waveBand = labelMap((x, y) => (y < 50 || y > 1050 || x < 50 || x > 1050 ? 0 : x < wave(y) ? 1 : x < wave(y) + 30 ? 2 : 0));
+
 // A block standing on a bar: the bar's top is one straight edge, part of it shared with the block above.
 const bar = (x: number, y: number) => x >= 50 && x < 1060 && y >= 500 && y < 700;
 const block = (x: number, y: number) => x >= 300 && x < 800 && y >= 300 && y < 500;
@@ -227,8 +230,14 @@ function expectContinuations(s: ReturnType<typeof fitAndStack>, layer: LabelLaye
 }
 
 describe('stacking', { timeout: 120_000 }, () => {
-  it('carries the lower shape on under the upper one, only under it and no further than a 16 px icon\'s pixel', () => {
-    const s = fitAndStack(traced(waves));
+  // `most`: the points the lower shape takes at most. How far it may reach steps from pixel to pixel, and following each step takes 60 points
+  // or more. Under the thin shape above its share sets that, and its curves run in a band round it, following none of the steps; under the
+  // wide one a 16 px icon's pixel does, a hard limit, and its curves keep within half a pixel of it, following each.
+  it.each([
+    { name: 'a shape above wider than it may reach', layer: waves, most: 61 },
+    { name: 'a thin shape above', layer: waveBand, most: 45 },
+  ])('carries the lower shape on under the upper one, only under it and no further than a 16 px icon\'s pixel, in at most $most points: $name', ({ layer, most }) => {
+    const s = fitAndStack(traced(layer));
     expect(s.notes).toEqual([]);
     expect(geometryOf(s.stacked, 2)).toEqual(geometryOf(s.cut, 2));
     const lower = geometryOf(s.stacked, 1);
@@ -252,6 +261,7 @@ describe('stacking', { timeout: 120_000 }, () => {
     const share = s.depths.get('1:2')!;
     expect(share).toBeGreaterThanOrEqual(0.35);
     expect(share).toBeLessThanOrEqual(1);
+    expect(pointsOf(lower)).toBeLessThanOrEqual(most);
   });
 
   it('keeps a straight run one line, the continuation an outline of its own clear of it', () => {
@@ -345,8 +355,6 @@ describe('stacking', { timeout: 120_000 }, () => {
       expect(s.notes).toEqual([]);
       const stacked = geometryOf(s.stacked, 1);
       if (stacked.kind !== 'path') throw new Error('The stacked shape is a path');
-      // Drawn as one region: its outline is straight, and it is carried on under the shapes above in lines.
-      expect(stacked.contours.every((c) => c.segments.every((g) => g.kind === 'line'))).toBe(true);
       // No line under a pixel, which the measuring tools would read as drawing whatever edge it lies along.
       for (const c of stacked.contours) {
         let at = c.start;

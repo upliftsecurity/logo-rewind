@@ -429,13 +429,25 @@ boundary elsewhere.
   1 to balance background against the lower shape's colour at 16 and 32 px;
   no further than 64 px at the 1024 scale, a pixel of a 16 px icon; and
   clear of those edges by a pixel's diagonal at 16, 32, 512 and 2048 px,
-  wherever it lies more than a pixel at that size from a shared boundary. It
-  carries on only under shapes painted above it whose paint is opaque, and
-  where there is no room, as where a shape above narrows to a point, there
-  is none. It stays wholly under the shapes above, but between those sizes
-  a continuation reaching more than about two fifths of the way across a
-  thin shape above can tint that shape's far edge pixel with its colour, as
-  a designer's own stacked drawing does (#6 decided this on 2026-12-03: the
+  wherever it lies more than a pixel at that size from a shared boundary.
+  The depth steps from pixel to pixel, and curves held within half a pixel
+  of it follow each step, in many more points. So where the share sets the
+  depth, with room for a pixel more before the 64 px or the margin would
+  stop it, its curves run in a band 2 px wide at the 1024 scale centred on
+  that depth, reaching no shallower than 2 px, a pixel at 512 px, or than
+  the depth where that is less, so no seam opens inside the logo at that
+  size. Where the 64 px or the margin sets the depth, they keep within half
+  a pixel of it: a band under it shows more background at 16 px, and one
+  past it shows the continuation at 2048 px. Where curves in the band would
+  leave the shapes above, they keep within half a pixel of the depth before
+  any of it is given up. The share is balanced with the continuation where
+  its curves aim, the middle of the band. It carries on
+  only under shapes painted above it whose paint is opaque, and where there
+  is no room, as where a shape above narrows to a point, there is none. It
+  stays wholly under the shapes above, but between those sizes a
+  continuation reaching more than about two fifths of the way across a thin
+  shape above can tint that shape's far edge pixel with its colour, as a
+  designer's own stacked drawing does (#6 decided this on 2026-12-03: the
   depth that keeps tab sizes clear comes first). The test logos' tint stays
   within 40 of 255.
 - **Never a hole.** A continuation's outline never crosses itself or turns
