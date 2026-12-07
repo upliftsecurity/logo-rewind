@@ -684,9 +684,9 @@ npm run dev -w @logo-rewind/web   # the app, with the test logos, at http://loca
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
 The tests are split four ways with Vitest's `--shard`, each part a job of its
-own (`tests 1/4` to `tests 4/4`): on GitHub's 2-core runners, where CI ran
-until #72, Vitest ran one test file at a time, and the whole suite took over
-an hour in one job. `--shard` gives each part an equal number of test files,
+own (`tests 1/4` to `tests 4/4`): on one of GitHub's 2-core runners Vitest
+ran one test file at a time, and the whole suite took over an hour in one
+job. `--shard` gives each part an equal number of test files,
 picked by a hash of their paths rather than by how long they take, so no one
 file should take much longer than the others: the fixtures' solve tests are
 three files, each on some of the test logos (`SOLVE_FILES` in
@@ -713,19 +713,9 @@ from that commit, under the path Pages serves it from (`LR_BASE`, such as
 that build with the run's own short-lived token. One run goes at a time,
 start to finish.
 
-Every job runs on our own runners. Where is set by variables in GitHub's
-settings, each a JSON list of runner labels such as `["self-hosted","forge"]`:
-
-| Variable | Set on | Read by |
-|---|---|---|
-| `ORG_LINUX_CI_RUNNER` | the organization (upliftsecurity/kansei-internal#6796) | every job, when the variables below are unset |
-| `TESTS_CI_RUNNER` | this repository | `tests 1/4` to `tests 4/4` |
-| `BROWSER_CI_RUNNER` | this repository | `browser` |
-
-The test parts and the browser job have their own because of what #72
-measured. Each test part holds 2 to 4 GiB at its peak, and the laptop's
-runners share about 10 GB: all four parts and the browser job at once ran
-them out of memory. The browser job's fit tests time two steps against each
-other, and on forge's shared CPUs one missed by 5 ms in 3.8 s. npm's download
-cache is used only on GitHub's own runners: on ours, restoring it took
-minutes and could hang.
+Every job in all three workflows runs on GitHub's hosted Ubuntu runners,
+named in the workflow (`runs-on: ubuntu-24.04`) rather than read from a
+variable, so no change to the organization's settings can move them. Pull
+requests from anyone's fork run CI too, and on hosted runners they never
+reach a machine of ours. Each test part holds up to about 5 GiB at its peak
+(#77), on a runner of its own.

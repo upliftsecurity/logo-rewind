@@ -22,9 +22,7 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
-# Every job runs where the organization's variable ORG_LINUX_CI_RUNNER says,
-# as CI's own jobs do; a repository variable of the same name overrides it
-# for this repository alone.
+# Every job runs on GitHub's hosted Ubuntu runners, named here as in CI.
 jobs:
   latest:
     # Whichever CI run started this one, it looks at main itself. CI's runs
@@ -33,7 +31,7 @@ jobs:
     # publish, so none is trusted to name the commit. Skipped while Pages is
     # off.
     if: github.event.repository.has_pages
-    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pages: read
@@ -72,7 +70,7 @@ jobs:
   build:
     needs: latest
     if: needs.latest.outputs.publish == 'true'
-    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       # configure-pages reads the site's address.
@@ -86,8 +84,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          # npm's download cache only on GitHub's own runners, as in CI.
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          cache: npm
       - run: npm ci
       - id: pages
         uses: actions/configure-pages@v6
@@ -105,7 +102,7 @@ jobs:
     # Only this job may publish, with the run's own short-lived token; the
     # build, which runs every dependency's code, can't.
     needs: build
-    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write
