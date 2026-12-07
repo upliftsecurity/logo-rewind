@@ -1,14 +1,42 @@
 # Evaluation
 
-Phase 9 (upliftsecurity/logo-rewind#11) scores v1 on logos it never saw
-while it was built, against every target in the umbrella issue's "How we
-know v1 works" (upliftsecurity/logo-rewind#1). The code is
-`packages/evaluate`; the scores are in [SCORECARD.md](SCORECARD.md).
+The evaluation scores v1 on logos it never saw while it was built, against
+every target in the umbrella issue's "How we know v1 works"
+(upliftsecurity/logo-rewind#1). Phase 9 (upliftsecurity/logo-rewind#11)
+built it and scored a first set of held-out logos; the final check
+(upliftsecurity/logo-rewind#100) scored a fresh set after phase 9's fixes.
+The code is `packages/evaluate`; the scores are in
+[SCORECARD.md](SCORECARD.md).
 
 ## The held-out logos
 
-Six logos from the owner's external AI, made on 2026-12-05 and never used
-during development before they were scored:
+Two sets of six logos from the owner's external AI, all 1254 × 1254 PNG on a
+white background. Each logo has notes on its shapes, paint and lettering,
+which the evaluation reads as a manifest in the form `fixtures/logos` uses
+(see its [README](../fixtures/logos/README.md)), with one more field,
+`circles`: each circle the notes list, by its centre and radius in the
+image's pixels. The images, their notes and manifests, and everything made
+from them stay outside the repository and are not published. No engine
+code or setting changed with a set in view before it was scored, and each
+gap a scoring found became an issue of its own.
+
+**The fresh set**, made on 2026-12-05 for the final check and seen by no
+one building or fixing v1 before it was scored. Its manifests' points and
+circles were placed on the images by the final check: each circle's centre
+and radius fitted to the image's edges.
+
+| Logo | What it covers |
+|------|----------------|
+| Brightwell Bakery | a ring, a thin circle, lettering set on a curve, leaves with sharp points, two solid colours |
+| Emberline Candles | a glow, fades, mirror symmetry, straight sides beside the glow |
+| Paper Crane Studio | straight edges only, sharp narrow points, four solid colours |
+| Kestrel Transit | lettering, a letter over parallel stripes of equal width, long straight edges |
+| Greenhouse Labs | an outline of even thickness, a small circle with a cross, many enclosed white panels |
+| Tilewise | rounded squares on a larger one, a diagonal fade |
+
+Its gaps are #132 to #138.
+
+**The first set**, made on 2026-12-05 and scored by phase 9:
 
 | Logo | What it covers |
 |------|----------------|
@@ -19,23 +47,13 @@ during development before they were scored:
 | Northgate Security | parallel stripes of equal width, a white padlock on a white background |
 | Lift Off Labs | an outline of even thickness, a ring, a fade |
 
-All are 1254 × 1254 PNG on a white background. Each has notes on its
-shapes, paint and lettering, which the evaluation reads as a manifest in the
-form `fixtures/logos` uses (see its [README](../fixtures/logos/README.md)),
-with one more field, `circles`: each circle the notes list, by its centre
-and radius in the image's pixels. The images, their notes and manifests, and
-everything made from them stay outside the repository and are not
-published. The engine was not tuned on them before they were scored: each
-gap the scoring found became an issue of its own (#81 to #91).
+Its gaps are #81 to #91. That set is retired: the fixes for its gaps were
+made with its logos in view, so it can no longer show how v1 does on logos
+it was never shaped by.
 
-That set is now retired. The fixes for its gaps were made with its logos in
-view, so it can no longer show how v1 does on logos it was never shaped by.
-The final check, #100, scores v1 on a fresh set of six held-out logos, kept
-outside the repository and not published either.
-
-The brands in the held-out sets (Ridgeline Coffee, Foxglove Games and the
-rest) are made up, and their logos were AI-generated for testing. Any match
-with a real company is coincidental, and the images aren't published.
+The brands in the held-out sets (Ridgeline Coffee, Brightwell Bakery and
+the rest) are made up, and their logos were AI-generated for testing. Any
+match with a real company is coincidental, and the images aren't published.
 
 ## Running it
 
@@ -69,8 +87,8 @@ target's verdict:
 | False edges | at most 5% of the original's edge length |
 | Colour | every judged shape's mean ΔE2000 is 5 or less and its 95th percentile 10 or less |
 
-**Rules changed since.** After the scoring in [SCORECARD.md](SCORECARD.md),
-the owner changed two of #1's real-geometry rules: a straight run that
+**Rules changed since.** After the first set's scoring, the owner changed
+two of #1's real-geometry rules: a straight run that
 visibly bows may be drawn as one curve (#91), and a part meant as a circle
 that the image draws slightly out of round counts when v1 offers to make it
 one exact circle (#84). Those two issues record the decisions. The
@@ -158,3 +176,6 @@ gradient and flat versions), each at its real size, magnified, and magnified
 with its warnings outlined, and lists every warning. For each logo the owner
 says whether it reads at 16 px and at 32 px, and names any outlined spot
 that really looks broken; a warning not named counts as judged not real.
+For the final check, the owner judged from a page that put each logo's
+original, cut to the same square and averaged down to 16 and 32 px, beside
+v1's result on the light and dark tabs, and linked to every view above.
