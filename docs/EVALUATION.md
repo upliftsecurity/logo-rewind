@@ -8,7 +8,7 @@ know v1 works" (upliftsecurity/logo-rewind#1). The code is
 ## The held-out logos
 
 Six logos from the owner's external AI, made on 2026-12-05 and never used
-during development:
+during development before they were scored:
 
 | Logo | What it covers |
 |------|----------------|
@@ -24,9 +24,18 @@ shapes, paint and lettering, which the evaluation reads as a manifest in the
 form `fixtures/logos` uses (see its [README](../fixtures/logos/README.md)),
 with one more field, `circles`: each circle the notes list, by its centre
 and radius in the image's pixels. The images, their notes and manifests, and
-everything made from them stay outside the repository; whether they go
-public is decided at launch. The engine is not tuned on them: each gap the
-evaluation finds is an issue of its own.
+everything made from them stay outside the repository and are not
+published. The engine was not tuned on them before they were scored: each
+gap the scoring found became an issue of its own (#81 to #91).
+
+That set is now retired. The fixes for its gaps were made with its logos in
+view, so it can no longer show how v1 does on logos it was never shaped by.
+The final check, #100, scores v1 on a fresh set of six held-out logos, kept
+outside the repository and not published either.
+
+The brands in the held-out sets (Ridgeline Coffee, Foxglove Games and the
+rest) are made up, and their logos were AI-generated for testing. Any match
+with a real company is coincidental, and the images aren't published.
 
 ## Running it
 

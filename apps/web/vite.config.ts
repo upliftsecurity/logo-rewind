@@ -70,9 +70,21 @@ function testSteps(include: boolean): Plugin {
   };
 }
 
+/**
+ * The path the site is served under, from LR_BASE, such as `/logo-rewind/`
+ * for the GitHub Pages project site (.github/workflows/pages.yml sets it);
+ * `/` when unset.
+ */
+function sitePath(): string {
+  const base = process.env.LR_BASE || '/';
+  if (!base.startsWith('/') || !base.endsWith('/')) throw new Error(`LR_BASE must start and end with /, as /logo-rewind/ does; it is ${base}`);
+  return base;
+}
+
 export default defineConfig(({ command, mode }) => {
   const testTools = command === 'serve' || mode === 'fixtures';
   return {
+    base: sitePath(),
     plugins: [contentSecurityPolicy(), testLogos(testTools), testSteps(testTools)],
     esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
     // The page's plugins reach the worker in the dev server only; a build needs them here.

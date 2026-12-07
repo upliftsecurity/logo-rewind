@@ -1,0 +1,117 @@
+# Publishes the app to GitHub Pages. Each time CI finishes a run on main, it
+# publishes the commit main holds, once CI has passed on a push of that
+# commit; it never publishes an older one. It publishes only while Pages is
+# on with GitHub Actions as its source, and never turns Pages on or changes
+# its source itself.
+name: Pages
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One run at a time, start to finish, so what `latest` found still holds when
+# `deploy` runs. At most one run waits: a newer one replaces it, and as every
+# run publishes what main holds when it starts, the newer one does the work
+# of the one it replaced.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# Every job runs where the organization's variable ORG_LINUX_CI_RUNNER says,
+# as CI's own jobs do; a repository variable of the same name overrides it
+# for this repository alone.
+jobs:
+  latest:
+    # Whichever CI run started this one, it looks at main itself. CI's runs
+    # can finish in either order, be re-run, fail, or come from a fork's
+    # branch named main, and any of them can replace the run waiting to
+    # publish, so none is trusted to name the commit. Skipped while Pages is
+    # off.
+    if: github.event.repository.has_pages
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    permissions:
+      contents: read
+      pages: read
+      # To find CI's runs for main's commit.
+      actions: read
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python3 -I {0}
+        run: |
+          import json, os, urllib.request
+
+          def get(path):
+              url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}{path}"
+              headers = {'Authorization': f"Bearer {os.environ['GH_TOKEN']}", 'Accept': 'application/vnd.github+json'}
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as r:
+                  return json.load(r)
+
+          source = get('/pages')['build_type']
+          main = get('/branches/main')['commit']['sha']
+          passed = get(f'/actions/workflows/ci.yml/runs?head_sha={main}&event=push&branch=main&status=success')['total_count']
+          publish = source == 'workflow' and passed > 0
+          if source != 'workflow':
+              print(f'Not publishing: Pages takes its site from {source}, not from GitHub Actions.')
+          elif not passed:
+              print(f'Not publishing {main}, the commit main holds: CI has not passed on it.')
+          else:
+              print(f'Publishing {main}, the commit main holds, which CI passed.')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"publish={'true' if publish else 'false'}\nsha={main}\n")
+
+  build:
+    needs: latest
+    if: needs.latest.outputs.publish == 'true'
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    permissions:
+      contents: read
+      # configure-pages reads the site's address.
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit `latest` found main holding, which CI passed.
+          ref: ${{ needs.latest.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          # npm's download cache only on GitHub's own runners, as in CI.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+      - run: npm ci
+      - id: pages
+        uses: actions/configure-pages@v6
+      - name: Build the site
+        # base_path is /logo-rewind for the project site, or empty on a
+        # custom domain; the build wants it with a trailing slash.
+        run: npm run build -w @logo-rewind/web
+        env:
+          LR_BASE: ${{ steps.pages.outputs.base_path }}/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/web/dist
+
+  deploy:
+    # Only this job may publish, with the run's own short-lived token; the
+    # build, which runs every dependency's code, can't.
+    needs: build
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

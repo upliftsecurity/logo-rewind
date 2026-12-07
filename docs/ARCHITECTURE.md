@@ -604,8 +604,10 @@ logos. Two things make sure nothing is sent anywhere:
 2. **Browser tests** (`apps/web/e2e/privacy.spec.ts`) record every request
    while the app opens images in each format, by each route, every test
    logo, separates and traces one (fetching the tracer once, from the site),
-   and draws an SVG that tries to load from elsewhere: each must be a `GET`
-   to the site's own origin, with no body and no query. A trap server on
+   and draws an SVG that tries to load from elsewhere; and while the
+   production build, served under the path GitHub Pages gives the site,
+   takes a test logo through every step to its exports. Each request must be
+   a `GET` to the site's own origin, with no body and no query. A trap server on
    another origin then checks that `fetch`, `XMLHttpRequest`, images and
    WebSockets from the page, and `fetch` from the engine's worker, are all
    refused, and that the trap receives nothing.
@@ -693,6 +695,21 @@ all. The `browser` job installs Chromium and Firefox and runs the browser
 tests, with half as many browsers at once as the CPUs Node says it may use.
 The `agent-rules` job runs `python3 scripts/check_agent_basis.py`, which fails
 when the shared AI rules in `AGENTS.md` or `CLAUDE.md` were edited by hand.
+
+`.github/workflows/pages.yml` publishes the app to GitHub Pages. It starts
+each time CI finishes a run on `main`. Its `latest` job checks that Pages is
+on with GitHub Actions as its source, then looks at `main` itself: it goes on
+with the commit `main` holds, once a CI run for a push of that commit has
+passed. It does not trust the CI run that started it to name the commit:
+CI's runs can finish in either order, be re-run or fail, and only one Pages
+run can wait while another is in progress, so a newer one replaces the one
+waiting. As every run publishes what `main` holds, the newer one does that
+work too, and the site never goes back to an older commit. It never turns
+Pages on or changes its source. Its `build` job builds the production site
+from that commit, under the path Pages serves it from (`LR_BASE`, such as
+`/logo-rewind/`). Its `deploy` job, the only one allowed to publish, deploys
+that build with the run's own short-lived token. One run goes at a time,
+start to finish.
 
 Every job runs on our own runners. Where is set by variables in GitHub's
 settings, each a JSON list of runner labels such as `["self-hosted","forge"]`:
