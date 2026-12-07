@@ -2,6 +2,7 @@
 // map as phase 4 makes it, its pieces in logo coordinates, and the words the
 // suggestions are put in.
 import type { AcceptedSuggestion, Constraint, EdgesLayer, LabelLayer, LogoDocument, Matrix, PieceRef, Point } from '../model/types.ts';
+import type { Circle } from '../fit/curves.ts';
 import { fitBoundaries } from '../fit/fit.ts';
 import { LETTERING_FLAG } from '../fit/lettering.ts';
 import { LabelContractError, frameFromLabels } from '../measure/frame.ts';
@@ -27,6 +28,14 @@ export interface Suggestion extends AcceptedSuggestion {
   shapes: number[];
   /** How far off the shapes are, logo px: the most any point moves to hold it, roughly. */
   off: number;
+  /**
+   * Logo px: where it makes whole edges exact circles (an edge a little out
+   * of round made one circle, a ring's two made circles of one centre), the
+   * circle each edge lies nearest, outer first, which accepting it draws the
+   * edge as (within 0.1 px where other shapes touch the edge). Absent from
+   * every other suggestion.
+   */
+  circles?: Circle[];
   conflicts: string[];
 }
 

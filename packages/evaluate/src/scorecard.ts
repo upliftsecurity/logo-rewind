@@ -1,7 +1,7 @@
 // The scorecard: each logo's numbers against each target in #1, as Markdown.
 // Numbers and words only; nothing drawn from the logos (#11).
 import { POINT_TARGET, TARGETS } from '@logo-rewind/engine';
-import type { Score } from './score.ts';
+import type { NotedCircleScore, Score } from './score.ts';
 import { WATERMARK, type WatermarkEffect } from './watermark.ts';
 
 export interface Scored {
@@ -55,7 +55,8 @@ export function summaryTable(rows: readonly Scored[]): string {
     const o = r.overlay;
     const runsFailing = r.realGeometry.straightRuns.filter((x) => !x.pass).length;
     const circlesFailing = r.realGeometry.circles.filter((x) => !x.pass).length;
-    const notedDrawn = s.notedCircles.filter((c) => c.pass === true).length;
+    const notedDrawn = s.notedCircles.filter((c) => c.status !== 'offered' && c.pass === true).length;
+    const notedOffered = s.notedCircles.filter((c) => c.status === 'offered').length;
     const judged = o.shapes.filter((x) => x.iouJudged);
     const worstIou = judged.length ? Math.min(...judged.map((x) => x.iou)) : null;
     const coloured = o.shapes.filter((x) => x.colorJudged);
@@ -64,7 +65,7 @@ export function summaryTable(rows: readonly Scored[]): string {
     const sepFails = s.separation.shapes.filter((x) => x.fails).length;
     const cells = [
       `${mark(s.verdicts.points)}: ${r.points.total} of ${r.points.baseline} (${pct(r.points.share ?? NaN, 0)})`,
-      `${mark(s.verdicts.realGeometry)}: ${r.realGeometry.straightRuns.length - runsFailing} of ${r.realGeometry.straightRuns.length} runs, ${r.realGeometry.circles.length - circlesFailing} of ${r.realGeometry.circles.length} circles; ${s.features.unfound ? `of ${s.features.unfound} found only on the original, ${s.features.unfound - s.features.missed} drawn right` : 'none found only on the original'}; ${s.notedCircles.length ? `${notedDrawn} of ${s.notedCircles.length} noted circles found and drawn with arcs` : 'no noted circles'}`,
+      `${mark(s.verdicts.realGeometry)}: ${r.realGeometry.straightRuns.length - runsFailing} of ${r.realGeometry.straightRuns.length} runs, ${r.realGeometry.circles.length - circlesFailing} of ${r.realGeometry.circles.length} circles; ${s.features.unfound ? `of ${s.features.unfound} found only on the original, ${s.features.unfound - s.features.missed} drawn right` : 'none found only on the original'}; ${s.notedCircles.length ? `${notedDrawn} of ${s.notedCircles.length} noted circles found and drawn with arcs${notedOffered ? `, ${notedOffered} offered as one exact circle` : ''}` : 'no noted circles'}`,
       `${mark(s.verdicts.shapes)}: ${judged.length} judged, lowest IoU ${worstIou === null ? 'n/a' : worstIou.toFixed(3)}; ${sepFails} joined or dropped over the bar`,
       `${mark(s.verdicts.edges)}: ${pct(o.edges.within2Share)} within 2 px, ${pct(o.edges.within4Share)} within 4 px`,
       `${mark(s.verdicts.falseEdges)}: ${pct(o.falseEdges.share)}`,
@@ -78,6 +79,14 @@ export function summaryTable(rows: readonly Scored[]): string {
 /** A frame position as the image's own pixel, "(x, y)". */
 function at(s: Score, x: number, y: number): string {
   return `(${(x * s.toImage.scale + s.toImage.x).toFixed(0)}, ${(y * s.toImage.scale + s.toImage.y).toFixed(0)})`;
+}
+
+/** How a noted circle fared, in words; `offers`: whether the result was scored with v1's offers (Score.offers). */
+function notedWords(c: NotedCircleScore, offers: boolean): string {
+  const none = 'no outline there lies within 2 px of a circle, whole or as a round part';
+  if (c.status === 'not-found') return `**not found**: ${none}${offers ? ', and v1 offers no exact circle for it' : ''}`;
+  if (c.status === 'offered') return `offered as one exact circle: ${none}, and v1 offers to make its edge one, which lies within ${c.suggestion!.off.toFixed(1)} px of it (suggestion ${c.suggestion!.id})`;
+  return `found on the ${c.status === 'found-on-map' ? 'separation' : 'original only'}, ${c.pass ? 'drawn with arcs' : '**not drawn with arcs**'}`;
 }
 
 /** One logo's numbers in full: every shape, every failing run and circle, separation against the notes. Positions are the image's own pixels; lengths and widths are frame px. */
@@ -112,7 +121,7 @@ export function detail({ id, tool, score: s, watermark }: Scored): string {
   if (s.notedCircles.length) {
     out.push(
       `- **Circles the notes list**: ${s.notedCircles
-        .map((c) => `${c.id} ${c.status === 'not-found' ? '**not found**: no whole outline there lies within 2 px of a circle' : `found on the ${c.status === 'found-on-map' ? 'separation' : 'original only'}, ${c.pass ? 'drawn with arcs' : '**not drawn with arcs**'}`}`)
+        .map((c) => `${c.id} ${notedWords(c, s.offers)}`)
         .join('; ')}.`,
     );
   }

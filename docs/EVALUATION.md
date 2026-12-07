@@ -60,7 +60,7 @@ target's verdict:
 | Target | Met when |
 |--------|----------|
 | Points | at most 40% of the plain trace's |
-| Real geometry | every straight run and circle real geometry finds on the separation is drawn with real geometry; so is every one found along the original's own edges that the separation lacks; and every circle the notes list is found and drawn with arcs |
+| Real geometry | every straight run and circle real geometry finds on the separation is drawn with real geometry; so is every one found along the original's own edges that the separation lacks; and every circle the notes list is found and drawn with arcs, or, drawn out of round, offered as one exact circle |
 | Shapes | every shape judged by IoU reaches 0.98, and no shape the notes list is joined to another or dropped into the background over the IoU bar |
 | Edges | 99% of hard-edge length within 2 px, 99.5% within 4 px |
 | False edges | at most 5% of the original's edge length |
@@ -71,10 +71,10 @@ the owner changed two of #1's real-geometry rules: a straight run that
 visibly bows may be drawn as one curve (#91), and a part meant as a circle
 that the image draws slightly out of round counts when v1 offers to make it
 one exact circle (#84). Those two issues record the decisions. The
-evaluation scores the first, as it uses real geometry's own check; the
-second it does not yet, and still counts such a circle as a gap (#120).
-Real geometry also finds a circle's round part that runs on into another
-part, such as a keyhole's round end, and checks it as a circle (#84).
+evaluation scores both: the first as it uses real geometry's own check, the
+second as "The circles the notes list" below sets out. Real geometry also
+finds a circle's round part that runs on into another part, such as a
+keyhole's round end, and checks it as a circle (#84).
 
 Two measures work from v1's own separation: shapes are judged against its
 shape-label map, and real geometry finds its straight runs and circles on
@@ -112,10 +112,18 @@ evaluation adds three checks.
   radius and 4 px, with a circle found on the map, or failing that along the
   original's edges, and passes when the result draws it with arcs. A circle
   whose outline runs on into another part, such as a keyhole's round end
-  into its slot, is found as a round part. A noted circle neither finds is
-  reported as not found, and is a gap: no outline there lies within 2 px of
-  the whole circle, or of more than half of it running on into another part,
-  as when the image draws it out of round.
+  into its slot, is found as a round part. Where neither finds it, no
+  outline there lies within 2 px of the whole circle, or of more than half
+  of it running on into another part, as when the image draws it out of
+  round. It is then met where v1 offers to make its edge one exact circle
+  (#84): one of the suggestions v1 offers on its result (`findSuggestions`)
+  makes a whole edge, or a ring's two edges, exact circles, and one of those
+  circles matches the noted one as above. Its edges are judged as v1 draws
+  them, the suggestion not accepted. The scorecard names each circle met
+  so, with the suggestion and how far the edge lies off its circle. Any
+  other is reported as not found, and is a gap. Only v1's result is scored
+  with v1's offers: another tool's offers none, so on its result such a
+  circle is a gap.
 
 **A shape in the background's colour** (under 2 ΔE2000 from it, such as a
 white padlock on a white background) counts as background, as the measuring
@@ -156,7 +164,8 @@ The owner decided (#11) to score Vectorizer.AI's results beside v1's, from
 its free test mode only, whose results carry a watermark. Its SVG for each
 logo is placed over the original (`placeResult`) and scored with the same
 tools against the same reference: v1's separation and the same plain trace.
-Like the plain trace, its point count leaves out shapes painted within
+A noted circle it draws out of round can't be met by an offer, as v1's can
+("The circles the notes list" above). Like the plain trace, its point count leaves out shapes painted within
 5 ΔE2000 of the background, such as a backdrop.
 
 The test mode's watermark is rows of "VECTORIZER.AI TEST IMAGE" across the

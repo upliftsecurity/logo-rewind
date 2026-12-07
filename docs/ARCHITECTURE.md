@@ -334,8 +334,10 @@ connector) gets the same results.
   notch) lie further off any ellipse and aren't offered; a small one just
   past the 2 px line can be: a disc of radius 35 or 40 px with a flat 8% of
   its radius deep is. No other circle suggestion names that edge's pieces.
-  Accepted, a closed boundary solved onto one circle is drawn as a whole
-  circle, two half arcs. Sizes (`suggest/sizes.ts`): rounded corners, measured as
+  Each such suggestion names the circles it makes (`circles`), which the
+  evaluation matches with the circles a logo's notes list
+  ([EVALUATION.md](EVALUATION.md)). Accepted, a closed boundary solved onto
+  one circle is drawn as a whole circle, two half arcs. Sizes (`suggest/sizes.ts`): rounded corners, measured as
   `fit/corners.ts` would make them arcs; bands and gaps, found by going
   straight across from each piece on the label map, on through what is
   painted over it, to the outline opposite, at a steady width for at least

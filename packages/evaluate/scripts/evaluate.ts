@@ -12,6 +12,7 @@
 // the repository: the logos and anything drawn from them stay out of it.
 import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { findSuggestions } from '@logo-rewind/engine';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { detail, loadHeldOut, ownerGuide, placeResult, prepare, runV1, score, smallSizeMaterial, summaryTable, watermarkEffect, watermarkShapes, type Scored } from '../src/index.ts';
 
@@ -66,7 +67,7 @@ for (const logo of logos) {
   const run = runV1(logo.image, logo.id, tracer);
   log(`${logo.id}: ${Object.entries(run.ms).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)} s`).join(', ')}`);
   const prepared = prepare({ separated: run.after.separate, manifest: logo.manifest });
-  const v1 = await score(run.after.repaint, prepared, rasterizer, tracer);
+  const v1 = await score(run.after.repaint, prepared, rasterizer, tracer, { suggestions: findSuggestions(run.after.repaint) });
   writeFileSync(join(dir, 'score-v1.json'), asJson({ ms: run.ms, ...v1 }));
   scored.push({ id: logo.id, tool: 'v1', score: v1 });
   log(`${logo.id}: v1 scored ${JSON.stringify(v1.verdicts)}`);
@@ -79,7 +80,7 @@ for (const logo of logos) {
     const file = join(other.dir, `${logo.id}.svg`);
     if (!existsSync(file)) continue;
     const placed = placeResult(readFileSync(file, 'utf8'), run.after.separate);
-    const s = await score(placed.document, prepared, rasterizer, tracer, placed.backgroundShapes);
+    const s = await score(placed.document, prepared, rasterizer, tracer, { uncounted: placed.backgroundShapes });
     const colour = watermarks.get(other.name);
     const watermark = colour && (await watermarkEffect(placed.document, watermarkShapes(placed.document, colour), colour, s, rasterizer));
     writeFileSync(join(dir, `score-${other.name}.json`), asJson({ readerWarnings: placed.warnings, backgroundShapes: placed.backgroundShapes, watermark, ...s }));

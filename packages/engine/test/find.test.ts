@@ -266,15 +266,22 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
       }
     }
     expect(mapOf('offered').fs.filter(roundEdge).map((s) => s.shapes)).toEqual(expect.arrayContaining([[6, 7, 8], [10, 11, 12, 13, 14]]));
+    // Only these name the circles they make.
+    for (const map of ['offered', 'designed']) expect(mapOf(map).fs.filter((s) => !roundEdge(s) && s.circles).map((s) => s.id)).toEqual([]);
   });
 
-  it('accepted, draws each such edge as one circle: a closed outline as two half arcs, a ring’s two of one centre', () => {
+  it('accepted, draws each such edge as one circle, the one it names: a closed outline as two half arcs, a ring’s two of one centre', () => {
     const { doc, fs: found } = mapOf('offered');
     const cut = solveAndStack(doc, found.filter(roundEdge)).cut;
+    // Logo px: how far the circles drawn may lie from those the suggestion names, where other shapes touch the edge.
+    const near = (a: { cx: number; cy: number; r: number }, b: { cx: number; cy: number; r: number }) => Math.max(Math.hypot(a.cx - b.cx, a.cy - b.cy), Math.abs(a.r - b.r)) <= 0.1;
     for (const [, l, what, words] of edges.filter(([m, , , w]) => m === 'offered' && w)) {
       const geometry = cut.shapes.find((s) => s.labelId === l)!.geometry;
+      const named = found.find((s) => roundEdge(s) && s.shapes[0] === l)!.circles!;
       if (!words!.source.includes('ring')) {
         expect(geometry.kind, `${l}: ${what}`).toBe('circle');
+        expect(named, `${l}: ${what}`).toHaveLength(1);
+        expect(near(geometry as { cx: number; cy: number; r: number }, named[0]!), `${l}: ${what}`).toBe(true);
       } else {
         // Each edge arcs of one circle, both of one centre; one no other shape touches two half arcs.
         const contours = typedToPath(geometry).contours.map((c) => {
@@ -291,6 +298,10 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
         for (const a of all) expect(Math.hypot(a!.cx - all[0]!.cx, a!.cy - all[0]!.cy)).toBeLessThan(1e-2);
         for (const c of contours) for (const a of c) expect(Math.abs(a!.rx - c[0]!.rx)).toBeLessThan(1e-6);
         expect(contours.map((c) => c.length)).toContain(2);
+        // Outer first, as the suggestion names them.
+        const drawn = contours.map((c) => ({ cx: c[0]!.cx, cy: c[0]!.cy, r: c[0]!.rx })).sort((x, y) => y.r - x.r);
+        expect(named, `${l}: ${what}`).toHaveLength(2);
+        for (const [i, c] of drawn.entries()) expect(near(c, named[i]!), `${l}: ${what}`).toBe(true);
       }
     }
   });
