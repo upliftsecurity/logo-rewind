@@ -1,7 +1,8 @@
-# Publishes the app to GitHub Pages: each push to main, once CI has passed
-# on it, builds the production site from that commit and deploys it.
-# It does nothing until Pages is turned on for the repository with GitHub
-# Actions as its source, and it never turns Pages on itself.
+# Publishes the app to GitHub Pages: after each push to main, once CI has
+# passed on it, builds the production site from that commit and deploys it.
+# It publishes only while Pages is on with GitHub Actions as its source, and
+# never turns Pages on or changes its source itself. It publishes only the
+# commit main still holds, so the site never goes back to an older one.
 name: Pages
 
 on:
@@ -13,16 +14,17 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time; a newer commit waits for the one in progress.
+# One run at a time, start to finish, so the check in `latest` still holds
+# when `deploy` runs; a newer run waits for the one in progress.
 concurrency:
   group: pages
   cancel-in-progress: false
 
-# Both jobs run where the organization's variable ORG_LINUX_CI_RUNNER says,
+# Every job runs where the organization's variable ORG_LINUX_CI_RUNNER says,
 # as CI's own jobs do; a repository variable of the same name overrides it
 # for this repository alone.
 jobs:
-  build:
+  latest:
     # Only CI's run for a push to main in this repository, and only once it
     # passed: a fork's branch named main, or a pull request from one, never
     # gets here. Skipped while Pages is off.
@@ -35,12 +37,54 @@ jobs:
     runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
     permissions:
       contents: read
+      pages: read
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      # Publish only when Pages takes its site from this workflow, and only
+      # the commit main holds now. CI's runs for two pushes can finish in
+      # either order, and an older run can be re-run; publishing their
+      # commits as they finish could put an older one back. A commit main
+      # has moved past is left for the run of the push that moved it.
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: python3 -I {0}
+        run: |
+          import json, os, urllib.request
+
+          def get(path):
+              url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}{path}"
+              headers = {'Authorization': f"Bearer {os.environ['GH_TOKEN']}", 'Accept': 'application/vnd.github+json'}
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as r:
+                  return json.load(r)
+
+          source = get('/pages')['build_type']
+          main = get('/branches/main')['commit']['sha']
+          sha = os.environ['SHA']
+          publish = source == 'workflow' and main == sha
+          if source != 'workflow':
+              print(f'Not publishing: Pages takes its site from {source}, not from GitHub Actions.')
+          elif main != sha:
+              print(f'Not publishing {sha}: main has moved on to {main}.')
+          else:
+              print(f'Publishing {sha}, the commit main holds.')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"publish={'true' if publish else 'false'}\n")
+
+  build:
+    needs: latest
+    if: needs.latest.outputs.publish == 'true'
+    runs-on: ${{ fromJSON(vars.ORG_LINUX_CI_RUNNER) }}
+    permissions:
+      contents: read
       # configure-pages reads the site's address.
       pages: read
     steps:
       - uses: actions/checkout@v4
         with:
-          # The commit CI passed, not whatever main holds by now.
+          # The commit CI passed, which `latest` found main holding.
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
