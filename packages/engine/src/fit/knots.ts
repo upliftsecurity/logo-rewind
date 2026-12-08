@@ -601,17 +601,25 @@ export function positionKnots(g: BoundaryGraph, work: ChainWork[], labels?: Arra
       if (q.junction >= 0) note(q.junction, piece, q);
     });
   }
-  // A line on both sides of a junction passes through it: the junction lies on that line first.
+  // A line on both sides of a junction passes through it: the junction lies
+  // on that line first. Then a line drawn in pieces on several boundaries: its
+  // pieces join into one line in a shape's outline only where each knot
+  // between them lies on it (assembleDrawn), so a junction it ends at that
+  // place() puts off it tilts its last piece off the others. A line drawn in
+  // one piece stays one line whichever way its end moves.
   const sides = new Map<string, number>();
+  const pieces = new Map<string, number>();
   for (const cw of work) {
     cw.pieces.forEach((piece, i) => {
       if (piece.kind !== 'feature' || !piece.line || !cw.knots.length) return;
+      pieces.set(`f${piece.feature}`, (pieces.get(`f${piece.feature}`) ?? 0) + 1);
       for (const k of [cw.knots[i]!, cw.knots[(i + 1) % cw.knots.length]!]) {
         if (k.junction >= 0) sides.set(`${k.junction}:f${piece.feature}`, (sides.get(`${k.junction}:f${piece.feature}`) ?? 0) + 1);
       }
     });
   }
-  for (const [j, e] of atJunction) e.lines.sort((a, b) => Number((sides.get(`${j}:${b.id}`) ?? 0) >= 2) - Number((sides.get(`${j}:${a.id}`) ?? 0) >= 2));
+  const rank = (j: number, id: string) => ((sides.get(`${j}:${id}`) ?? 0) >= 2 ? 2 : (pieces.get(id) ?? 0) >= 2 ? 1 : 0);
+  for (const [j, e] of atJunction) e.lines.sort((a, b) => rank(j, b.id) - rank(j, a.id));
   const placed = new Map<number, Point>();
   for (const [j, e] of atJunction) {
     const J = g.junctions[j]!;
@@ -936,16 +944,21 @@ function place(at: Point, lines: Line[], circles: Circle[], through: Point | nul
     if (x && phi >= 15 * DEG && dist(x, at) <= Math.min(4 * FIT.CORNER_MOVE, FIT.CORNER_MOVE / Math.sin(phi))) return x;
   }
   if (lines.length >= 2) {
-    const x = intersectLines(lines[0]!, lines[1]!);
+    // Where the first line meets the next that crosses it: a line nearly in
+    // line with the first, such as one straight edge seen as two runs from the
+    // shapes either side of the junction, says nothing about where along it
+    // the junction lies.
+    const k = lines.findIndex((l, i) => i > 0 && intersectLines(lines[0]!, l) !== null);
+    const x = k > 0 ? intersectLines(lines[0]!, lines[k]!) : null;
     // The pixels round a sharp corner off, so the sharper it is, the further
     // its tip lies from them: the angle inside the corner is between the
     // lines' bodies (each line's centre lies among the points it was fitted to).
     if (x) {
-      const inside = angleBetween(sub({ x: lines[0]!.cx, y: lines[0]!.cy }, x), sub({ x: lines[1]!.cx, y: lines[1]!.cy }, x));
+      const inside = angleBetween(sub({ x: lines[0]!.cx, y: lines[0]!.cy }, x), sub({ x: lines[k]!.cx, y: lines[k]!.cy }, x));
       const reach = Math.min(4 * FIT.CORNER_MOVE, FIT.CORNER_MOVE / Math.max(Math.sin(inside / 2), 1e-9));
       if (dist(x, at) <= reach) return x;
     }
-    // Lines nearly in line: on the first (a run, where one is).
+    // Lines all nearly in line: on the first (a run, where one is).
     if (!x) return lineProject(lines[0]!, at);
   }
   if (lines.length >= 1) {
