@@ -206,6 +206,8 @@ above. The owner judged the six logos as a whole rather than one by one.
 
 **A sheet of marks**, one image holding several separate marks rather than
 one logo, is scored whole, as one image, on every target but small sizes.
-At 16 and 32 px each mark is judged as its own tab icon, cut from v1's
-result beside the same cut of the original. The owner decided this on
-2026-12-08 (#143).
+There each mark is judged as its own tab icon, on both halves of the
+target: the small-size check runs on that mark by itself, and the owner
+judges it at 16 and 32 px, cut from v1's result beside the same cut of the
+original, and names any outlined spot on it that really looks broken. The
+owner decided this on 2026-12-08 (#143).
