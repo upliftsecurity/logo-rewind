@@ -39,8 +39,10 @@ edges, and the owner confirmed its notes.
 | The grey sheet | five marks in greys, each a fade from charcoal to light grey, some fading almost to white: interlocking blades, stacked layers, a circle |
 | The violet sheet | five marks in navy, blue and violet: flat colours and simple fades, straight edges, a see-through overlap, a circle |
 
-Its gaps are #152 to #158, and more cases of #85, #135 and #136, which
-were open already.
+Its gaps are #152 to #161, and more cases of #85, #135 and #136, which
+were open already; #159 is a gap in the evaluation's own measure. It is
+retired too: the owner chose to fix its gaps with its images in view
+(#143).
 
 **The fresh set**, made on 2026-12-05 for the final check and seen by no
 one building or fixing v1 before it was scored. Its manifests' points and

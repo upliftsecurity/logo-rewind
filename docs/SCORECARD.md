@@ -3,10 +3,12 @@
 v1 scored as [EVALUATION.md](EVALUATION.md) sets out: the result v1 makes
 with no help, against every target in the umbrella issue's "How we know v1
 works" (upliftsecurity/logo-rewind#1), on three sets of held-out images.
-Final check 2's set (upliftsecurity/logo-rewind#143) shows how v1 does on
-images it was never shaped by. The final check's fresh set
-(upliftsecurity/logo-rewind#100) and phase 9's first set
-(upliftsecurity/logo-rewind#11) follow it, both retired. The brands in the
+Final check 2's set (upliftsecurity/logo-rewind#143) shows how v1 did on
+images it was never shaped by, at the commit it was scored on; it is
+retired now too, as the owner chose to fix its gaps with its images in
+view. The final check's fresh set (upliftsecurity/logo-rewind#100) and
+phase 9's first set (upliftsecurity/logo-rewind#11) follow it, both
+retired. The brands in the
 held-out sets (Brightwell Bakery, Ridgeline Coffee and the rest) are made
 up, and their logos were AI-generated for testing. Any match with a real
 company is coincidental, and the images aren't published.
@@ -27,10 +29,13 @@ they stand after the final check: the point target's plain trace counts the
 openings it paints over a shape (#137), and the evaluation finds a noted
 circle that other parts cut into arcs, and matches each circle it finds with
 one noted circle at most (#138). Made with `packages/evaluate` on `main` at
-ba5269b, after the final check's fixes in #150 and #151, all seven images in
-one run. Five are logos. Two are sheets of five separate marks each, scored
-whole on every target but 16 and 32 px, where each mark is judged as its own
-tab icon ([EVALUATION.md](EVALUATION.md), "What the owner does").
+ba5269b, all seven images in one run. That commit holds the six fix merges
+since the final check, #144, #145, #146, #148, #150 and #151. Of the final
+check's gaps, #133, #137 and #138 were closed by then, and #132, #134, #135
+and #136 still open. Five are logos. Two are sheets of five separate marks
+each, scored whole on every target but 16 and 32 px, where each mark is
+judged as its own tab icon ([EVALUATION.md](EVALUATION.md), "What the owner
+does").
 
 Positions are the image's own pixels, (x, y) from its top left. Lengths,
 widths and radii are px on the measuring frame, where the logo's longer side
@@ -43,23 +48,57 @@ is 1,024 px: 1.05 to 1.14 frame px to an image pixel on the five logos, and
 |--------|--------|------------|
 | Points: at most 40% of a plain trace's | cortexflow, mono-marks, signalforge, threadmind, vectorpilot | nexaloop (41.1%) and violet-marks (42.2%): #153 |
 | Real geometry: every straight run one segment, every circle one circle or up to four arcs | none | cortexflow: #136, #156 and #158. mono-marks, vectorpilot and violet-marks: #136. nexaloop: #135, #136 and #152. signalforge: #135 and #136. threadmind: #136 and #152 |
-| Shapes: IoU 0.98, and no noted shape joined or dropped | all but signalforge | signalforge, its two side panels joined into one shape: #85 |
-| Edges: 99% within 2 px, 99.5% within 4 px | none | cortexflow (95.0% within 2 px, 97.9% within 4 px), mono-marks (98.5%, 99.8%), nexaloop (95.6%, 97.1%), signalforge (95.5%, 96.8%), threadmind (96.3%, 97.3%), vectorpilot (95.5%, 95.9%), violet-marks (97.5%, 98.0%): #152 on all seven, with #155 on nexaloop and #157 on violet-marks |
+| Shapes: IoU 0.98, and no noted shape joined or dropped | all but signalforge | signalforge, by the evaluation's size measure, which spreads past the side panels' dark faces (#159); their joined lower pieces (#85) are under the bar measured on their own (below) |
+| Edges: 99% within 2 px, 99.5% within 4 px | none | cortexflow (95.0% within 2 px, 97.9% within 4 px), mono-marks (98.5%, 99.8%), nexaloop (95.6%, 97.1%), signalforge (95.5%, 96.8%), threadmind (96.3%, 97.3%), vectorpilot (95.5%, 95.9%), violet-marks (97.5%, 98.0%): #152 on all seven, with #155 on nexaloop, #156 on cortexflow and #157 on violet-marks, and #161 for what is left on each |
 | False edges: at most 5% | all seven | |
-| Colour: mean 5 or less, 95% within 10 | mono-marks, threadmind, vectorpilot, violet-marks | cortexflow (worst mean 5.4), nexaloop (worst mean 7.4) and signalforge (worst 95% 10.3): #154, with #155 on nexaloop |
-| 16 and 32 px: no warning the owner judges real, and readable at both sizes | to come: the owner's judgement | |
+| Colour: mean 5 or less, 95% within 10 | mono-marks, threadmind, vectorpilot, violet-marks | cortexflow (worst mean 5.4), nexaloop (worst mean 7.4) and signalforge (worst 95% 10.3): #154, with #155 on nexaloop and #160 on nexaloop and signalforge |
+| 16 and 32 px: no warning the owner judges real, and readable at both sizes | all 15: the five logos and the ten marks, by the owner's judgement (below) | |
 
 Most of the edge missed is in parts only a few pixels wide that the shape
 map loses: long tapering tips, a thin stem, thin light lines inside a shape
 and slits of background (#152). They hold 30% to 95% of the edge each image
 misses, and most of it on five of the seven. Drawn within 2 px, they would
-bring signalforge, threadmind and vectorpilot to between 99.2% and 99.8%
-within 2 px, and cortexflow to just under 99%.
+bring signalforge, threadmind and vectorpilot to between 99.23% and 99.77%
+within 2 px, and cortexflow to 98.99%. What is left beyond the parts the
+issues name is short stretches, most of them 2 to 4 px off (#161). With
+everything else fixed, they alone would keep mono-marks at 98.96% and
+nexaloop at 98.99% within 2 px.
 
-The two points misses are 1.1 and 2.2 points over the limit. On both,
-continuations under other shapes, drawn as outlines of their own, take a
-fifth or more of the points (#153); without them nexaloop takes 30.0% and
+The two points misses are 12 and 11 points over the most the target
+allows: nexaloop takes 415 against 403, and violet-marks 207 against 196.
+On both, continuations under other shapes, drawn as outlines of their own,
+take many of the points, 27% on nexaloop and 19% on violet-marks (#153).
+Without them, nexaloop takes 30.0% of a plain trace's points and
 violet-marks 34.0%.
+
+Signalforge's shape miss comes from the evaluation's measure, not from v1's
+drawing (#159). Separation joins the lower pieces of the side panels' dark
+faces into one label, 86 px thick (#85). The evaluation sizes a joined
+shape by growing it on the original from the notes' points. On these faces
+the growth crosses the crease into the panel above and runs on past the
+bottom point, so it measures 34.8% of the logo and 100 px thick. Measured
+as the faces' own labels are, 86 to 90 px thick, the join is under the
+100 px bar, as vectorpilot's two chevrons are.
+
+The owner judged the 16 and 32 px target on 2026-12-08, from a page showing
+v1's result beside each original at both sizes, the five logos whole and
+each of the ten marks on its own. The owner found nothing broken, found
+small sizes hard to judge by eye, and left the small-size call to the AI.
+The owner named no spot as broken, so no warning the small-size check
+raised counts as real, and all 15 count as readable.
+
+The AI then looked over the 2,508 warnings the check raised on the 15
+items, across each one's 16 views (16 and 32 px, 1x and 2x, the light and
+dark tabs, gradient and flat), and judged none of them really broken. Each
+marks a colour that is faint against a tab, and that the original has too,
+or a part or gap under 1 px wide that the original, averaged down to the
+same size, shows the same way. Beyond the warnings, it found three spots,
+one on each of three logos, that do look broken on a dark tab, plainly at
+32 px: cortexflow's ball, signalforge's star centre and the base of
+nexaloop's glow are light spots that v1 leaves as holes, so the dark tab
+shows through where the logo is brightest (#156). nexaloop's white star
+shows dark there too, but the notes call it an opening cut out of the
+flame, so it is drawn right. None of this changes the verdict.
 
 ### Every image at a glance
 
