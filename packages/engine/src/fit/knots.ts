@@ -604,9 +604,9 @@ export function positionKnots(g: BoundaryGraph, work: ChainWork[], labels?: Arra
   // A line on both sides of a junction passes through it: the junction lies
   // on that line first. Then a line drawn in pieces on several boundaries: its
   // pieces join into one line in a shape's outline only where each knot
-  // between them lies on it (assembleDrawn), so every junction it ends at lies
-  // on it too, or its last piece tilts off the others. A line drawn in one
-  // piece stays one line whichever way its end moves.
+  // between them lies on it (assembleDrawn), so a junction it ends at that
+  // place() puts off it tilts its last piece off the others. A line drawn in
+  // one piece stays one line whichever way its end moves.
   const sides = new Map<string, number>();
   const pieces = new Map<string, number>();
   for (const cw of work) {
