@@ -1704,14 +1704,18 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
   };
   /** The place on the shape's drawing nearest a corner of its outline, on the loop given or any. */
   const placeOf = (p: Point, loop?: number): { loop: number; use: number; place: Place; p: Point } | null => {
-    const at = (cornersAt.get(`${p.x},${p.y}`) ?? []).filter((c) => loop === undefined || c.loop === loop);
+    let at = (cornersAt.get(`${p.x},${p.y}`) ?? []).filter((c) => loop === undefined || c.loop === loop);
+    // A corner of boundaries drawn as a point, as those between the junctions of a point where lines meet are (meetingPoints,
+    // knots.ts): the nearest place on any use of its loop, which runs past the map's pixels there to the point.
+    const anyUse = at.length > 0 && at.every((c) => drawnAsPoint(drawingOf(c.loop).uses[c.use]!));
+    if (anyUse) at = [...new Set(at.map((c) => c.loop))].flatMap((li) => loops[li]!.map((_, ui) => ({ loop: li, use: ui })));
     let best: { loop: number; use: number; place: Place; p: Point } | null = null;
     let bestD = Infinity;
     for (const c of at) {
       const { along } = drawingOf(c.loop);
       const n = along.length;
       // The corner's use, or the one before where it is that use's first corner.
-      for (const u of [c.use, (c.use + n - 1) % n]) {
+      for (const u of anyUse ? [c.use] : [c.use, (c.use + n - 1) % n]) {
         for (const q of along[u]!) {
           const d = dist(q.p, p);
           if (d < bestD) {
@@ -1989,6 +1993,11 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
     pieces.push({ start: c.start, segments: reverseContour(c), closed: true });
   });
   return { contours, pieces };
+}
+
+/** Whether a drawing is of no length: a boundary drawn as a point. */
+function drawnAsPoint(d: ChainDrawing): boolean {
+  return d.segs.every((x) => dist(x.seg.to, d.start) < 1e-9);
 }
 
 /**

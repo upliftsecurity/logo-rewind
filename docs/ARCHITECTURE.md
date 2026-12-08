@@ -128,9 +128,10 @@ connector) gets the same results.
   stretch that runs from a corner, which the check's search can pass over
   but a search along the original's edges can find, and every whole circle
   within 2.5 px rather than 2, which the map's pixel steps hide from the
-  check. Then it finds the
-  corners and the knots between pieces, makes each stretch between corners
-  that fits a line or a circle one line or one arc, and puts each sharp
+  check. Then it finds the points where straight edges meet that the map
+  splits into several junctions, the corners and the knots between pieces,
+  makes each stretch between corners that fits a line or a circle one line
+  or one arc, and puts each sharp
   corner's point where its sides meet, beyond the pixels that round it off
   or lose a narrow point's end (`knots.ts`); ends each line beside a rounded
   corner drawn as curves where one curve leaving it along it follows the

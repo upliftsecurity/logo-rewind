@@ -243,3 +243,50 @@ describe('noted circles a cross cuts into arcs, or a thin ring holds close toget
     );
   });
 });
+
+describe('narrow wedges fanning out from one point, on a made-up logo', { timeout: 300_000 }, () => {
+  // Seven wedges 13 to 23 degrees across meeting at one point at the logo's foot, where the background meets them all. The map
+  // loses their narrow points there, and splits the point into several junctions joined by edges a few pixels long.
+  const S = 1254;
+  const at = (deg: number): [number, number] => [620 + 820 * Math.cos((deg * Math.PI) / 180), 1080 + 820 * Math.sin((deg * Math.PI) / 180)];
+  const cuts = [205, 228, 241, 262, 279, 301, 318, 336];
+  const paints = [solid(24, 44, 112), solid(244, 182, 44), solid(18, 150, 146), solid(232, 96, 72), solid(120, 50, 120), solid(244, 182, 44), solid(24, 44, 112)];
+  const wedges = cuts.slice(0, -1).map((a, i) => ({ id: `w${i}`, pts: [[620, 1080], at(a), at(cuts[i + 1]!)] as [number, number][], paint: paints[i]! }));
+  const drawn = logo(
+    S,
+    wedges.map((w, i) => shape(w.id, i + 1, { kind: 'path', fillRule: 'nonzero', contours: [{ start: { x: 620, y: 1080 }, segments: w.pts.slice(1).map(([x, y]) => ({ kind: 'line' as const, to: { x, y } })), closed: true }] }, w.paint)),
+  );
+  const middle = (pts: [number, number][]): [number, number] => [pts.reduce((s, p) => s + p[0], 0) / 3, pts.reduce((s, p) => s + p[1], 0) / 3];
+  const notes: EvaluationManifest = {
+    id: 'made-up-fan',
+    width: S,
+    height: S,
+    background: '#ffffff',
+    shapes: wedges.map((w) => ({ id: w.id, paint: 'solid' as const, description: `The wedge ${w.id}.`, points: [middle(w.pts)] })),
+    sharedGlows: [],
+    hasLettering: false,
+    relationships: [],
+    traits: [],
+    smallSizeProblems: null,
+    circles: [],
+  };
+  const made = (async () => {
+    const v1 = runV1((await drawOriginal(drawn)).image, notes.id, tracer);
+    return { v1, scored: await score(v1.after.repaint, prepare({ separated: v1.after.separate, manifest: notes }), rasterizer, tracer) };
+  })();
+
+  it('draws every straight run as one line, the wedges meeting at their one point', async () => {
+    const { scored: s } = await made;
+    expect(s.report.realGeometry.straightRuns).toHaveLength(16);
+    expect(s.report.realGeometry.straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+
+  it('carries the wedge under the two beside it on under them as one region from the point', async () => {
+    const { v1 } = await made;
+    // w2: the separation numbers it before w1 and w3, so it is painted below both and carries on under them.
+    const label = labelAt(v1.after.separate, middle(wedges[2]!.pts));
+    const g = v1.after.repaint.shapes.find((x) => x.labelId === label)!.geometry;
+    expect(g.kind).toBe('path');
+    if (g.kind === 'path') expect(g.contours).toHaveLength(1);
+  });
+});

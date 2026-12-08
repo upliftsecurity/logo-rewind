@@ -390,10 +390,17 @@ function onJoined(p: Point, a: Point, b: Point): boolean {
 export function assembleDrawn(pieces: ChainDrawing[]): Contour {
   const segs: Drawn[] = [];
   let start: Point | null = null;
+  let at: Point | null = null;
   for (const d of pieces) {
-    if (!start) start = d.start;
-    segs.push(...d.segs);
+    if (!start) start = at = d.start;
+    // A line of no length, such as a stub inside a point where lines meet (meetingPoints), draws nothing.
+    for (const x of d.segs) {
+      if (x.seg.kind === 'line' && dist(x.seg.to, at!) < 1e-9) continue;
+      segs.push(x);
+      at = x.seg.to;
+    }
   }
+  if (!segs.length) return { start: start!, segments: [], closed: true };
   // A straight run that passes a junction is one line: join lines of one run.
   const joined: Drawn[] = [];
   const ends = [start!, ...segs.map((d) => d.seg.to)];
