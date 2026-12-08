@@ -278,7 +278,9 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
  * within TOLERANCE of their line, bowing less than a circle of MIN_RADIUS
  * would. From each corner either way, as far as the outline stays within
  * tolerance, cut back to where it bows too much; the longest first, leaving
- * out any that overlaps one kept. The measuring tools' search (straightRuns)
+ * out any that is the same run as one kept (sameRun). Each side of a corner
+ * is read from a few samples out, as sideTowards reads one, and both sides of
+ * one corner count. The measuring tools' search (straightRuns)
  * goes on from where its last try ended, so it can pass a straight stretch
  * over: one before a curve that a try runs on into and is then too bowed, or
  * one a try starts partway along. Only a stretch from a corner is drawn as a
@@ -291,44 +293,68 @@ function straightFromCorners(pts: readonly Point[], at: readonly number[], o = S
   const n = pts.length;
   // The m + 1 points from k on, going `dir` (1 or -1) round the outline.
   const walk = (k: number, dir: number, m: number) => Array.from({ length: m + 1 }, (_, s) => pts[(((k + dir * s) % n) + n) % n]!);
-  const found: { a: number; m: number }[] = [];
+  // How far the outline stays straight from sample s on, going `dir`.
+  const reachFrom = (s: number, dir: number) => {
+    const fits = (m: number) => nearOwnLine(walk(s, dir, m), o.TOLERANCE);
+    // The furthest the outline stays within tolerance: doubling, then halving.
+    let good = 1;
+    while (good * 2 < n && fits(good * 2)) good *= 2;
+    let bad = Math.min(good * 2, n);
+    while (bad - good > 1) {
+      const mid = (good + bad) >> 1;
+      if (fits(mid)) good = mid;
+      else bad = mid;
+    }
+    // Cut back to where it bows too much.
+    if (!flatEnough(walk(s, dir, good), o.MIN_RADIUS)) {
+      let lo = 1;
+      let hi = good;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (flatEnough(walk(s, dir, mid), o.MIN_RADIUS)) lo = mid;
+        else hi = mid;
+      }
+      good = lo;
+    }
+    return good;
+  };
+  // Each side of a corner read as sideTowards reads one: the map's pixels
+  // round the corner off, and a stretch from the corner's own sample bends
+  // there, so the shortest ones read as bowing. From FIT.TIP_SKIP samples out,
+  // or a further TIP_SKIP at a time up to FIT.TIP_MAX_SKIP, the first that
+  // runs on for FIT.TIP_MIN_EVIDENCE samples: from further out, a line can
+  // turn to follow a gentle curve further on.
+  const side = (k: number, dir: number) => {
+    let s = k;
+    let m = 0;
+    for (let skip = FIT.TIP_SKIP; skip <= FIT.TIP_MAX_SKIP && m < FIT.TIP_MIN_EVIDENCE; skip += FIT.TIP_SKIP) {
+      s = (((k + dir * skip) % n) + n) % n;
+      m = reachFrom(s, dir);
+    }
+    return { s, m };
+  };
+  const sides = new Map(at.map((k) => [k, [side(k, 1), side(k, -1)] as const]));
+  const sideOf = (k: number, dir: number) => sides.get(k)![dir > 0 ? 0 : 1];
+  const found: { a: number; m: number; k: number }[] = [];
   for (const k of at) {
     for (const dir of [1, -1]) {
-      const fits = (m: number) => nearOwnLine(walk(k, dir, m), o.TOLERANCE);
-      // The furthest the outline stays within tolerance: doubling, then halving.
-      let good = 1;
-      while (good * 2 < n && fits(good * 2)) good *= 2;
-      let bad = Math.min(good * 2, n);
-      while (bad - good > 1) {
-        const mid = (good + bad) >> 1;
-        if (fits(mid)) good = mid;
-        else bad = mid;
-      }
-      // Cut back to where it bows too much.
-      if (!flatEnough(walk(k, dir, good), o.MIN_RADIUS)) {
-        let lo = 1;
-        let hi = good;
-        while (hi - lo > 1) {
-          const mid = (lo + hi) >> 1;
-          if (flatEnough(walk(k, dir, mid), o.MIN_RADIUS)) lo = mid;
-          else hi = mid;
-        }
-        good = lo;
-      }
-      const ends = walk(k, dir, good);
-      const [p, q] = [ends[0]!, ends[ends.length - 1]!];
-      if (Math.hypot(q.x - p.x, q.y - p.y) >= o.MIN_LENGTH) found.push({ a: (((dir > 0 ? k : k - good) % n) + n) % n, m: good });
+      const { s, m } = sideOf(k, dir);
+      // As long as it runs from the corner.
+      const [p, q] = [pts[k]!, walk(s, dir, m)[m]!];
+      if (Math.hypot(q.x - p.x, q.y - p.y) >= o.MIN_LENGTH) found.push({ a: dir > 0 ? s : (((s - m) % n) + n) % n, m, k });
     }
   }
   found.sort((x, y) => y.m - x.m);
-  // Whether two stretches of the round outline share a point.
-  const overlap = (x: { a: number; m: number }, y: { a: number; m: number }) => [-n, 0, n].some((s) => x.a <= y.a + s + y.m && y.a + s <= x.a + x.m);
-  const kept: { a: number; m: number }[] = [];
-  for (const x of found) if (!kept.some((y) => overlap(x, y))) kept.push(x);
-  return kept.map(({ a, m }) => {
+  // Each runs along its line from its corner: the samples rounding the corner off that lie on the line are its too.
+  const stretches = found.map(({ a, m, k }) => {
     const seg = walk(a, 1, m);
     const line = fitOutlineLine(seg);
-    const ts = seg.map((p) => along(line, p));
+    const ts = [...seg, pts[k]!].map((p) => along(line, p));
     return { line, t0: Math.min(...ts), t1: Math.max(...ts) };
   });
+  // One straight edge found from corners at both ends is one stretch. Two edges meeting at a corner that turns little each run a
+  // few samples past it within tolerance, and both stay.
+  const kept: typeof stretches = [];
+  for (const x of stretches) if (!kept.some((y) => sameRun(x, y, REAL_GEOMETRY.BAND))) kept.push(x);
+  return kept;
 }

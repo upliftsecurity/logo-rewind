@@ -5,12 +5,15 @@ import {
   FitError,
   StepRegistry,
   arcToCenter,
+  checkFeatures,
   checkRealGeometry,
   countPoints,
   documentToSvg,
   fitAndStack,
   fitShapes,
   fitStep,
+  frameFromLabels,
+  logoToFrame,
   ownGradientFromLogoSpace,
   ownGradientToLogoSpace,
   shapeBounds,
@@ -26,7 +29,7 @@ import {
   type Segment,
   type Shape,
 } from '../src/index.ts';
-import { fitLine } from '../src/fit/curves.ts';
+import { fitLine, lineOffset, type Line } from '../src/fit/curves.ts';
 import type { BoundaryGraph } from '../src/fit/graph.ts';
 import { positionKnots } from '../src/fit/knots.ts';
 import { between, type ChainWork } from '../src/fit/work.ts';
@@ -41,6 +44,22 @@ function labelMap(at: (x: number, y: number) => number, size = SIZE): LabelLayer
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) data[y * size + x] = at(x + 0.5, y + 0.5);
   return { kind: 'labels', id: 'shapes', bounds: { x: 0, y: 0, width: size, height: size }, width: size, height: size, data };
 }
+
+/** Each pixel's label from polygons, each given as [x, y] corners: the last one holding the pixel's centre, numbered from 1, or 0 for none. */
+const polygons =
+  (...polys: [number, number][][]) =>
+  (x: number, y: number): number => {
+    for (let i = polys.length - 1; i >= 0; i--) {
+      const poly = polys[i]!;
+      let inside = false;
+      poly.forEach(([px, py], j) => {
+        const [qx, qy] = poly[(j + 1) % poly.length]!;
+        if (py > y !== qy > y && x < px + ((y - py) * (qx - px)) / (qy - py)) inside = !inside;
+      });
+      if (inside) return i + 1;
+    }
+    return 0;
+  };
 
 const black = { kind: 'solid' as const, color: { r: 0, g: 0, b: 0 }, opacity: 1 };
 
@@ -235,6 +254,14 @@ describe('fitting boundaries', { timeout: 60_000 }, () => {
     expect(top.cornersTouching).toBe(2);
   });
 
+  it("draws a straight edge as one line past where another shape's corner meets it, though it ends where two other straight edges cross a fraction of a pixel off its line", () => {
+    // A slanted edge with two triangles standing on parts of it, ending at a corner where a triangle above meets it with two straight
+    // edges, which cross 0.36 px off its line: drawn on several boundaries, its line keeps each junction on it, or its last piece
+    // would tilt off the rest.
+    const layer = labelMap(polygons([[120, 1000], [980, 260], [1150, 420], [1120, 1000]], [[330, 819], [520, 655], [360, 560]], [[640, 552], [820, 397], [700, 330]], [[980, 260], [1060, 180], [1150, 420]]), 1254);
+    expect(checkRealGeometry(fitShapes(traced(layer)), layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+
   it('draws an edge two shapes share as one line where the run search finds it longer from one of them', () => {
     // A shape inside another, their shared top edge straight from its left corner and then bending
     // gently away: searched round each shape's outline, the run along it ends in a different place.
@@ -387,6 +414,27 @@ describe('sharp points', { timeout: 60_000 }, () => {
     expect(g.contours[0]!.segments.map((s) => s.kind)).toEqual(['line', 'line', 'line']);
   });
 
+  it("draws both straight sides running to a point the map cuts short as one line each, from the original's point", () => {
+    // A kite pointing up, 25 degrees across its tip at T, whose long sides run 92 px to corners turning 22 degrees, too little for the
+    // fit to call them corners. The map loses the tip where it is narrower than LOST px, and its pixels round each side off where it
+    // starts there, so each side is found from the tip's corner only when read from past them, and both from the one corner. A bar
+    // across the bottom makes the logo 1000 px wide, as the label contract asks. The original's edges, as the evaluation finds them,
+    // run from T.
+    const T = { x: 550, y: 200 };
+    const sides = [{ x: 530, y: 290 }, { x: 570, y: 290 }];
+    const kite = polygons([[T.x, T.y], [570, 290], [550, 410], [530, 290]]);
+    const layer = labelMap((x, y) => (kite(x, y) && (y >= 290 || (2 * (y - T.y) * 20) / 90 >= LOST) ? 1 : x >= 50 && x <= 1050 && y >= 1000 && y <= 1050 ? 2 : 0));
+    const doc = fitShapes(traced(layer));
+    const f = frameFromLabels(layer);
+    for (const side of sides) {
+      const [a, b] = [T, side].map((p) => logoToFrame(f, p)) as [Point, Point];
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      const [dx, dy] = [(b.x - a.x) / length, (b.y - a.y) / length];
+      const run = { line: { cx: a.x, cy: a.y, dx, dy, nx: -dy, ny: dx }, t0: 0, t1: length, bow: 0, curve: [a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, b] as const };
+      expect(checkFeatures(doc, layer, { runs: [run], circles: [] }).straightRuns[0], `the side to (${side.x}, ${side.y})`).toMatchObject({ pass: true });
+    }
+  });
+
   it("reaches the end of an opening's point too: a narrow notch in a shape, its end filled in on the map", () => {
     // A square with a wedge-shaped notch cut down from its top edge to (550, 700).
     const notch = (x: number, y: number) => y >= 100 && y <= 700 && Math.abs(x - 550) <= (700 - y) * Math.tan(half);
@@ -514,6 +562,34 @@ describe('sharp points', { timeout: 60_000 }, () => {
     positionKnots(g, [cw], labels);
     const at = cw.knots[3]!.pos;
     expect(Math.hypot(at.x - V.x, at.y - V.y)).toBeLessThan(0.5);
+  });
+
+  it('places a junction where the first lines meeting there are all but in line where the next line crosses them', () => {
+    // Three straight boundaries end at junction 0, each a line drawn on two boundaries: two all but in line, 0.04 degrees apart, as one
+    // straight edge seen as runs of the two shapes either side of the junction is, and one crossing them.
+    const A: Line = { cx: 100, cy: 500.1, dx: Math.cos(0.0007), dy: Math.sin(0.0007) };
+    const B: Line = { cx: 900, cy: 500, dx: 1, dy: 0 };
+    const C: Line = { cx: 500, cy: 100, dx: 0.0025 / Math.hypot(0.0025, 1), dy: 1 / Math.hypot(0.0025, 1) };
+    const junctions = [{ x: 500, y: 501 }, { x: 500, y: 100 }, { x: 100, y: 500 }, { x: 900, y: 500 }, { x: 100, y: 900 }, { x: 900, y: 900 }, { x: 500, y: 50 }];
+    // Each chain from junction `from` to `to` drawing its feature's line; those meeting at junction 0 first, the crossing line's first.
+    const chains: [number, number, number][] = [[1, 0, 2], [2, 0, 0], [0, 3, 1], [4, 2, 0], [3, 5, 1], [6, 1, 2]];
+    const lines = [A, B, C];
+    const work: ChainWork[] = chains.map(([from, to, f]) => ({
+      samples: [junctions[from]!, junctions[to]!],
+      tol: new Float64Array(2).fill(1),
+      fade: new Uint8Array(2),
+      owner: new Int32Array(2).fill(f),
+      knots: [
+        { k: -0.5, junction: from, corner: true, tangent: null, pos: junctions[from]! },
+        { k: 1.5, junction: to, corner: true, tangent: null, pos: junctions[to]! },
+      ],
+      pieces: [{ kind: 'feature', feature: f, line: lines[f]!, circle: null }],
+    }));
+    const g: BoundaryGraph = { width: SIZE, height: SIZE, chains: chains.map(([from, to]) => ({ corners: [], closed: false, left: 1, right: 0, from, to })), junctions, outlines: new Map() };
+    positionKnots(g, work);
+    const at = work[0]!.knots[1]!.pos;
+    expect(Math.abs(lineOffset(B, at))).toBeLessThan(1e-9);
+    expect(Math.abs(lineOffset(C, at))).toBeLessThan(1e-9);
   });
 
   it.each([12, 15, 21.8, 30])("places a corner turning %s° where its sides meet, though the run along one side carries on past it", (turn) => {
