@@ -21,6 +21,12 @@
 // above. So a shape under several others keeps no hole repeating their
 // outlines and no specks between them, and no curve or anchor point lands on
 // a straight run.
+//
+// A shape that fades into the background on both sides of where it runs
+// under shapes above, such as a glow behind a candle, goes across under them
+// in one segment instead, where only those shapes lie between it and the
+// shared boundary: its outline is then its fade and that segment, as a
+// designer draws a glow behind a shape (closeUnder).
 import { arcToCenter, pointOnCenterArc } from '../model/geometry.ts';
 import type { Contour, Point, Segment } from '../model/types.ts';
 import { squaredDistance } from '../small/distance.ts';
@@ -467,14 +473,18 @@ function atRunEnd(a: Point, b: Point, id: number, r: Reach): boolean {
 /**
  * Shape `r.label`'s outlines stacked (stack.ts' opening), in map pixels: its
  * fitted outline, where it shares boundaries with shapes above it carried on
- * under them, as everything it may cover in one region (regionStack) or
- * boundary by boundary (stackEach), whichever takes fewer points. A region
- * that takes no more points than the shape's cut outline is drawn without
- * trying the other way, which carries that outline on and so rarely takes
- * fewer, and on a shape under many others takes long. `pieces` holds what it
- * gains, on its own.
+ * under them, in one segment across where it fades on both sides
+ * (closeUnder, given which boundaries with the background fade, `fades`), or else as
+ * everything it may cover in one region (regionStack) or boundary by
+ * boundary (stackEach), whichever takes fewer points. A region that takes no
+ * more points than the shape's cut outline is drawn without trying the
+ * other way, which carries that outline on and so rarely takes fewer, and on
+ * a shape under many others takes long. `pieces` holds what it gains, on its
+ * own.
  */
-export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, notes: StackNote[]): { contours: Contour[]; pieces: Contour[] } {
+export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, notes: StackNote[], fades?: (chain: number) => boolean): { contours: Contour[]; pieces: Contour[] } {
+  const across = fades ? closeUnder(r, g, drawn, covered, fades) : null;
+  if (across) return across;
   r.edges = fittedEdges(r, g, drawn, covered);
   const region = regionStack(r, g, drawn, covered);
   const most = region ? pointsIn(region.contours) : Infinity;
@@ -485,6 +495,115 @@ export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], co
   if (region && most <= pointsIn(each.contours)) return region;
   notes.push(...kept);
   return each;
+}
+
+/**
+ * Shape `r.label`'s outlines, in map pixels, where every run of boundaries
+ * it shares with shapes above it that hide it lies between two of its
+ * boundaries with the background that fade (`fades`): each run drawn as one
+ * segment between its ends under those shapes. That is a curve carrying its
+ * fade on smoothly, as a designer draws a glow behind a shape, or else a
+ * straight line: the first whose pixels between it and the run are all
+ * those shapes', and which keeps STACK.MARGIN from anything else, so it
+ * runs along neither the shared boundary nor their edges with anything else. Its
+ * paint has faded out where the segment starts and ends, so within ENDS of
+ * them it keeps no margin. A hole of it those shapes fill whole is left out.
+ * Null where any run doesn't close so, or none does: stackShape then stacks
+ * it as before. `pieces` holds what it gains, on its own.
+ */
+function closeUnder(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, fades: (chain: number) => boolean): { contours: Contour[]; pieces: Contour[] } | null {
+  const otherOf = (u: ChainUse) => (u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left);
+  const corners = (uses: ChainUse[]) => uses.flatMap((u) => cornersOf(g.chains[u.chain]!, u.reversed));
+  // Whether the polygon holds pixels, all of them of shapes above that hide the shape.
+  const coveredInside = (poly: Point[]) => {
+    const inside = new Uint8Array(r.w * r.h);
+    fillPolygon(poly, r, inside);
+    let any = false;
+    for (let k = 0; k < inside.length; k++) {
+      if (inside[k] && r.kind[k] !== 2) return false;
+      if (inside[k]) any = true;
+    }
+    return any;
+  };
+  const loops = g.outlines.get(r.label) ?? [];
+  // First, without drawing anything: every shared run lies between two boundaries with the background that fade.
+  for (const loop of loops) {
+    const n = loop.length;
+    for (let i = 0; i < n; i++) {
+      const u = loop[i]!;
+      const v = loop[(i + 1) % n]!;
+      const into = covered(otherOf(v)) && !covered(otherOf(u));
+      const outOf = covered(otherOf(u)) && !covered(otherOf(v));
+      if ((into && (otherOf(u) !== 0 || !fades(u.chain))) || (outOf && (otherOf(v) !== 0 || !fades(v.chain)))) return null;
+    }
+  }
+  const contours: Contour[] = [];
+  const pieces: Contour[] = [];
+  for (const loop of loops) {
+    const n = loop.length;
+    const shared = loop.map((u) => covered(otherOf(u)));
+    if (!shared.some(Boolean)) contours.push(assemble(loop, drawn));
+    else if (shared.every(Boolean)) {
+      if (!isHole(g, loop) || !coveredInside(corners(loop))) return null;
+      pieces.push(assembleDrawn(loop.map((u) => orient(drawn[u.chain]!, !u.reversed)).reverse()));
+    } else {
+      // From a boundary it keeps: each kept as fitted, each run of shared ones as one line.
+      const start = shared.findIndex((x) => !x);
+      const out: ChainDrawing[] = [];
+      for (let i = 0; i < n; ) {
+        const u = loop[(start + i) % n]!;
+        if (!shared[(start + i) % n]) {
+          out.push(orient(drawn[u.chain]!, u.reversed));
+          i++;
+        } else {
+          const from = i;
+          while (i < n && shared[(start + i) % n]) i++;
+          const before = loop[(start + from + n - 1) % n]!;
+          const after = loop[(start + i) % n]!;
+          if (otherOf(before) !== 0 || otherOf(after) !== 0 || !fades(before.chain) || !fades(after.chain)) return null;
+          const run = Array.from({ length: i - from }, (_, k) => loop[(start + from + k) % n]!);
+          const ways = run.map((v) => orient(drawn[v.chain]!, v.reversed));
+          const a = ways[0]!.start;
+          const last = ways[ways.length - 1]!;
+          const b = last.segs.length ? last.segs[last.segs.length - 1]!.seg.to : last.start;
+          if (dist(a, b) < 1e-9) return null;
+          // Its fade's way into a and out of b, carried on a third of the way across.
+          const k = dist(a, b) / 3;
+          const into = endWay(orient(drawn[before.chain]!, before.reversed), true);
+          const onward = endWay(orient(drawn[after.chain]!, after.reversed), false);
+          const tries: Segment[] = [{ kind: 'line', to: b }];
+          if (into && onward) tries.unshift({ kind: 'cubic', c1: { x: a.x + k * into.x, y: a.y + k * into.y }, c2: { x: b.x - k * onward.x, y: b.y - k * onward.y }, to: b });
+          const across = tries.find((seg) => {
+            const along = samplesAlong(a, [seg]).map((q) => q.p);
+            if (!coveredInside([...corners(run), ...along.slice(1, -1).reverse()])) return false;
+            return along.every((p) => {
+              if (dist(p, a) <= ENDS || dist(p, b) <= ENDS) return true;
+              const x = Math.floor(p.x) - r.x0;
+              const y = Math.floor(p.y) - r.y0;
+              const at = y * r.w + x;
+              return x >= 0 && y >= 0 && x < r.w && y < r.h && r.kind[at] === 2 && Math.min(r.a[at]!, r.b[at]!) >= STACK.MARGIN;
+            });
+          });
+          if (!across) return null;
+          const bridge: ChainDrawing = { start: a, segs: [{ seg: across, line: -1 }] };
+          out.push(bridge);
+          pieces.push(assembleDrawn([bridge, ...run.map((v) => orient(drawn[v.chain]!, !v.reversed)).reverse()]));
+        }
+      }
+      contours.push(assembleDrawn(out));
+    }
+  }
+  return pieces.length ? { contours, pieces } : null;
+}
+
+/** The way a drawing runs at its end (`end`) or its start, as a unit vector along it; null when it has no length there. */
+function endWay(d: ChainDrawing, end: boolean): Point | null {
+  if (!d.segs.length) return null;
+  const s = d.segs[end ? d.segs.length - 1 : 0]!.seg;
+  const from = end ? (d.segs.length > 1 ? d.segs[d.segs.length - 2]!.seg.to : d.start) : d.start;
+  const p = end ? pointOn(from, s, 1 - 1e-3) : from;
+  const q = end ? s.to : pointOn(from, s, 1e-3);
+  return dist(p, q) > 1e-9 ? unit({ x: q.x - p.x, y: q.y - p.y }) : null;
 }
 
 /** Contours' points: their segments. */

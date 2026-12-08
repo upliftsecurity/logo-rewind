@@ -137,12 +137,26 @@ export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: Stack
   const { out, logo } = reaches(data, drawn, base ? { ...layer, data } : layer, (lower, upper) => depthOf?.(lower, upper) ?? STACK.DEPTH);
   for (const { label, r, covered } of out) {
     if (!depthOf) for (const [upper, share] of balanceDepths(r, sharedRuns(r, g, drawn, covered), data, w, logo, order.rank)) depths.set(`${label}:${upper}`, share);
-    const { contours, pieces } = stackShape(r, g, drawn, covered, notes);
+    const { contours, pieces } = stackShape(r, g, drawn, covered, notes, (c) => fadesOut(g, work, c));
     if (!pieces.length) continue;
     stacked.set(label, transformGeometry({ kind: 'path', contours, fillRule: 'nonzero' }, m));
     continuations.set(label, transformGeometry({ kind: 'path', contours: pieces, fillRule: 'nonzero' }, m));
   }
   return { cut, stacked, notes, depths, continuations, groups, map: data, own, held };
+}
+
+/**
+ * Whether boundary c lies between a shape and the background and fades: at
+ * least half its pixel edges lie on a fade. Near where it meets a shape on
+ * top, separation marks a few of them hard, from that shape's edge.
+ */
+function fadesOut(g: BoundaryGraph, work: ChainWork[], c: number): boolean {
+  const chain = g.chains[c]!;
+  if (chain.left !== 0 && chain.right !== 0) return false;
+  const { fade } = work[c]!;
+  let n = 0;
+  for (const f of fade) n += f;
+  return n > 0 && 2 * n >= fade.length;
 }
 
 /** Each shape's outlines from its chains' drawings, in logo coordinates, by label; `moved` tells the chains solving drew again. */

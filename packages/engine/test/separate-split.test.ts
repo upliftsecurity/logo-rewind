@@ -1,15 +1,20 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
 // JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
-// stripes a lock cuts, and a thin strip of background between two shapes.
+// stripes a lock cuts, a thin strip of background between two shapes, and a
+// candle in front of a glow of nearly its colour.
 import { describe, expect, test } from 'vitest';
 import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
+import { dilate } from '../src/measure/raster-ops.ts';
 import {
+  CANDLE,
   CROSS_BG,
   HUE_BG,
   PAINT_BG,
   SEE_THROUGH,
   SUNRISE,
   areas,
+  candle,
+  candleMask,
   crossingImages,
   horizonTop,
   huePair,
@@ -18,6 +23,7 @@ import {
   stripedShield,
   sunrise,
   viaJpeg,
+  type CandleOptions,
   type Sampling,
   type ShieldLayout,
   type SunriseOptions,
@@ -226,6 +232,83 @@ describe.each<[string, SunriseOptions & { gap: number }]>([
   test('the edges beside it meet the edge target', () => {
     const off = found().flatMap((c) => [Math.abs(c.sunFound - c.sunDrawn), Math.abs(c.lineFound - c.lineDrawn)]);
     const share = (d: number) => off.filter((e) => e <= d).length / off.length;
+    expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
+    expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
+  });
+});
+
+/** The made-up candle split: each part's label and its pixels, and how far each part's label reaches past where the part is drawn. */
+function candleSplit(options: Partial<CandleOptions>) {
+  const c = { ...CANDLE, ...options };
+  const { image, background, crop } = cropToLogo(candle(c));
+  const { labels } = splitShapes(image, background, crop.scale);
+  const { width: w, height: h } = image;
+  /** A mask of the 1000 px image on the frame. */
+  const onFrame = (m: Uint8Array) => {
+    const out = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const ix = Math.floor((x + 0.5) / crop.scale + crop.originX);
+        const iy = Math.floor((y + 0.5) / crop.scale + crop.originY);
+        if (ix >= 0 && iy >= 0 && ix < 1000 && iy < 1000) out[y * w + x] = m[iy * 1000 + ix]!;
+      }
+    }
+    return out;
+  };
+  const inner = candleMask('flameInner', c);
+  const masks = {
+    body: candleMask('body', c),
+    wick: candleMask('wick', c),
+    flame: candleMask('flame', c).map((v, i) => (v && !inner[i] ? 1 : 0)),
+    'inner flame': inner,
+  };
+  const parts = Object.entries(masks).map(([name, m]) => {
+    const drawnAt = onFrame(m);
+    // Its label: the one at most of where it is drawn.
+    const votes = new Map<number, number>();
+    for (let i = 0; i < w * h; i++) if (drawnAt[i]) votes.set(labels[i]!, (votes.get(labels[i]!) ?? 0) + 1);
+    const label = [...votes].sort((a, b) => b[1] - a[1])[0]![0];
+    const near = dilate(drawnAt, w, h, TARGETS.EDGE_NEAR);
+    let size = 0;
+    let beyond = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (labels[i] === label) {
+        size++;
+        if (!near[i]) beyond++;
+      }
+    }
+    return { name, label, size, beyond };
+  });
+  // The body's top, column by column, but for 20 px at its corners and either side of the wick: where it is drawn and where its label starts.
+  const body = parts[0]!.label;
+  const fx = (x: number) => (x - crop.originX) * crop.scale;
+  const top = (c.top - crop.originY) * crop.scale;
+  const off: number[] = [];
+  for (let x = Math.ceil(fx(500 - c.half + 20)); x <= fx(500 + c.half - 20); x++) {
+    if (Math.abs(x - fx(500)) < 20 * crop.scale) continue;
+    let y = Math.floor(top - 60);
+    while (labels[y * w + x] !== body && y < top + 60) y++;
+    off.push(Math.abs(y - top));
+  }
+  return { parts, top: off };
+}
+
+describe.each<[string, Partial<CandleOptions>]>([
+  ['coral glow', {}],
+  ['peach glow, narrower candle lower down', { body: '#eedbb2', glowIn: '#fff6e4', glowOut: '#ff8f5a', glowY: 430, glowR: 380, top: 560, half: 130, bottom: 940 }],
+])('a candle in front of a glow pale enough at its middle to seed no shape, %s', { timeout: 300_000 }, (_name, options) => {
+  let split: ReturnType<typeof candleSplit> | undefined;
+  const found = () => (split ??= candleSplit(options));
+
+  test('each solid part takes in none of the glow: at most 0.1% of it lies more than 2 px beyond where it is drawn', () => {
+    expect(new Set(found().parts.map((p) => p.label)).size).toBe(4);
+    for (const p of found().parts) expect(p.beyond, `${p.name}: ${p.beyond} of ${p.size} px`).toBeLessThanOrEqual(0.001 * p.size);
+  });
+
+  test("the body's top comes out where it is drawn: it meets the edge target", () => {
+    const { top } = found();
+    expect(top.length).toBeGreaterThan(150);
+    const share = (d: number) => top.filter((e) => e <= d).length / top.length;
     expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
     expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
   });
