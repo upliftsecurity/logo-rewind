@@ -6,6 +6,7 @@ import type { Constraint, Point } from '../model/types.ts';
 import { ellipseNearest, fitCircle, fitConcentric, fitEllipse, type Circle, type Ellipse } from '../fit/curves.ts';
 import { pieceSamples } from '../fit/solve.ts';
 import { CIRCLE } from '../measure/outline.ts';
+import { REAL_GEOMETRY } from '../measure/real-geometry.ts';
 import type { FoundBand, WidthGroup } from './sizes.ts';
 import { FIND, cap, count, placeKey, px, shapeWords, shapesOf, toLogo, uniq, type FitView, type Found, type FoundPiece } from './view.ts';
 
@@ -145,19 +146,22 @@ function oneCircle(e: Edge): boolean {
 }
 
 /**
- * An edge drawn as an oval (`tol`: #1's CIRCLE.TOLERANCE in logo px;
- * `frame`: measuring-frame px per logo px): no circle by #1's rule (some
- * point further than `tol` off the circle that best fits it), but every
- * point within `tol` of the ellipse that best fits it, that ellipse at least
- * CIRCLE.MIN_RADIUS across its narrower half and less than ELLIPSE_LONG
- * longer than wide. That circle and how far off it the edge lies; null for
- * any other edge.
+ * An edge a little out of round (`tol`: #1's CIRCLE.TOLERANCE in logo px;
+ * `frame`: measuring-frame px per logo px): every point within `tol` of the
+ * circle that best fits it and half a pixel more (the map's outline steps
+ * from pixel to pixel, lying up to REAL_GEOMETRY.OUTLINE_STEP off the edge it
+ * follows, so an edge within #1's tolerance can lie that much further off on
+ * the map), or within `tol` of the ellipse that best fits it, that ellipse
+ * less than ELLIPSE_LONG longer than wide; either at least CIRCLE.MIN_RADIUS
+ * across its narrower half. That circle and how far off it the edge lies;
+ * null for any other edge. An edge the fit draws as one circle already is
+ * never asked about.
  */
 function ovalEdge(e: Edge, tol: number, frame: number): { C: Circle; pts: Point[]; off: number } | null {
   const pts = e.pieces.flatMap((p) => p.pts);
   const C = fitCircle(pts);
   const off = pts.reduce((m, p) => Math.max(m, Math.abs(Math.hypot(p.x - C.cx, p.y - C.cy) - C.r)), 0);
-  if (off <= tol) return null;
+  if (off <= tol + REAL_GEOMETRY.OUTLINE_STEP / frame) return C.r * frame >= CIRCLE.MIN_RADIUS ? { C, pts, off } : null;
   const E = fitEllipse(pts);
   if (!E || Math.min(E.rx, E.ry) * frame < CIRCLE.MIN_RADIUS || Math.max(E.rx, E.ry) >= ROUND.ELLIPSE_LONG * Math.min(E.rx, E.ry)) return null;
   return pts.every((p) => offEllipse(E, p) <= tol) ? { C, pts, off } : null;
@@ -165,19 +169,22 @@ function ovalEdge(e: Edge, tol: number, frame: number): { C: Circle; pts: Point[
 
 /**
  * Edges a little out of round made one exact circle: a whole closed loop of
- * an outline, whatever pieces the fit draws it by, drawn as an oval
- * (ovalEdge): within #1's tolerance of an ellipse rounder than ellipses()
- * makes one, so a circle's. Made-up designed near-round edges of radius 100
- * to 300 px (rounded squares, superellipses, discs with a flat or a notch)
- * lie further off any ellipse than that and aren't offered; a small one just
- * past #1's line can be (a disc of radius 35 px with a flat 8% of it deep).
+ * an outline that the fit draws by pieces other than one circle, a little out
+ * of round (ovalEdge): within #1's tolerance of a circle, half a pixel more
+ * for the map's pixel step, or of an ellipse rounder than ellipses() makes
+ * one, so a circle's. Made-up
+ * designed near-round edges of radius 100 to 300 px (rounded squares,
+ * superellipses, discs with a flat or a notch) lie further off any ellipse
+ * than that and aren't offered; a small one just past #1's line can be (a
+ * disc of radius 35 px with a flat 8% of it deep).
  * Nor is an edge with a rounded corner
  * (`corners`) or one of #1's straight runs on it. Where such an edge is a
  * side of a band across its shape (`bands`) whose other side is one other
- * such edge, the two are one suggestion, made circles of one centre so the
- * band keeps one width all round (a ring); where the other side is anything
- * else, neither is offered, as that would leave the band uneven. Returns the
- * suggestions, the bands they hold, and the pieces they name.
+ * such edge, or one edge the fit draws as one circle already, the two are one
+ * suggestion, made circles of one centre so the band keeps one width all
+ * round (a ring); where the other side is anything else, neither is offered,
+ * as that would leave the band uneven. Returns the suggestions, the bands
+ * they hold, and the pieces they name.
  */
 function edgeCircles(view: FitView, corners: ReadonlySet<FoundPiece>, bands: readonly FoundBand[]): { found: Found[]; held: Set<FoundBand>; taken: Set<FoundPiece> } {
   const found: Found[] = [];
@@ -185,12 +192,20 @@ function edgeCircles(view: FitView, corners: ReadonlySet<FoundPiece>, bands: rea
   const taken = new Set<FoundPiece>();
   const frame = view.frame;
   if (frame === null) return { found, held, taken };
-  const ovals = edgesOf(view)
-    .filter((e) => !oneCircle(e) && !e.pieces.some((p) => corners.has(p) || (p.piece.kind === 'feature' && p.piece.line)))
+  const edges = edgesOf(view).filter((e) => !e.pieces.some((p) => corners.has(p) || (p.piece.kind === 'feature' && p.piece.line)));
+  // The edges offered, then those drawn as one circle, which are only ever a ring's other edge.
+  const ovals = edges
+    .filter((e) => !oneCircle(e))
     .flatMap((e) => {
       const o = ovalEdge(e, CIRCLE.TOLERANCE / frame, frame);
       return o ? [{ ...e, ...o }] : [];
     });
+  const offered = ovals.length;
+  for (const e of edges.filter(oneCircle)) {
+    const pts = e.pieces.flatMap((p) => p.pts);
+    const C = fitCircle(pts);
+    ovals.push({ ...e, C, pts, off: pts.reduce((m, p) => Math.max(m, Math.abs(Math.hypot(p.x - C.cx, p.y - C.cy) - C.r)), 0) });
+  }
   const edgeOf = new Map(ovals.flatMap((e, n) => e.pieces.map((p) => [p, n] as const)));
   const across = bands.filter((b) => b.across !== 0);
   // Each edge's bands across its shape, and the edges on their other sides (−1 for a side no such edge has); a band
@@ -199,7 +214,7 @@ function edgeCircles(view: FitView, corners: ReadonlySet<FoundPiece>, bands: rea
   const othersOf = (n: number) => new Set(bandsOf(n).map((b) => edgeOf.get(edgeOf.get(b.a) === n ? b.b : b.a) ?? -1).filter((m) => m !== n));
   const done = new Set<number>();
   ovals.forEach((e, n) => {
-    if (done.has(n)) return;
+    if (n >= offered || done.has(n)) return;
     done.add(n);
     const others = [...othersOf(n)];
     const m = others.length === 1 && others[0]! >= 0 && !done.has(others[0]!) && [...othersOf(others[0]!)].every((k) => k === n) ? others[0]! : null;

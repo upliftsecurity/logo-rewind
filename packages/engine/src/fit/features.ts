@@ -70,11 +70,25 @@ function coreLine(pts: Point[], margin: number): Line {
 }
 
 /**
+ * #1's circle rule with its tolerance half a pixel wider. The map's outline
+ * steps from pixel to pixel, lying up to half a pixel off the edge it follows
+ * (REAL_GEOMETRY.OUTLINE_STEP), so an edge within #1's 2 px of a circle can lie
+ * up to 2.5 px off it on the map, where the check finds no circle; a search
+ * along the original's own edges finds it. Only for whole outlines: a round
+ * part is a stretch of an outline, and with the tolerance wider, a stretch of
+ * curves meant as no circle can read as one, as along the orbit's circle
+ * where the orbit breaks it.
+ */
+const NEAR_CIRCLE = { ...CIRCLE, TOLERANCE: CIRCLE.TOLERANCE + REAL_GEOMETRY.OUTLINE_STEP };
+
+/**
  * #1's straight runs, whole circles and circles' round parts, found on the
  * measuring frame exactly as the measuring tools find them (#1 sets their
- * sizes at the 1024 scale), and the other straight stretches that run from a
- * corner (straightFromCorners), each matched to the stretch of its shape's
- * outline it lies along; each sample's feature goes in its chain's `owner`.
+ * sizes at the 1024 scale); the whole circles the map's pixel step hides
+ * from that search (NEAR_CIRCLE); and the other straight stretches that
+ * run from a corner (straightFromCorners), each matched to the stretch of its
+ * shape's outline it lies along; each sample's feature goes in its chain's
+ * `owner`.
  */
 export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLayer): Feature[] {
   // A map coarser than the label contract has no measuring frame, so no runs
@@ -166,17 +180,22 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
   // shapes share once, and leave out a long run that a short one overlaps,
   // but each shape's outline draws all of its own.
   const runs: { line: OutlineLine; t0: number; t1: number; label: number }[] = [];
-  const circles: (OutlineCircle & { label: number })[] = [];
+  // Each circle with the tolerance it was found within.
+  const circles: (OutlineCircle & { label: number; tol: number })[] = [];
   const parts: (RoundPart & { label: number })[] = [];
   const mask = new Uint8Array(frame.width * frame.height);
   for (const label of [...g.outlines.keys()].sort((a, b) => a - b)) {
     for (let i = 0; i < mask.length; i++) mask[i] = frameLabels[i] === label ? 1 : 0;
     for (const outline of traceOutlines(mask, frame.width, frame.height)) {
       const c = outlineCircle(outline);
-      if (c) circles.push({ ...c, label });
+      if (c) circles.push({ ...c, label, tol: CIRCLE.TOLERANCE });
       else {
         const own = straightRuns(outline);
-        for (const part of roundParts(outline, CIRCLE, own)) parts.push({ ...part, label });
+        // #1's round parts, as the check reads the outline; only where it finds none, a whole circle the map's step hides.
+        const found = roundParts(outline, CIRCLE, own);
+        const near = found.length ? null : outlineCircle(outline, NEAR_CIRCLE);
+        if (near) circles.push({ ...near, label, tol: NEAR_CIRCLE.TOLERANCE });
+        for (const part of found) parts.push({ ...part, label });
         for (const run of own) runs.push({ line: run.line, t0: run.t0, t1: run.t1, label });
       }
     }
@@ -195,7 +214,7 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
   };
   for (const c of circles) {
     for (const { pts, refs, onFrame } of loopData(c.label)) {
-      if (onFrame.every((p) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= CIRCLE.TOLERANCE + 1)) {
+      if (onFrame.every((p) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= c.tol + 1)) {
         add({ kind: 'circle', line: null, circle: fitCircle(pts) }, refs);
         break;
       }

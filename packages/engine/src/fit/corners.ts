@@ -8,11 +8,11 @@
 // is split off as a line of its own. Each line stays as it is drawn, through
 // its far end; the arc's ends slide along the lines to where it touches them.
 // The radius is the one that best fits every corner's own samples at once.
-import { dist, dot, unit, type Circle, type Line } from './curves.ts';
+import { dist, dot, fitCubic, scale, unit, type Circle, type Line } from './curves.ts';
 import type { BoundaryGraph } from './graph.ts';
 import { FIT } from './params.ts';
 import { SolveError, pieceSamples, unkey, type SolvePiece } from './solve.ts';
-import type { ChainWork, Knot, Piece } from './work.ts';
+import { between, type ChainWork, type Knot, type Piece } from './work.ts';
 
 export const CORNER = {
   /** Label px: a corner's own straight tail keeps this close to its line. */
@@ -23,7 +23,12 @@ export const CORNER = {
   TURN: Math.sin((10 * Math.PI) / 180),
   /** Rounds of fitting the radius and the tails' lines, each from the samples the last one says are its. */
   ROUNDS: 4,
+  /** Px: the least step the ends of a corner that isn't a circle's move by, finding where its curve best follows it. */
+  STEP: 0.25,
 };
+
+/** The ways a corner's two ends move together: each alone, either way, and both, the same way or opposite. */
+const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const;
 
 /** Where a corner's arc touches a straight stretch: the line, its far end (which stays, unless another corner moves it), and the corner's own samples on it where that stretch is the corner's own tail. */
 interface Side {
@@ -141,6 +146,110 @@ export function measureCorner(g: BoundaryGraph, work: ChainWork[], c: number, i:
   } catch (e) {
     if (e instanceof SolveError) return null;
     throw e;
+  }
+}
+
+/**
+ * Where the fit draws a rounded corner between two lines as curves (a curve
+ * piece whose knots the outline passes smoothly, a line beyond each, no other
+ * shape meeting it there), on an edge against the background or a boundary
+ * all round one of the two shapes it parts, each line ends where one curve,
+ * leaving it along it, follows the corner to the other line: where the arc
+ * that best fits the corner touches it, as holdCorners would make it on its
+ * own, or, where the corner isn't a circle's, as a squarer one, where that
+ * curve follows the corner closest. A straight run holds every sample within
+ * #1's 2 px of its line, so it reaches on into the corner as far as the
+ * outline takes to leave it by that much, its end lying up to 2 px off the
+ * outline. A curve leaving there in the line's direction has to cut across
+ * the corner to reach the outline, its handles far shorter than a round
+ * corner's. Each line is cut back to where the curve leaves it, or carried
+ * on to there where it ends short, so the corner stays one curve that leaves
+ * each line along it from a point on the outline. Only where one curve does:
+ * every sample near the corner lies within its tolerance of each line up to
+ * its end and of the curve between. Elsewhere, as where the corner needs more
+ * than one curve, it stays as it is.
+ */
+export function touchRoundedCorners(g: BoundaryGraph, work: ChainWork[]): void {
+  for (let c = 0; c < work.length; c++) {
+    const cw = work[c]!;
+    const K = cw.knots.length;
+    const ch = g.chains[c]!;
+    const closed = ch.closed;
+    // Between two shapes, only on a boundary all round one of them: elsewhere the shape below carries on under the one above
+    // from where the boundary's lines end (stack.ts), and from a line cut back short of the run's end it would turn off the run
+    // the measuring tools read where they read an anchor.
+    if (!closed && ch.left !== 0 && ch.right !== 0) continue;
+    for (let i = 0; i < cw.pieces.length; i++) {
+      const piece = cw.pieces[i]!;
+      if (piece.kind !== 'curve' || piece.fixed !== undefined || (!closed && (i === 0 || i === cw.pieces.length - 1))) continue;
+      const ends = [cw.knots[i]!, cw.knots[(i + 1) % K]!] as const;
+      if (ends.some((k) => k.corner || k.junction >= 0 || k.tip) || !straight(cw.pieces[(i - 1 + K) % K]!) || !straight(cw.pieces[(i + 1) % K]!)) continue;
+      // Each line's own samples, from its far knot in, and from the corner's end knot out.
+      const lines = [between(cw, cw.knots[(i - 1 + K) % K]!, ends[0]), between(cw, ends[1], cw.knots[(i + 2) % K]!)] as const;
+      if (lines.some((line) => line.length < 2)) continue;
+      const n = cw.samples.length;
+      // The corner's own samples, from one end knot to the other.
+      const own = [...new Set([ends[0].k, ...pieceSamples(cw, i), ends[1].k].map((k) => ((k % n) + n) % n))];
+      let cn: Corner;
+      try {
+        cn = cornerAt(g, work, c, i);
+        // The arc is fitted to the samples between where it touches the lines, those the lines hold among them.
+        cn.idx = [...lines[0], ...own, ...lines[1]];
+        solveCorners(work, [cn]);
+      } catch (e) {
+        if (e instanceof SolveError) continue;
+        throw e;
+      }
+      const V = cn.V!;
+      const u = cn.u!;
+      const P = (k: number) => cw.samples[k]!;
+      const at = (s: number, d: number) => ({ x: V.x + u[s]!.x * d, y: V.y + u[s]!.y * d });
+      const past = (p: Point, s: number, reach: number[]) => dot({ x: p.x - V.x, y: p.y - V.y }, u[s]!) > reach[s]!;
+      // With each line ending `reach` from V along it, how far the samples near the corner lie at most from what draws them, as
+      // a share of their tolerance: each line up to its end, and one curve between, leaving each line along it.
+      const offBy = (reach: number[]): number => {
+        const near = [...lines[0].filter((k) => !past(P(k), 0, reach)), ...own, ...lines[1].filter((k) => !past(P(k), 1, reach))];
+        let a = 0;
+        while (a < near.length && past(P(near[a]!), 0, reach)) a++;
+        let b = near.length;
+        while (b > a && past(P(near[b - 1]!), 1, reach)) b--;
+        if (b - a < 2) return Infinity;
+        let worst = 0;
+        near.forEach((k, j) => {
+          if (j < a || j >= b) worst = Math.max(worst, off(cn.sides[j < a ? 0 : 1]!.line, P(k)) / cw.tol[k]!);
+        });
+        const mid = near.slice(a, b);
+        return Math.max(worst, fitCubic(mid.map(P), at(0, reach[0]!), at(1, reach[1]!), scale(u[0]!, -1), scale(u[1]!, -1), mid.map((k) => cw.tol[k]!)).error);
+      };
+      // At first where the arc touches each line. Where the curve doesn't keep within tolerance from there, as on a corner squarer
+      // than a circle's, the ends move along the lines, both or one, a step at a time while the curve keeps closer, the step
+      // halving until it keeps within tolerance.
+      const reach = [cn.t! * cn.r!, cn.t! * cn.r!];
+      const longest = cn.sides.map((sd) => dist(V, sd.far));
+      let worst = offBy(reach);
+      for (let step = reach[0]! / 2; worst > 1 && step >= CORNER.STEP; step /= 2) {
+        for (let moved = true; moved; ) {
+          moved = false;
+          for (const [a, b] of WAYS) {
+            const next = [reach[0]! + a * step, reach[1]! + b * step];
+            if (next.some((d, s) => !(d > 0 && d < longest[s]!))) continue;
+            const e = offBy(next);
+            if (e < worst) {
+              worst = e;
+              reach.splice(0, 2, ...next);
+              moved = true;
+            }
+          }
+        }
+      }
+      if (worst > 1) continue;
+      // Each line ends there, cut back or carried on, keeping a sample of its own; the curve keeps one too.
+      ends.forEach((knot, s) => {
+        const to = at(s, reach[s]!);
+        knot.k = nearest(cw, s === 0 ? [...lines[0].slice(1), ...own.slice(0, -2)] : [...own.slice(2), ...lines[1].slice(0, -1)], to);
+        knot.pos = to;
+      });
+    }
   }
 }
 

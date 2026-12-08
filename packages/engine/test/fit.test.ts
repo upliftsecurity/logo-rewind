@@ -16,8 +16,10 @@ import {
   logoToFrame,
   ownGradientFromLogoSpace,
   ownGradientToLogoSpace,
+  pointOnCenterArc,
   shapeBounds,
   svgToDocument,
+  typedToPath,
   validateDocument,
   type Contour,
   type EdgesLayer,
@@ -151,6 +153,16 @@ describe('fitting whole shapes', { timeout: 60_000 }, () => {
     if (g.kind !== 'circle') return;
     expect(Math.hypot(g.cx - 550, g.cy - 550)).toBeLessThan(0.5);
     expect(Math.abs(g.r - 500)).toBeLessThan(0.5);
+  });
+
+  it('fits a disc as a circle where its map lies off one by #1’s 2 px and the map’s half-pixel step', () => {
+    // A seven-lobed wobble of 1.5 px: on the measuring frame its map lies 2.25 px off its circle, and as far off its ellipse.
+    const doc = fitShapes(traced(labelMap((x, y) => (Math.hypot(x - 550.3, y - 549.6) < 505 + 1.5 * Math.sin(7 * Math.atan2(y - 549.6, x - 550.3) + 0.3) ? 1 : 0))));
+    const g = shapeOf(doc, 1).geometry;
+    expect(g.kind).toBe('circle');
+    if (g.kind !== 'circle') return;
+    expect(Math.hypot(g.cx - 550.3, g.cy - 549.6)).toBeLessThan(0.5);
+    expect(Math.abs(g.r - 505)).toBeLessThan(0.5);
   });
 
   it('fits a turned ellipse as an ellipse', () => {
@@ -604,6 +616,115 @@ describe('sharp points', { timeout: 60_000 }, () => {
     expect(nearestAnchor(g, { x: 350, y: 500 }).d).toBeLessThan(0.5);
     expect(nearestAnchor(g, { x: 750, y: 500 }).d).toBeLessThan(0.5);
     // And each of its runs is drawn as one line, its corners its ends.
+    expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+});
+
+describe('rounded corners', { timeout: 60_000 }, () => {
+  // Four rounded squares on a larger one, as a tile logo draws them: the tiles' corners of radius 34 px, the large one's 100 px,
+  // each square placed off the pixel grid. Each side is one of #1's straight runs.
+  const signedOff = (x: number, y: number, cx: number, cy: number, h: number, r: number) => {
+    const qx = Math.abs(x - cx) - (h - r);
+    const qy = Math.abs(y - cy) - (h - r);
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+  };
+  const squares = [
+    { label: 1, cx: 550.3, cy: 549.6, h: 500, r: 100 },
+    { label: 2, cx: 350.3, cy: 349.6, h: 170, r: 34 },
+    { label: 3, cx: 750.3, cy: 349.6, h: 170, r: 34 },
+    { label: 4, cx: 350.3, cy: 749.6, h: 170, r: 34 },
+    { label: 5, cx: 750.3, cy: 749.6, h: 170, r: 34 },
+  ];
+  const layer = labelMap((x, y) => [...squares].reverse().find((s) => signedOff(x, y, s.cx, s.cy, s.h, s.r) <= 0)?.label ?? 0);
+  const doc = fitShapes(traced(layer));
+
+  /** Points along a shape's outline, about every half pixel. */
+  const along = (g: Geometry): Point[] =>
+    typedToPath(g).contours.flatMap((c) => {
+      let at = c.start;
+      return c.segments.flatMap((s) => {
+        const from = at;
+        at = s.to;
+        const n = 200;
+        return Array.from({ length: n }, (_, i) => {
+          const t = i / n;
+          if (s.kind === 'line') return { x: from.x + (s.to.x - from.x) * t, y: from.y + (s.to.y - from.y) * t };
+          if (s.kind === 'cubic') {
+            const u = 1 - t;
+            return { x: u * u * u * from.x + 3 * u * u * t * s.c1.x + 3 * u * t * t * s.c2.x + t * t * t * s.to.x, y: u * u * u * from.y + 3 * u * u * t * s.c1.y + 3 * u * t * t * s.c2.y + t * t * t * s.to.y };
+          }
+          const a = arcToCenter(from, s)!;
+          return pointOnCenterArc(a, a.startAngle + a.sweepAngle * t);
+        });
+      });
+    });
+
+  it('follows each corner from where it leaves each side: within the fit’s 1 px of the squares, turning nowhere', () => {
+    // A tile's outline is its own square; the large one's, its own square and the tiles' as holes.
+    for (const s of squares) {
+      const pts = along(shapeOf(doc, s.label).geometry);
+      const off = Math.max(...pts.map((p) => Math.min(...squares.filter((q) => q.label === s.label || s.label === 1).map((q) => Math.abs(signedOff(p.x, p.y, q.cx, q.cy, q.h, q.r))))));
+      expect(off, `square ${s.label}`).toBeLessThan(1);
+      const g = shapeOf(doc, s.label).geometry;
+      if (g.kind !== 'path') throw new Error('Each square is a path: the tiles touch the large one, which has them as holes');
+      for (const c of g.contours) expect(sharpestTurn(c), `square ${s.label}`).toBeLessThan(1);
+    }
+  });
+
+  it('draws each side one line, from where the corner before it leaves it to where the next one does', () => {
+    const tile = shapeOf(doc, 2).geometry;
+    if (tile.kind !== 'path') throw new Error('The tile is a path');
+    let at = tile.contours[0]!.start;
+    const lines = tile.contours[0]!.segments.flatMap((s) => {
+      const from = at;
+      at = s.to;
+      return s.kind === 'line' ? [Math.hypot(s.to.x - from.x, s.to.y - from.y)] : [];
+    });
+    // Each side's straight part: 2 × (170 − 34) px.
+    expect(lines).toHaveLength(4);
+    for (const l of lines) expect(Math.abs(l - 272)).toBeLessThan(2);
+    expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+
+  it.each([
+    [3, 60],
+    [4, 60],
+    [5, 90],
+  ])('follows a corner squarer than a circle’s, a quarter superellipse of power %i spanning %i px of each side, within 1 px as one curve', (power, c) => {
+    // A square with a round hole, so it is drawn as a path, each corner the quarter superellipse.
+    const sq = { cx: 550.3, cy: 549.6, h: 505, hole: 150 };
+    const inside = (x: number, y: number) => {
+      const ax = Math.abs(x - sq.cx);
+      const ay = Math.abs(y - sq.cy);
+      if (ax >= sq.h || ay >= sq.h || Math.hypot(x - sq.cx, y - sq.cy) < sq.hole) return false;
+      const qx = ax - (sq.h - c);
+      const qy = ay - (sq.h - c);
+      return qx <= 0 || qy <= 0 || (qx / c) ** power + (qy / c) ** power < 1;
+    };
+    const layer = labelMap((x, y) => (inside(x, y) ? 1 : 0));
+    const doc = fitShapes(traced(layer));
+    const g = shapeOf(doc, 1).geometry;
+    if (g.kind !== 'path') throw new Error('The square is a path: it has a hole');
+    // The square's edge, every quarter pixel: one quarter's sides and corner, mirrored.
+    const quarter: Point[] = [];
+    for (let s = 0; s <= sq.h - c; s += 0.25) quarter.push({ x: s, y: sq.h }, { x: sq.h, y: s });
+    for (let i = 0; i <= 4 * c; i++) {
+      const th = (i / (4 * c)) * (Math.PI / 2);
+      const rho = 1 / (Math.cos(th) ** power + Math.sin(th) ** power) ** (1 / power);
+      quarter.push({ x: sq.h - c + c * rho * Math.cos(th), y: sq.h - c + c * rho * Math.sin(th) });
+    }
+    const edge = quarter.flatMap((p) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => ({ x: sq.cx + sx * p.x, y: sq.cy + sy * p.y }))));
+    const offEdge = (p: Point) => {
+      let d = Math.abs(Math.hypot(p.x - sq.cx, p.y - sq.cy) - sq.hole);
+      for (const q of edge) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y));
+      return d;
+    };
+    expect(Math.max(...along(g).filter((_, i) => i % 4 === 0).map(offEdge))).toBeLessThan(1);
+    const outer = g.contours.find((ct) => ct.segments.some((s) => s.kind === 'line'))!;
+    // Each side one line, each corner one curve.
+    const kinds = outer.segments.map((s) => s.kind);
+    expect([kinds.length, kinds.filter((k) => k === 'line').length, kinds.filter((k) => k === 'cubic').length]).toEqual([8, 4, 4]);
+    expect(sharpestTurn(outer)).toBeLessThan(1);
     expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
   });
 });

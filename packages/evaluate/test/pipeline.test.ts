@@ -226,17 +226,20 @@ describe('noted circles a cross cuts into arcs, or a thin ring holds close toget
     expect(drawnFlat.notedCircles.find((c) => c.id === 'window-inner')).toMatchObject({ status: 'found-on-map', arcs: 4, pass: false });
   });
 
-  it("matches the ring's inner edge with its own circle, and leaves its outer edge, which no circle is found for, unmatched", async () => {
+  it("matches the ring's inner edge with its own circle, and its outer edge, which no circle is found for, with v1's offer to make the ring exact circles", async () => {
     const { scored: s } = await made;
     expect(s.notedCircles.map((c) => [c.id, c.status, c.pass])).toEqual([
       ['window-outer', 'found-on-map', true],
       ['window-inner', 'found-on-map', true],
       // Within a sixth of its radius and 4 px of the inner edge's circle, 20 px inside it; the inner edge, nearer, takes that circle.
-      ['ring-outer', 'not-found', null],
+      ['ring-outer', 'offered', true],
       ['ring-inner', 'found-on-map', true],
     ]);
+    // One suggestion makes both of the ring's edges circles of one centre; the inner edge's circle, already matched, stands for no other.
+    const outer = s.notedCircles.find((c) => c.id === 'ring-outer')!;
+    expect(outer.suggestion!.id).toMatch(/^ring-/);
     expect(detail({ id: notes.id, score: s })).toContain(
-      "ring-outer **not found**: no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs, but for ring-inner's circle, which lies nearer that one, and v1 offers no exact circle for it",
+      `ring-outer offered as one exact circle: no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs, but for ring-inner's circle, which lies nearer that one, and v1 offers to make its edge one, which lies within ${outer.suggestion!.off.toFixed(1)} px of it (suggestion ${outer.suggestion!.id})`,
     );
   });
 });

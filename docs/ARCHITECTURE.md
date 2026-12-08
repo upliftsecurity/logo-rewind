@@ -121,11 +121,16 @@ connector) gets the same results.
   frame exactly as the real-geometry check finds them (`features.ts`), so
   the fit draws what the check looks for, and then every other straight
   stretch that runs from a corner, which the check's search can pass over
-  but a search along the original's edges can find. Then it finds the
+  but a search along the original's edges can find, and every whole circle
+  within 2.5 px rather than 2, which the map's pixel steps hide from the
+  check. Then it finds the
   corners and the knots between pieces, makes each stretch between corners
   that fits a line or a circle one line or one arc, and puts each sharp
   corner's point where its sides meet, beyond the pixels that round it off
-  or lose a narrow point's end (`knots.ts`); and fits the rest with the
+  or lose a narrow point's end (`knots.ts`); ends each line beside a rounded
+  corner drawn as curves where one curve leaving it along it follows the
+  corner to the other line, on an edge against the background or a boundary
+  all round a shape (`corners.ts`); and fits the rest with the
   fewest cubic Béziers within tolerance, joined smoothly (`draw.ts`). A shape
   whose outline is one circle, ellipse, rectangle or rounded rectangle
   becomes that typed shape (`typed.ts`). The step needs no tracer of its
@@ -328,10 +333,12 @@ connector) gets the same results.
   accepted together, the rest (a missing gap's edge among them) each at its
   own width. Rings on its band are centred on it, and a broken circle
   centred near it is centred on it, made circles as above. A whole edge (a
-  closed loop of an outline, whatever pieces draw it) that is no circle by
-  #1's rule but lies within its 2 px of an ellipse less than 1.15 times as
-  long as wide is offered as one exact circle, and a ring's two such edges
-  as two circles of one centre. Made-up designed near-round edges of radius
+  closed loop of an outline, whatever pieces draw it) that the fit draws by
+  pieces other than one circle, and that lies within #1's 2 px of a circle
+  and half a pixel more for the map's pixel steps, or within its 2 px of an
+  ellipse less than 1.15 times as long as wide, is offered as one exact
+  circle; a ring's two such edges, or one such edge and one the fit draws
+  as one circle, as two circles of one centre. Made-up designed near-round edges of radius
   100 to 300 px (rounded squares, superellipses, discs with a flat or a
   notch) lie further off any ellipse and aren't offered; a small one just
   past the 2 px line can be: a disc of radius 35 or 40 px with a flat 8% of

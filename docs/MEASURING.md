@@ -253,7 +253,15 @@ frame.
   run's reported end lies: past a corner that turns little, the next side
   stays within the band for some way (about 2 / sin of the turn), and the
   search's run takes it in. The band is taken half a pixel wider there, as
-  far as the map's outline can lie off the edge it follows. A piece drawn
+  far as the map's outline can lie off the edge it follows. Past a rounded
+  corner that leaves the run along it, the corner's own curve stays within
+  the band for some way too (about 2√r for a corner of radius r, and
+  further past a squarer one); where the
+  drawing turns less than 1° at the anchor, the band is taken half a pixel
+  wider again, as such a curve parts from the run's line so slowly that a
+  fraction of a pixel across moves where it leaves the band several pixels
+  along, and a curve fitted to the outline's pixel steps can lie as far to
+  one side of the edge as they do. A piece drawn
   almost in line with the run never leaves the band, and a corner drawn
   short of where the edge turns leaves it too soon, so each still breaks it.
   The run's coverage is counted up to such a corner: past it, the next side
