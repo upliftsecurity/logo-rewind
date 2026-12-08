@@ -71,6 +71,31 @@ export function ring(cx: number, cy: number, outer: number, inner: number, n = 0
   return { kind: 'path', fillRule: 'evenodd', contours: [round(cx, cy, outer, n), round(cx, cy, inner, n)] };
 }
 
+/**
+ * A round window, filled even-odd: a disc of radius `outer`, its inner circle
+ * of radius `inner` cut into openings by `spokes` arms 2h wide running out from
+ * its centre, the first along the x axis. Each opening runs from where two
+ * arms' sides meet, out along one to the circle, round it with one arc, and
+ * back along the other.
+ */
+export function window(cx: number, cy: number, outer: number, inner: number, h: number, spokes = 4): Geometry {
+  const gap = (2 * Math.PI) / spokes;
+  const off = Math.asin(h / inner);
+  const at = (rad: number, a: number): Point => ({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) });
+  const openings = Array.from({ length: spokes }, (_, k) => {
+    const [a0, a1] = [k * gap + off, (k + 1) * gap - off];
+    return {
+      start: at(h / Math.sin(gap / 2), (k + 0.5) * gap),
+      segments: [
+        { kind: 'line' as const, to: at(inner, a0) },
+        { kind: 'arc' as const, rx: inner, ry: inner, rotation: 0, largeArc: a1 - a0 > Math.PI, sweep: true, to: at(inner, a1) },
+      ],
+      closed: true,
+    };
+  });
+  return { kind: 'path', fillRule: 'evenodd', contours: [round(cx, cy, outer, 0), ...openings] };
+}
+
 /** The document drawn as an original image over its background. */
 export async function drawOriginal(doc: LogoDocument): Promise<ImageLayer> {
   const img = await rasterizer.rasterize(documentToSvg(doc), doc.width, doc.height);

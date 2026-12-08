@@ -582,6 +582,46 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(curved.straightRuns.every((s) => s.pass)).toBe(true);
   });
 
+  it('checks a circle other parts cut into arcs on its arcs: passes drawn with an arc each, fails drawn with lines, off one circle, or past four arcs to the shape', async () => {
+    // A round window: a disc of radius 500, its inner circle of radius 400 cut by a cross 80 px wide into four
+    // openings. Each runs from its corner out along one arm to the circle, round it, and back along the other.
+    const [cx, cy, R, r, h] = [700, 700, 500, 400, 40];
+    const pt = (rad: number, a: number): Point => ({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) });
+    const off = Math.asin(h / r);
+    const disc = (rad: number): Segment[] => [0, 1].map((k) => ({ kind: 'arc', rx: rad, ry: rad, rotation: 0, largeArc: false, sweep: true, to: pt(rad, Math.PI * (1 - k)) }));
+    // How an opening's round side is drawn, from angle a0 to a1 on a circle of radius rad.
+    type Round = (rad: number, a0: number, a1: number) => Segment[];
+    const arcs =
+      (n: number): Round =>
+      (rad, a0, a1) =>
+        Array.from({ length: n }, (_, k) => ({ kind: 'arc', rx: rad, ry: rad, rotation: 0, largeArc: false, sweep: true, to: pt(rad, a0 + ((a1 - a0) * (k + 1)) / n) }));
+    const lineTo = (p: Point): Segment => ({ kind: 'line', to: p });
+    const lines: Round = (rad, a0, a1) => Array.from({ length: 6 }, (_, k) => lineTo(pt(rad, a0 + ((a1 - a0) * (k + 1)) / 6)));
+    const window = (round: Round, firstOut = 0): LogoDocument => {
+      const openings = [0, 1, 2, 3].map((q) => {
+        const rad = r + (q === 0 ? firstOut : 0);
+        const [a0, a1] = [(q * Math.PI) / 2 + Math.asin(h / rad), ((q + 1) * Math.PI) / 2 - Math.asin(h / rad)];
+        return { start: pt(h * Math.SQRT2, ((q + 0.5) * Math.PI) / 2), segments: [lineTo(pt(rad, a0)), ...round(rad, a0, a1)], closed: true };
+      });
+      return logo(1400, 1400, [shape('window', 1, { kind: 'path', fillRule: 'evenodd', contours: [{ start: pt(R, 0), segments: disc(R), closed: true }, ...openings] }, solid(0, 120, 60), 1)]);
+    };
+    const labels = await drawLabels(window(arcs(1)), 1400, 1400);
+    const f = frameFromLabels(labels);
+    const centre = logoToFrame(f, { x: cx, y: cy });
+    const cut = { cx: centre.x, cy: centre.y, r: r * f.scale, max: 0, arcs: [0, 1, 2, 3].map((q) => ({ start: (q * Math.PI) / 2 + off, turn: Math.PI / 2 - 2 * off })) };
+    const check = (doc: LogoDocument) => checkFeatures(doc, labels, { runs: [], circles: [cut] }).circles[0]!;
+    const drawn = check(window(arcs(1)));
+    expect(drawn).toMatchObject({ drawnBy: ['path/arc'], arcsPerShape: 4, pass: true });
+    expect(drawn.sweep).toBeCloseTo(4 * (90 - (2 * off * 180) / Math.PI), 6);
+    // Two arcs to each opening: eight to the shape for one circle, though no opening has more than two.
+    expect(check(window(arcs(2)))).toMatchObject({ arcsPerShape: 8, pass: false });
+    expect(check(window(lines))).toMatchObject({ drawnBy: ['path/line'], pass: false });
+    // One opening's arc on a circle 4 px larger: the other three are not the whole circle.
+    const apart = check(window(arcs(1), 4));
+    expect(apart).toMatchObject({ drawnBy: ['path/arc'], pass: false });
+    expect(apart.coverage).toBeLessThan(0.8);
+  });
+
   it('fails a circle drawn with cubic curves', async () => {
     const doc = reference();
     const labels = await drawLabels(doc, 1400, 1400);

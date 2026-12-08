@@ -49,10 +49,13 @@ function at(s: Score, x: number, y: number): string {
 
 /** How a noted circle fared, in words; `offers`: whether the result was scored with v1's offers (Score.offers). */
 function notedWords(c: NotedCircleScore, offers: boolean): string {
-  const none = 'no outline there lies within 2 px of a circle, whole or as a round part';
+  // A circle found there that a nearer noted circle stands for.
+  const one = c.nearerTo?.length === 1;
+  const others = c.nearerTo ? `, but for ${c.nearerTo.map((id) => `${id}'s`).join(' and ')} ${one ? 'circle, which lies nearer that one' : 'circles, which lie nearer those'}` : '';
+  const none = `no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs${others}`;
   if (c.status === 'not-found') return `**not found**: ${none}${offers ? ', and v1 offers no exact circle for it' : ''}`;
   if (c.status === 'offered') return `offered as one exact circle: ${none}, and v1 offers to make its edge one, which lies within ${c.suggestion!.off.toFixed(1)} px of it (suggestion ${c.suggestion!.id})`;
-  return `found on the ${c.status === 'found-on-map' ? 'separation' : 'original only'}, ${c.pass ? 'drawn with arcs' : '**not drawn with arcs**'}`;
+  return `found on the ${c.status === 'found-on-map' ? 'separation' : 'original only'}${c.arcs ? `, cut into ${c.arcs} arcs` : ''}, ${c.pass ? 'drawn with arcs' : '**not drawn with arcs**'}`;
 }
 
 /** One logo's numbers in full: every shape, every failing run and circle, separation against the notes. Positions are the image's own pixels; lengths and widths are frame px. */
