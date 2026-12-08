@@ -5,6 +5,7 @@
 import type { Constraint, Point } from '../model/types.ts';
 import { ellipseNearest, fitCircle, fitConcentric, fitEllipse, type Circle, type Ellipse } from '../fit/curves.ts';
 import { pieceSamples } from '../fit/solve.ts';
+import { drawsNothing } from '../fit/work.ts';
 import { CIRCLE } from '../measure/outline.ts';
 import { REAL_GEOMETRY } from '../measure/real-geometry.ts';
 import type { FoundBand, WidthGroup } from './sizes.ts';
@@ -124,7 +125,7 @@ interface Edge {
   owners: number[];
 }
 
-/** Every closed loop of the shapes' outlines, each once, whose every piece suggestions may name (pieces with no samples of their own aside). */
+/** Every closed loop of the shapes' outlines, each once, whose every piece suggestions may name (pieces with no samples of their own, and pieces that draw nothing, aside). */
 function edgesOf(view: FitView): Edge[] {
   const named = new Map(view.pieces.map((p) => [`${p.c}:${p.i}`, p]));
   const byChains = new Map<string, { pieces: (FoundPiece | undefined)[]; owners: number[] }>();
@@ -133,7 +134,7 @@ function edgesOf(view: FitView): Edge[] {
       const chains = uniq(loop.map((u) => u.chain));
       const had = byChains.get(chains.join(','));
       if (had) had.owners.push(label);
-      else byChains.set(chains.join(','), { pieces: chains.flatMap((c) => view.work[c]!.pieces.flatMap((_, i) => (pieceSamples(view.work[c]!, i).length ? [named.get(`${c}:${i}`)] : []))), owners: [label] });
+      else byChains.set(chains.join(','), { pieces: chains.flatMap((c) => view.work[c]!.pieces.flatMap((_, i) => (pieceSamples(view.work[c]!, i).length && !drawsNothing(view.work[c]!, i) ? [named.get(`${c}:${i}`)] : []))), owners: [label] });
     }
   }
   return [...byChains.values()].filter((e): e is Edge => e.pieces.length > 0 && e.pieces.every((p) => !!p));

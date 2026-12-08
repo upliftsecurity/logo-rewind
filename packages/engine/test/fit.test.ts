@@ -31,7 +31,7 @@ import {
   type Segment,
   type Shape,
 } from '../src/index.ts';
-import { fitLine, lineOffset, type Line } from '../src/fit/curves.ts';
+import { cubicAt, fitLine, lineOffset, type Line } from '../src/fit/curves.ts';
 import { fitOutlines } from '../src/fit/fit.ts';
 import type { BoundaryGraph } from '../src/fit/graph.ts';
 import { meetingPoints, positionKnots } from '../src/fit/knots.ts';
@@ -774,6 +774,61 @@ describe('rounded corners', { timeout: 60_000 }, () => {
     expect([kinds.length, kinds.filter((k) => k === 'line').length, kinds.filter((k) => k === 'cubic').length]).toEqual([8, 4, 4]);
     expect(sharpestTurn(outer)).toBeLessThan(1);
     expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+});
+
+describe('a circle another shape touches', { timeout: 60_000 }, () => {
+  // A disc (1) of radius 480 about (650, 650), and either side of it a square (2, 3) `side` px wide whose side touches it at its middle.
+  const touched = (side: number) =>
+    labelMap((x, y) => {
+      if (Math.abs(y - 650) < side / 2 && x < 170 && x >= 170 - side) return 2;
+      if (Math.abs(y - 650) < side / 2 && x >= 1130 && x < 1130 + side) return 3;
+      return Math.hypot(x - 650, y - 650) <= 480 ? 1 : 0;
+    }, 1300);
+  /** How far p lies from a geometry's outline, sampled finely. */
+  const fromOutline = (g: Geometry, p: Point) => {
+    const path = g.kind === 'path' ? g : typedToPath(g);
+    if (path.kind !== 'path') return Infinity;
+    let d = Infinity;
+    for (const c of path.contours) {
+      let at = c.start;
+      for (const s of c.segments) {
+        const arc = s.kind === 'arc' ? arcToCenter(at, s) : null;
+        for (let k = 0; k <= 64; k++) {
+          const t = k / 64;
+          const q = arc ? pointOnCenterArc(arc, arc.startAngle + arc.sweepAngle * t) : s.kind === 'cubic' ? cubicAt({ p0: at, c1: s.c1, c2: s.c2, p3: s.to }, t) : { x: at.x + (s.to.x - at.x) * t, y: at.y + (s.to.y - at.y) * t };
+          d = Math.min(d, Math.hypot(q.x - p.x, q.y - p.y));
+        }
+        at = s.to;
+      }
+    }
+    return d;
+  };
+
+  it.each([
+    { name: 'sides long enough to be straight runs, each drawn as one line through where it touches', side: 120, lines: 1 },
+    { name: 'sides too short to be straight runs, drawn along the circle where the map has them meet it all along', side: 40, lines: 0 },
+  ])('draws it as arcs of one circle, still meeting the shapes that touch it: $name', ({ side, lines }) => {
+    const layer = touched(side);
+    const s = fitAndStack(traced(layer));
+    const report = checkRealGeometry(s.stacked, layer);
+    expect(report.circles).toHaveLength(1);
+    expect(report.pass).toBe(true);
+    // The disc's own outline is arcs of one circle all the way round; any continuation under the squares is an outline of its own.
+    const disc = shapeOf(s.stacked, 1).geometry;
+    if (disc.kind === 'path') expect(disc.contours[0]!.segments.every((g) => g.kind === 'arc')).toBe(true);
+    else expect(disc.kind).toBe('circle');
+    // Each square's touching side: one line through where it touches, or none at all where the circle draws it.
+    for (const [label, x] of [[2, 170], [3, 1130]] as const) {
+      const sq = shapeOf(s.stacked, label).geometry;
+      const touching = (sq.kind === 'path' ? sq.contours[0]!.segments : []).filter((g, i, all) => {
+        const from = i ? all[i - 1]!.to : (sq as { contours: Contour[] }).contours[0]!.start;
+        return g.kind === 'line' && Math.abs(from.x - x) < 1.5 && Math.abs(g.to.x - x) < 1.5;
+      });
+      expect(touching, `square ${label}`).toHaveLength(lines);
+      // Both still meet where they touch.
+      for (const g of [disc, sq]) expect(fromOutline(g, { x, y: 650 }), `shape ${label}`).toBeLessThan(1);
+    }
   });
 });
 

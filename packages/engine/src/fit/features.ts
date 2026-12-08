@@ -21,7 +21,7 @@ import { REAL_GEOMETRY, sameRun } from '../measure/real-geometry.ts';
 import type { LabelLayer, Point } from '../model/types.ts';
 import { fitCircle, fitLine, lineAlong, lineOffset, unit, type Line } from './curves.ts';
 import type { BoundaryGraph, ChainUse } from './graph.ts';
-import { corners } from './knots.ts';
+import { corners, touchedCircle } from './knots.ts';
 import { DEG, FIT, angleBetween } from './params.ts';
 import type { ChainWork, Feature, Ref } from './work.ts';
 
@@ -163,12 +163,28 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
         return o < 0 || atEnd(o, work[r.chain]!.samples[r.k]!);
       });
     }
+    // Where a shape's straight side touches another shape's circle, the map
+    // gives the two a boundary that lies within tolerance of both. A sample a
+    // circle holds on such a boundary, which the run's line touches, is free
+    // for the run to pass where the run holds samples of its own either side
+    // of it, and stays the circle's: the boundary is the point they touch at
+    // (touchPoints).
+    const touching = new Set(F.kind === 'line' ? refs.filter((r) => touchedCircle(g, work, features, F.line!, r) >= 0) : []);
+    if (free.length < refs.length * 0.8 && touching.size) {
+      const passing = longestFree((r) => {
+        const o = work[r.chain]!.owner[r.k]!;
+        return o < 0 || atEnd(o, work[r.chain]!.samples[r.k]!) || touching.has(r);
+      });
+      // Only where the side runs on past the stretch it touches the circle along, both ways.
+      if (passing.length && !touching.has(passing[0]!) && !touching.has(passing[passing.length - 1]!)) free = passing;
+    }
     if (free.length < refs.length * 0.8) return;
     const id = features.length;
+    const held = free.filter((r) => !touching.has(r));
     features.push(F);
-    members.push(free);
+    members.push(held);
     const taken = new Set<number>();
-    for (const r of free) {
+    for (const r of held) {
       const o = work[r.chain]!.owner[r.k]!;
       if (o >= 0) taken.add(o);
       work[r.chain]!.owner[r.k] = id;

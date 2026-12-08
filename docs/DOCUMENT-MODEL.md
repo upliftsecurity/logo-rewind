@@ -408,7 +408,15 @@ each side of it apart. Sizes here are in the map's pixels.
   more boundaries run into them along lines that pass within 1 px of where
   they meet, no further from each junction than a narrow point between two
   of them can lose, the junctions are that point, each line runs to it,
-  and the boundaries between them draw nothing.
+  and the boundaries between them draw nothing. Where a shape's straight
+  side touches another shape's circle, the map gives the two a boundary
+  along the stretch where they lie within a pixel or two of each other.
+  Where that boundary and its junctions lie within a straight run's 2 px of
+  both the side's line and the circle, the side runs on along its line past
+  both junctions, and the line touches the circle within 1 px, the
+  junctions are the point where they touch, the line moved across onto it,
+  and the boundary draws nothing: the side is one line, and the circle is
+  drawn whole (#149).
 - **Fades.** Where the `outlines` layer marks a fade, the outline may lie
   2 px off, and turns no sharp corner, except where two straight runs meet:
   a curve between them would lie along each for over half its length, which
@@ -458,6 +466,17 @@ boundary elsewhere.
   straight across the run, along the shapes above at its depth, and back.
   Its anchor points lie more than the measuring tools' 2 px from the run,
   except within 6 px of the run's ends, where they read no anchor point.
+- **Along its own circle**, where a boundary it shares with a shape above
+  is an arc of a circle its outline draws arcs of elsewhere, as where a
+  square's short side touches a disc and the map gives the two a boundary
+  all along that side, its outline keeps the arc, so the circle stays whole,
+  and each continuation is a closed outline of its own, as along a straight
+  run but from 5 px inside the shape and only where it reaches 5 px under
+  the shapes above, all along: the measuring tools read a circle as drawn
+  by any segment with half its length within their 2 px of it, ends and
+  all, so its ways in and out cross that band with less than half of theirs
+  in it. Such a shape is stacked boundary by boundary, never as one region,
+  whose outline would leave the circle under the shapes above (#149).
 - **Elsewhere** its outline leaves the shared boundary and runs under the
   shapes above at the continuation's depth, crossing a straight run's line
   straight where one ends there.

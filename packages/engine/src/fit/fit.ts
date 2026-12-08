@@ -21,7 +21,7 @@ import { withoutSpecks } from './clean.ts';
 import { assemble, drawChain, type ChainDrawing } from './draw.ts';
 import { findFeatures } from './features.ts';
 import { boundaryGraph, edgeMidpoints, groupLoops, type BoundaryGraph } from './graph.ts';
-import { alignSmoothPairs, classifyPieces, concentricArcs, meetingPoints, placeKnots, positionKnots, smoothJunctions, type SmoothEnds } from './knots.ts';
+import { alignSmoothPairs, classifyPieces, concentricArcs, meetingPoints, placeKnots, positionKnots, smoothJunctions, touchPoints, type SmoothEnds } from './knots.ts';
 import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
 import { balanceDepths } from './balance.ts';
@@ -347,9 +347,11 @@ function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16A
   });
 
   const features = findFeatures(g, work, layer);
-  const meets = meetingPoints(g, work, features);
+  const lines = meetingPoints(g, work, features);
+  const touch = touchPoints(g, work, features, lines);
+  const meets = new Map([...lines, ...touch.meets]);
   const smooth = smoothJunctions(g, work);
-  for (let c = 0; c < g.chains.length; c++) placeKnots(g, work, features, smooth, c, meets);
+  for (let c = 0; c < g.chains.length; c++) placeKnots(g, work, features, smooth, c, meets, touch.chains);
   alignSmoothPairs(work, smooth);
   classifyPieces(work);
   concentricArcs(g, work, features);

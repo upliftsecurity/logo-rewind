@@ -633,6 +633,33 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(apart.coverage).toBeLessThan(0.8);
   });
 
+  it("passes a circle a square's straight side touches, the side drawn as the run's one line along it, and still fails a short line drawn along the circle", async () => {
+    // A disc of radius 480, and a square 120 px across whose right side touches it at its middle: within the band of
+    // the circle for more than half its length, as a straight side touching a circle that size is.
+    const doc = logo(1400, 1400, [
+      shape('disc', 1, { kind: 'circle', cx: 800, cy: 700, r: 480 }, solid(0, 0, 200), 1),
+      shape('square', 2, { kind: 'rect', x: 200, y: 640, width: 120, height: 120, rotation: 0 }, solid(200, 0, 0), 2),
+    ]);
+    const labels = await drawLabels(doc, 1400, 1400);
+    const report = checkRealGeometry(doc, labels);
+    expect(report.circles).toHaveLength(1);
+    expect(report.straightRuns.some((r) => Math.abs(r.from.x - r.to.x) < 2 && r.length > 80)).toBe(true);
+    expect(report.pass).toBe(true);
+    expect(report.circles[0]!.drawnBy).toEqual(['circle/arc']);
+    // The disc drawn with a short line where the square touches it: that line draws no straight run, so it draws the circle.
+    const stub = structuredClone(doc);
+    const at = (a: number) => ({ x: 800 + 480 * Math.cos(a), y: 700 + 480 * Math.sin(a) });
+    const [a0, a1] = [Math.PI - 0.01, Math.PI + 0.01];
+    stub.shapes[0]!.geometry = {
+      kind: 'path',
+      fillRule: 'nonzero',
+      contours: [{ start: at(a1), segments: [{ kind: 'arc', rx: 480, ry: 480, rotation: 0, largeArc: true, sweep: true, to: at(a0) }, { kind: 'line', to: at(a1) }], closed: true }],
+    };
+    const stubbed = checkRealGeometry(stub, labels);
+    expect(stubbed.circles[0]!.drawnBy).toContain('path/line');
+    expect(stubbed.circles[0]!.pass).toBe(false);
+  });
+
   it('fails a circle drawn with cubic curves', async () => {
     const doc = reference();
     const labels = await drawLabels(doc, 1400, 1400);

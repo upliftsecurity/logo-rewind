@@ -9,7 +9,7 @@ import { LabelContractError, frameFromLabels } from '../measure/frame.ts';
 import type { BoundaryGraph } from '../fit/graph.ts';
 import type { SmoothEnds } from '../fit/knots.ts';
 import { pieceRef, pieceSamples } from '../fit/solve.ts';
-import type { ChainWork, Feature, Piece } from '../fit/work.ts';
+import { drawsNothing, type ChainWork, type Feature, type Piece } from '../fit/work.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
 
@@ -117,7 +117,7 @@ function viewOf(layer: LabelLayer, edges: EdgesLayer | undefined, lettering: Rea
     const cw = work[c]!;
     cw.pieces.forEach((piece, i) => {
       const idx = pieceSamples(cw, i);
-      if (!idx.length) return;
+      if (!idx.length || drawsNothing(cw, i)) return;
       const fade = idx.reduce((n, k) => n + cw.fade[k]!, 0) / idx.length;
       if (fade > FIND.FADE_SHARE) return;
       for (const k of idx) owner[c]![k] = pieces.length;
@@ -173,7 +173,8 @@ export function roundShapes(view: FitView): Map<number, { c: Point; piece: Found
   const centres = new Map<number, Point[]>();
   const bad = new Set<number>();
   view.g.chains.forEach((ch, c) => {
-    for (const p of view.work[c]!.pieces) {
+    // A piece that draws nothing (drawsNothing) draws no part of either shape.
+    for (const p of view.work[c]!.pieces.filter((_, i) => !drawsNothing(view.work[c]!, i))) {
       for (const l of [ch.left, ch.right]) {
         if (!l) continue;
         if (!p.circle || p.line || (p.kind !== 'arc' && p.kind !== 'feature')) bad.add(l);

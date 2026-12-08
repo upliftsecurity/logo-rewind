@@ -129,7 +129,10 @@ connector) gets the same results.
   but a search along the original's edges can find, and every whole circle
   within 2.5 px rather than 2, which the map's pixel steps hide from the
   check. Then it finds the points where straight edges meet that the map
-  splits into several junctions, the corners and the knots between pieces,
+  splits into several junctions, and those where a shape's straight side
+  touches another shape's circle, where the map gives the two a boundary
+  along both, so the side is one line and the circle whole; the corners and
+  the knots between pieces,
   makes each stretch between corners that fits a line or a circle one line
   or one arc, and puts each sharp
   corner's point where its sides meet, beyond the pixels that round it off
@@ -152,7 +155,9 @@ connector) gets the same results.
   shares with shapes above it, and draws a continuation at the depth chosen
   for each shape above (`balance.ts`, which models the coverage at 16 and
   32 px over placements across a pixel), keeping straight runs one line and
-  its anchor points off the runs the measuring tools read. Where it takes
+  its anchor points off the runs the measuring tools read, and its own
+  circle whole where a shape above touches it, the continuation there an
+  outline of its own. Where it takes
   fewer points, it instead draws the shape as one region, everything it may
   cover, so a shape under several others has no hole for each. A shape that
   fades into the background either side of the shapes above it, such as a
@@ -313,7 +318,8 @@ connector) gets the same results.
   the fixes a designer would make on the fit as made from the label map
   alone, the one solving starts from, so what it finds stays as it is when a
   suggestion is accepted, and each suggestion's id is the same every time.
-  Lettering, and stretches that are mostly fades, are left out; a line of
+  Lettering, stretches that are mostly fades, and boundaries the fit draws
+  as a point, are left out; a line of
   lettering is only something a mark is centred on. Each suggestion names
   the shapes it changes, how far off they are and what accepting does, and
   holds constraints that name their pieces as solving does. Symmetries
