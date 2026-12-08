@@ -324,14 +324,23 @@ each side of it apart. Sizes here are in the map's pixels.
   corner and that the check's rule calls straight: the check's search goes
   on from where its last try ended, so it passes over such a stretch where
   a try from the corner runs on into a bend and is then too bowed, and a
-  search along the original's own edges can find it there. A stretch with
+  search along the original's own edges can find it there. Each side of a
+  corner is read from a few pixels out, past the pixels that round it off,
+  and both sides of one corner count. A stretch with
   no corner at either end, such as the middle of a wave's slope between a
   crest and a trough, stays part of its curve. A straight run that passes
   where another shape's corner meets it, or where another shape's point
-  touches it, stays one line in its own shape's outline. Where a run
+  touches it, stays one line in its own shape's outline: a line drawn on
+  several boundaries keeps every junction it ends at on it, so its pieces
+  join into one, and where the lines that end at a junction are all but in
+  line, the junction lies where the next line crosses them. Where a run
   carries on a few pixels past the corner at which three regions meet, as
   it can past a corner that turns little, those pixels are the next side's,
-  so the corner stays sharp. A stretch between
+  so the corner stays sharp. Where straight edges meet at one point that the
+  map splits into several junctions a few pixel edges apart, as where it
+  loses the narrow points of several shapes meeting there, three or more
+  lines that pass within 1 px of one point meet there: the junctions are
+  that one point, and the stubs between them draw nothing. A stretch between
   two corners that a line fits, or a circle fits as closely as the check's
   circles must, is one line or one arc, and a shape's arcs round one of its
   whole circles share that circle's centre (a ring's outer edge round its

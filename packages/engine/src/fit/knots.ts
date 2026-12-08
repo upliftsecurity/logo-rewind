@@ -139,17 +139,145 @@ export function corners(cw: Pick<ChainWork, 'samples' | 'fade'>, closed: boolean
   return out;
 }
 
+/** Whether a chain is one of the few pixel edges between two junctions that may be part of one point where lines meet (meetingPoints). */
+function isStub(g: BoundaryGraph, work: ChainWork[], c: number): boolean {
+  const ch = g.chains[c]!;
+  return !ch.closed && ch.from !== ch.to && work[c]!.samples.length <= FIT.TIP_MAX_SKIP;
+}
+
+/**
+ * Where straight edges meet at one point that the map's pixels split into
+ * several junctions a few pixel edges apart: there, by junction. The map
+ * loses the ends of points narrower than a few pixels (FIT.TIP_WIDTH), so
+ * where several shapes' narrow points meet, as where five flat facets meet,
+ * the map has a cluster of junctions joined by stubs of a few pixel edges,
+ * each edge running into a different one of them, and no point where they
+ * all meet. A cluster is one point when every boundary leaving it runs into
+ * it along a line feature, three or more of them, and those lines pass
+ * within FIT.TOLERANCE of one point, where they meet as nearly as they can
+ * (on any line drawn on other boundaries too, as positionKnots keeps it): no
+ * further from each junction than the narrowest point between two of them
+ * may have lost, as cornerTip reaches. Its stubs then draw nothing, and each
+ * line runs to the point.
+ */
+export function meetingPoints(g: BoundaryGraph, work: ChainWork[], features: Feature[]): Map<number, Point> {
+  const root = g.junctions.map((_, j) => j);
+  const find = (j: number): number => (root[j] === j ? j : (root[j] = find(root[j]!)));
+  g.chains.forEach((ch, c) => {
+    if (isStub(g, work, c)) root[find(ch.from)] = find(ch.to);
+  });
+  const clusters = new Map<number, number[]>();
+  g.junctions.forEach((_, j) => {
+    const r = find(j);
+    const js = clusters.get(r);
+    if (js) js.push(j);
+    else clusters.set(r, [j]);
+  });
+  // The chains each line feature holds samples on: a line drawn on several boundaries must keep every junction it ends at on it.
+  const chainsOf = new Map<number, Set<number>>();
+  work.forEach((cw, c) => cw.owner.forEach((f) => f >= 0 && chainsOf.set(f, (chainsOf.get(f) ?? new Set()).add(c))));
+  const out = new Map<number, Point>();
+  for (const [r, js] of clusters) {
+    if (js.length < 2) continue;
+    // The line each boundary leaving the cluster runs into it along: the feature holding a sample within CORNER_SNAP of its end.
+    const ends: number[] = [];
+    let lines = true;
+    g.chains.forEach((ch, c) => {
+      if (ch.closed || isStub(g, work, c)) return;
+      const owner = work[c]!.owner;
+      const n = owner.length;
+      for (const [j, last] of [[ch.from, false], [ch.to, true]] as const) {
+        if (find(j) !== r) continue;
+        let f = -1;
+        for (let d = 0; d <= FIT.CORNER_SNAP && d < n && f < 0; d++) f = owner[last ? n - 1 - d : d]!;
+        if (f < 0 || features[f]!.kind !== 'line') lines = false;
+        else if (!ends.includes(f)) ends.push(f);
+      }
+    });
+    // Any two lines meet somewhere: only three or more that pass near one point say the cluster is one.
+    if (!lines || ends.length < 3) continue;
+    const ls = ends.map((f) => features[f]!.line!);
+    const pinned = ends.filter((f) => chainsOf.get(f)!.size > 1).map((f) => features[f]!.line!);
+    const X = meetNearest(ls, pinned);
+    if (!X || ls.some((L) => Math.abs(lineOffset(L, X)) > FIT.TOLERANCE)) continue;
+    // The narrowest angle between two of the lines, each from X along its body (its centre lies among the points it was fitted to).
+    const ways = ls.map((L) => Math.atan2(L.cy - X.y, L.cx - X.x)).sort((a, b) => a - b);
+    const narrowest = Math.min(...ways.map((a, i) => (i ? a - ways[i - 1]! : a + 2 * Math.PI - ways[ways.length - 1]!)));
+    const reach = Math.min(FIT.TIP_REACH, FIT.TIP_WIDTH / (2 * Math.tan(Math.max(narrowest, 1e-9) / 2)) + FIT.CORNER_MOVE);
+    if (js.some((j) => dist(g.junctions[j]!, X) > reach)) continue;
+    for (const j of js) out.set(j, X);
+  }
+  return out;
+}
+
+/**
+ * The point nearest a set of lines, by least squares, on those of them that
+ * must keep it (`pinned`): where two pinned ones cross, the first two that
+ * do; on the one pinned line, nearest the rest; else nearest all. Null where
+ * the lines don't fix a point, all nearly in line.
+ */
+function meetNearest(lines: Line[], pinned: Line[]): Point | null {
+  const normal = (L: Line) => ({ x: -L.dy, y: L.dx });
+  if (pinned.length >= 2) {
+    for (let i = 0; i < pinned.length; i++) for (let j = i + 1; j < pinned.length; j++) {
+      const x = intersectLines(pinned[i]!, pinned[j]!);
+      if (x) return x;
+    }
+  }
+  if (pinned.length >= 1) {
+    // Along the pinned line from its centre, t minimising the others' squared offsets.
+    const P = pinned[0]!;
+    let num = 0;
+    let den = 0;
+    for (const L of lines) {
+      if (L === P) continue;
+      const nn = normal(L);
+      const a = nn.x * P.dx + nn.y * P.dy;
+      num += a * lineOffset(L, { x: P.cx, y: P.cy });
+      den += a * a;
+    }
+    if (den < 1e-6) return null;
+    const t = -num / den;
+    return { x: P.cx + P.dx * t, y: P.cy + P.dy * t };
+  }
+  // Normal equations: the sum of each line's normal times its offset at the point is zero.
+  let a = 0, b = 0, d = 0, e = 0, f = 0;
+  for (const L of lines) {
+    const nn = normal(L);
+    const k = nn.x * L.cx + nn.y * L.cy;
+    a += nn.x * nn.x;
+    b += nn.x * nn.y;
+    d += nn.y * nn.y;
+    e += nn.x * k;
+    f += nn.y * k;
+  }
+  const det = a * d - b * b;
+  if (det < 1e-6) return null;
+  return { x: (d * e - b * f) / det, y: (a * f - b * e) / det };
+}
+
 /**
  * The knots along a chain and the pieces between them: its ends (junctions),
  * its corners, and the ends of the features on it, a feature's ends carried
- * to a corner or junction close by.
+ * to a corner or junction close by; `meets`, where junctions are one point
+ * where lines meet (meetingPoints).
  */
-export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, c: number): void {
+export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, c: number, meets: ReadonlyMap<number, Point> = new Map()): void {
   const chain = g.chains[c]!;
   const cw = work[c]!;
   const n = cw.samples.length;
   const closed = chain.closed;
   const mod = (i: number) => (closed ? ((i % n) + n) % n : i);
+  if (isStub(g, work, c) && meets.has(chain.from) && meets.get(chain.from) === meets.get(chain.to)) {
+    // A stub inside a point where lines meet: it draws nothing there.
+    const X = meets.get(chain.from)!;
+    cw.knots = [
+      { k: -0.5, junction: chain.from, corner: true, tangent: null, pos: X },
+      { k: n - 0.5, junction: chain.to, corner: true, tangent: null, pos: X },
+    ];
+    cw.pieces = [{ kind: 'line', feature: -1, line: null, circle: null }];
+    return;
+  }
   // Feature spans: maximal stretches of one owner; on a closed chain one may run past sample 0 (b ≥ n).
   // `held`: how many samples the feature holds there.
   let spans: { a: number; b: number; f: number; held: number }[] = [];
@@ -205,7 +333,7 @@ export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Featur
       // (a pixel further where it already reaches the junction's last pixel edge).
       const onIt = (j: number, reaches: boolean) => {
         const F = features[sp.f]!;
-        const J = g.junctions[j]!;
+        const J = meets.get(j) ?? g.junctions[j]!;
         const off = F.line ? Math.abs(lineOffset(F.line, J)) : Math.abs(circleOffset(F.circle!, J));
         return off <= STRAIGHT_RUN.TOLERANCE + (reaches ? 1 : 0);
       };
@@ -576,9 +704,10 @@ function concentricFit(cw: ChainWork, idx: number[], H: Circle): Circle | null {
 /**
  * Where each knot sits: where the lines either side of a corner meet, on a
  * line or circle a knot ends, or else at its sample or junction. A junction
- * is placed once for every chain that meets there.
+ * is placed once for every chain that meets there; one that is part of a
+ * point where lines meet (`meets`, meetingPoints) at that point.
  */
-export function positionKnots(g: BoundaryGraph, work: ChainWork[], labels?: ArrayLike<number>): void {
+export function positionKnots(g: BoundaryGraph, work: ChainWork[], labels?: ArrayLike<number>, meets: ReadonlyMap<number, Point> = new Map()): void {
   // What meets at each junction: lines, circles, and the direction of any
   // outline that passes through it smoothly.
   const atJunction = new Map<number, { lines: { id: string; line: Line }[]; circles: Circle[]; through: Point | null }>();
@@ -601,21 +730,29 @@ export function positionKnots(g: BoundaryGraph, work: ChainWork[], labels?: Arra
       if (q.junction >= 0) note(q.junction, piece, q);
     });
   }
-  // A line on both sides of a junction passes through it: the junction lies on that line first.
+  // A line on both sides of a junction passes through it: the junction lies
+  // on that line first. Then a line drawn in pieces on several boundaries: its
+  // pieces join into one line in a shape's outline only where each knot
+  // between them lies on it (assembleDrawn), so every junction it ends at lies
+  // on it too, or its last piece tilts off the others. A line drawn in one
+  // piece stays one line whichever way its end moves.
   const sides = new Map<string, number>();
+  const pieces = new Map<string, number>();
   for (const cw of work) {
     cw.pieces.forEach((piece, i) => {
       if (piece.kind !== 'feature' || !piece.line || !cw.knots.length) return;
+      pieces.set(`f${piece.feature}`, (pieces.get(`f${piece.feature}`) ?? 0) + 1);
       for (const k of [cw.knots[i]!, cw.knots[(i + 1) % cw.knots.length]!]) {
         if (k.junction >= 0) sides.set(`${k.junction}:f${piece.feature}`, (sides.get(`${k.junction}:f${piece.feature}`) ?? 0) + 1);
       }
     });
   }
-  for (const [j, e] of atJunction) e.lines.sort((a, b) => Number((sides.get(`${j}:${b.id}`) ?? 0) >= 2) - Number((sides.get(`${j}:${a.id}`) ?? 0) >= 2));
-  const placed = new Map<number, Point>();
+  const rank = (j: number, id: string) => ((sides.get(`${j}:${id}`) ?? 0) >= 2 ? 2 : (pieces.get(id) ?? 0) >= 2 ? 1 : 0);
+  for (const [j, e] of atJunction) e.lines.sort((a, b) => rank(j, b.id) - rank(j, a.id));
+  const placed = new Map<number, Point>(meets);
   for (const [j, e] of atJunction) {
     const J = g.junctions[j]!;
-    placed.set(j, place(J, e.lines.map((l) => l.line), e.circles, e.through));
+    if (!meets.has(j)) placed.set(j, place(J, e.lines.map((l) => l.line), e.circles, e.through));
   }
   work.forEach((cw, c) => {
     // A sharp corner's point may move out only over the region on the far
@@ -936,16 +1073,21 @@ function place(at: Point, lines: Line[], circles: Circle[], through: Point | nul
     if (x && phi >= 15 * DEG && dist(x, at) <= Math.min(4 * FIT.CORNER_MOVE, FIT.CORNER_MOVE / Math.sin(phi))) return x;
   }
   if (lines.length >= 2) {
-    const x = intersectLines(lines[0]!, lines[1]!);
+    // Where the first line meets the next that crosses it: a line nearly in
+    // line with the first, such as one straight edge seen as two runs from the
+    // shapes either side of the junction, says nothing about where along it
+    // the junction lies.
+    const k = lines.findIndex((l, i) => i > 0 && intersectLines(lines[0]!, l) !== null);
+    const x = k > 0 ? intersectLines(lines[0]!, lines[k]!) : null;
     // The pixels round a sharp corner off, so the sharper it is, the further
     // its tip lies from them: the angle inside the corner is between the
     // lines' bodies (each line's centre lies among the points it was fitted to).
     if (x) {
-      const inside = angleBetween(sub({ x: lines[0]!.cx, y: lines[0]!.cy }, x), sub({ x: lines[1]!.cx, y: lines[1]!.cy }, x));
+      const inside = angleBetween(sub({ x: lines[0]!.cx, y: lines[0]!.cy }, x), sub({ x: lines[k]!.cx, y: lines[k]!.cy }, x));
       const reach = Math.min(4 * FIT.CORNER_MOVE, FIT.CORNER_MOVE / Math.max(Math.sin(inside / 2), 1e-9));
       if (dist(x, at) <= reach) return x;
     }
-    // Lines nearly in line: on the first (a run, where one is).
+    // Lines all nearly in line: on the first (a run, where one is).
     if (!x) return lineProject(lines[0]!, at);
   }
   if (lines.length >= 1) {

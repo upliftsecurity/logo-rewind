@@ -122,10 +122,11 @@ connector) gets the same results.
   the fit draws what the check looks for, and then every other straight
   stretch that runs from a corner, which the check's search can pass over
   but a search along the original's edges can find. Then it finds the
-  corners and the knots between pieces, makes each stretch between corners
-  that fits a line or a circle one line or one arc, and puts each sharp
-  corner's point where its sides meet, beyond the pixels that round it off
-  or lose a narrow point's end (`knots.ts`); and fits the rest with the
+  points where straight edges meet that the map splits into several
+  junctions, the corners and the knots between pieces, makes each stretch
+  between corners that fits a line or a circle one line or one arc, and puts
+  each sharp corner's point where its sides meet, beyond the pixels that
+  round it off or lose a narrow point's end (`knots.ts`); and fits the rest with the
   fewest cubic Béziers within tolerance, joined smoothly (`draw.ts`). A shape
   whose outline is one circle, ellipse, rectangle or rounded rectangle
   becomes that typed shape (`typed.ts`). The step needs no tracer of its
