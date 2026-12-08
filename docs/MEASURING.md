@@ -411,14 +411,29 @@ background, tracer)` counts it on the image phase 0 set the target against
 (`experiments/phase-0/scripts/separate.mjs`): each label *k* in phase 0's
 colour for it (`phase0LabelColor`), the background in the original's
 background colour, or white for a transparent original, which phase 0
-didn't have. Like phase 0, it leaves out shapes VTracer paints within 5
-ΔE2000 of the background. The colours matter: VTracer at its defaults joins
-close colours and splits paths differently, so on the knot the same
-separation counts 1,046 points on the colours the trace step uses and 1,333
-on phase 0's. On phase 0's own shape-label images it gives phase 0's
-baselines exactly: 677, 1,275 and 587. Given a `tracer`, `measureResult`
-reports the baseline, the result's share of it, and whether that share is
-at most 40% (`POINT_TARGET`).
+didn't have. The colours matter: VTracer at its defaults joins close colours
+and splits paths differently, so on the knot the same separation counts
+1,046 points on the colours the trace step uses and 1,333 on phase 0's.
+
+The count is the plain trace's whole drawing of the logo; only the image's
+edge is left out. VTracer stacks its shapes: it paints a shape with openings
+as a filled outline, with shapes in the background's colour over it for the
+openings, and those count like any other shape. It also starts by painting a
+canvas over the whole image, in the background's colour or in a shape's.
+Over a shape's canvas it paints the backdrop in the background's colour,
+with the image's edge outside and the logo's outline inside. So the rule
+goes by where an outline runs, not by its colour: an outline whose every
+anchor point lies on the image's edge (within float noise,
+`TRACE.BASELINE_EDGE`) draws the image's edge and nothing of the logo, and
+isn't counted. Every other outline is. The owner chose to count the
+openings (#137); phase 0 left out every shape within 5 ΔE2000 of the
+background, which left them out with the backdrop.
+
+On phase 0's own shape-label images it gives phase 0's baselines exactly on
+the lotus and the knot, 677 and 1,275. On the Kansei logo it gives 611,
+phase 0's 587 and the openings VTracer paints over two of its letters.
+Given a `tracer`, `measureResult` reports the baseline, the result's share
+of it, and whether that share is at most 40% (`POINT_TARGET`).
 
 ## Contrast ratio (`contrastRatio`)
 

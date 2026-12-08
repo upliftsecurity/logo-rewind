@@ -279,6 +279,20 @@ describe('the point baseline', { timeout: 120_000 }, () => {
     expect([without.points.baseline, without.points.share, without.points.pass]).toEqual([null, null, null]);
   });
 
+  // Each case is one drawing twice: a part in the background's colour, then
+  // in a shape's. VTracer stacks the opening over the square; in the margin
+  // case it paints the square's colour over the whole image first and the
+  // margin over that, so the square's outline is the margin's inner edge.
+  // Each square takes 4 points.
+  it.each([
+    ['an opening painted over a square', 8, (part: number) => (x: number, y: number) => (x >= 80 && x < 120 && y >= 60 && y < 100 ? part : x >= 40 && x < 160 && y >= 30 && y < 130 ? 1 : 0)],
+    ['the margin around a square that nearly fills the image', 4, (part: number) => (x: number, y: number) => (x < 10 || y < 10 || x >= 190 || y >= 150 ? part : 1)],
+  ])("counts %s whichever colour the part is, and not the image's edge", (_name, points, drawing) => {
+    const white = { r: 255, g: 255, b: 255 };
+    expect(baselinePoints(labelMap(200, 160, drawing(0)), white, tracer)).toBe(points);
+    expect(baselinePoints(labelMap(200, 160, drawing(2)), white, tracer)).toBe(points);
+  });
+
   describe.skipIf(!present)("on phase 0's own shape-label images", () => {
     const ids = ['concept-a-lotus', 'concept-b-knot', 'concept-c-kansei'];
     const metrics = present ? JSON.parse(fs.readFileSync(path.join(PHASE0, 'results/metrics.json'), 'utf8')) : null;
@@ -288,7 +302,12 @@ describe('the point baseline', { timeout: 120_000 }, () => {
       for (const s of meta.shapes as { id: number; labelColour: string }[]) expect(phase0LabelColor(s.id), `label ${s.id}`).toEqual(hex(s.labelColour));
     });
 
-    it.each(ids)("%s: it counts phase 0's baseline", (id) => {
+    // Phase 0 left out every shape in the background's colour, so on the
+    // Kansei logo its baseline lacks the openings VTracer paints over two of
+    // its letters, 10 and 14 points.
+    const openings: Record<string, number> = { 'concept-a-lotus': 0, 'concept-b-knot': 0, 'concept-c-kansei': 24 };
+
+    it.each(ids)("%s: it counts phase 0's baseline and the openings phase 0 left out", (id) => {
       const meta = JSON.parse(fs.readFileSync(path.join(PHASE0, `fixtures/separation/${id}.json`), 'utf8'));
       const img = decodePng(fs.readFileSync(path.join(PHASE0, `fixtures/separation/${id}.labels.png`)));
       const byColour = new Map<string, number>(meta.shapes.map((s: { labelColour: string; id: number }) => [s.labelColour.toLowerCase(), s.id]));
@@ -297,7 +316,7 @@ describe('the point baseline', { timeout: 120_000 }, () => {
         const c = '#' + [0, 1, 2].map((k) => img.data[i + k]!.toString(16).padStart(2, '0')).join('');
         return byColour.get(c) ?? 0;
       });
-      const expected: number = metrics.inputs[id].baselinePoints;
+      const expected: number = metrics.inputs[id].baselinePoints + openings[id]!;
       expect(baselinePoints(layer, hex(meta.background), tracer)).toBe(expected);
     });
   });
