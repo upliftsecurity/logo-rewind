@@ -93,10 +93,11 @@ dark tabs, gradient and flat), and judged none of them really broken. Each
 marks a colour that is faint against a tab, and that the original has too,
 or a part or gap under 1 px wide that the original, averaged down to the
 same size, shows the same way. Beyond the warnings, it found three spots,
-one on each of three logos, that do look broken on a dark tab, plainly at
-32 px: cortexflow's ball, signalforge's star centre and the base of
-nexaloop's glow are light spots that v1 leaves as holes, so the dark tab
-shows through where the logo is brightest (#156). nexaloop's white star
+one on each of three logos, that do look broken on a dark tab: cortexflow's
+ball, signalforge's star centre and the base of nexaloop's glow are light
+spots that v1 leaves as holes, so the dark tab shows through where the logo
+is brightest (#156). At 32 px the cortexflow and signalforge spots are plain
+to see, and the nexaloop one is about a pixel. nexaloop's white star
 shows dark there too, but the notes call it an opening cut out of the
 flame, so it is drawn right. None of this changes the verdict.
 
