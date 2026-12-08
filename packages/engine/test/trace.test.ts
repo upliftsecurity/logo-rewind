@@ -283,10 +283,13 @@ describe('the point baseline', { timeout: 120_000 }, () => {
   // in a shape's. VTracer stacks the opening over the square; in the margin
   // case it paints the square's colour over the whole image first and the
   // margin over that, so the square's outline is the margin's inner edge.
-  // Each square takes 4 points.
+  // The foot case is drawn the same way, under a shape that fills the rest:
+  // every point of the foot's outline lies on the image's edge, but its top
+  // runs across the image. Each rectangle takes 4 points.
   it.each([
     ['an opening painted over a square', 8, (part: number) => (x: number, y: number) => (x >= 80 && x < 120 && y >= 60 && y < 100 ? part : x >= 40 && x < 160 && y >= 30 && y < 130 ? 1 : 0)],
     ['the margin around a square that nearly fills the image', 4, (part: number) => (x: number, y: number) => (x < 10 || y < 10 || x >= 190 || y >= 150 ? part : 1)],
+    ["a foot across the image's whole width", 4, (part: number) => (_x: number, y: number) => (y >= 100 ? part : 1)],
   ])("counts %s whichever colour the part is, and not the image's edge", (_name, points, drawing) => {
     const white = { r: 255, g: 255, b: 255 };
     expect(baselinePoints(labelMap(200, 160, drawing(0)), white, tracer)).toBe(points);

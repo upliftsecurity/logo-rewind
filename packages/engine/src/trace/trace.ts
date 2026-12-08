@@ -9,7 +9,7 @@ import { colorToHex } from '../model/color.ts';
 import { ownGradientFromLogoSpace } from '../model/gradient.ts';
 import type { StepKind } from '../model/step.ts';
 import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
-import type { Color, Contour, FillRule, LabelLayer, LabelPaint, LogoDocument, Matrix, Paint, PathGeometry, Shape, SolidPaint } from '../model/types.ts';
+import type { Color, Contour, FillRule, LabelLayer, LabelPaint, LogoDocument, Matrix, Paint, PathGeometry, Point, Shape, SolidPaint } from '../model/types.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { svgToDocument } from '../svg/read.ts';
 import { labelColor } from '../timeline/picture.ts';
@@ -34,7 +34,7 @@ export const TRACE = {
    * shapes, which tracing should have kept apart.
    */
   MAX_COLOUR_DRIFT: 0.25,
-  /** Within this many label-map pixels of the image's edge, the point baseline takes an anchor point as on it: VTracer's points there are off it by float noise only. */
+  /** Within this many label-map pixels of the image's edge, the point baseline takes a point as on it: VTracer's points there are off it by float noise only. */
   BASELINE_EDGE: 1e-6,
 };
 
@@ -219,7 +219,7 @@ const WHITE: Color = { r: 255, g: 255, b: 255 };
  * the original's background colour, or white for a transparent original.
  * Every outline VTracer draws counts, in whatever colour it paints the
  * shape, so the background-coloured shapes it stacks over another to make
- * its openings count too. Only an outline that runs wholly along the
+ * its openings count too. Only an outline whose every segment lies on the
  * image's edge is left out, since it draws the image's edge and nothing of
  * the logo. VTracer paints a canvas over the whole image first, in the
  * background's colour or a shape's; where it is a shape's, it then paints the
@@ -240,9 +240,23 @@ export function baselinePoints(layer: LabelLayer, background: Color | null, trac
     rgba[p * 4 + 3] = 255;
   }
   const traced = svgToDocument(tracer.vectorizeRgba(rgba, layer.width, layer.height, {}), { version: 'baseline' }).document;
-  const { width: w, height: h } = layer;
-  const onEdge = ({ x, y }: { x: number; y: number }) => Math.min(Math.abs(x), Math.abs(y), Math.abs(w - x), Math.abs(h - y)) <= TRACE.BASELINE_EDGE;
-  const alongEdge = (c: Contour) => onEdge(c.start) && c.segments.every((s) => onEdge(s.to));
-  const drawn = traced.shapes.map((s) => (s.geometry.kind === 'path' ? { ...s, geometry: { ...s.geometry, contours: s.geometry.contours.filter((c) => !alongEdge(c)) } } : s));
+  const drawn = traced.shapes.map((s) => (s.geometry.kind === 'path' ? { ...s, geometry: { ...s.geometry, contours: s.geometry.contours.filter((c) => !onImageEdge(c, layer.width, layer.height)) } } : s));
   return countPoints({ ...traced, shapes: drawn }).total;
+}
+
+/**
+ * Whether every segment of the contour, its closing line included, lies on
+ * one edge of a w × h image: its points, and a curve's controls, all on that
+ * edge's line. An arc never does.
+ */
+function onImageEdge(c: Contour, w: number, h: number): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) <= TRACE.BASELINE_EDGE;
+  const edges = [(p: Point) => near(p.x, 0), (p: Point) => near(p.x, w), (p: Point) => near(p.y, 0), (p: Point) => near(p.y, h)];
+  const onOneEdge = (points: Point[]) => edges.some((on) => points.every(on));
+  let at = c.start;
+  for (const s of c.segments) {
+    if (s.kind === 'arc' || !onOneEdge(s.kind === 'cubic' ? [at, s.c1, s.c2, s.to] : [at, s.to])) return false;
+    at = s.to;
+  }
+  return !c.closed || onOneEdge([at, c.start]);
 }

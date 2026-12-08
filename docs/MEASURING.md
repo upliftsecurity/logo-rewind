@@ -423,9 +423,11 @@ canvas over the whole image, in the background's colour or in a shape's.
 Over a shape's canvas it paints the backdrop in the background's colour,
 with the image's edge outside and the logo's outline inside. So the rule
 goes by where an outline runs, not by its colour: an outline whose every
-anchor point lies on the image's edge (within float noise,
-`TRACE.BASELINE_EDGE`) draws the image's edge and nothing of the logo, and
-isn't counted. Every other outline is. The owner chose to count the
+segment lies on one of the image's sides, its points and a curve's controls
+all on that side (within float noise, `TRACE.BASELINE_EDGE`), draws the
+image's edge and nothing of the logo, and isn't counted. Every other outline
+is, even one whose every point is on the image's edge, as when a part runs
+across the image from side to side. The owner chose to count the
 openings (#137); phase 0 left out every shape within 5 ΔE2000 of the
 background, which left them out with the backdrop.
 
