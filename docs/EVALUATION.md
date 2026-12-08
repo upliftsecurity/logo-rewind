@@ -145,10 +145,11 @@ evaluation adds three checks.
   outline runs on into the part that cuts it, no two overlapping, together
   going more than half way round it. It passes when the result draws them
   with arcs of that circle, judged on the arcs' stretches of it as a round
-  part is, at most four arcs to a shape over the whole circle. One arc alone,
-  such as a C's outer edge at its gap, is a cut circle, which real geometry
-  counts as no circle; more than four can't be drawn as one circle or four
-  arcs, as #1 asks. Where none of these finds it, no outline there lies
+  part is, at most four arcs to a shape over the whole circle. One arc
+  alone, such as a C's outer edge at its gap, is not found this way: real
+  geometry counts a circle cut like that as no circle. Nor are more than four
+  arcs, which can't be drawn as one circle or four arcs, as #1 asks. Where
+  none of these finds it, no outline there lies
   within 2 px of the whole circle, of more than half of it running on into
   another part, or of two to four arcs of it, as when the image draws it out
   of round. It is then met where v1 offers to make its edge one exact circle
