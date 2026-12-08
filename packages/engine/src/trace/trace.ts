@@ -34,7 +34,7 @@ export const TRACE = {
    * shapes, which tracing should have kept apart.
    */
   MAX_COLOUR_DRIFT: 0.25,
-  /** The point baseline takes an anchor point this close to the image's edge, in label-map pixels, as on it: VTracer's corners there are off by float noise only. */
+  /** Within this many label-map pixels of the image's edge, the point baseline takes an anchor point as on it: VTracer's points there are off it by float noise only. */
   BASELINE_EDGE: 1e-6,
 };
 
