@@ -2,20 +2,457 @@
 
 v1 scored as [EVALUATION.md](EVALUATION.md) sets out: the result v1 makes
 with no help, against every target in the umbrella issue's "How we know v1
-works" (upliftsecurity/logo-rewind#1), on two sets of held-out logos. The
-final check's fresh set (upliftsecurity/logo-rewind#100) shows how v1 does
-on logos it was never shaped by. Phase 9's first set
-(upliftsecurity/logo-rewind#11) follows it, retired. The brands in the
+works" (upliftsecurity/logo-rewind#1), on three sets of held-out images.
+Final check 2's set (upliftsecurity/logo-rewind#143) shows how v1 does on
+images it was never shaped by. The final check's fresh set
+(upliftsecurity/logo-rewind#100) and phase 9's first set
+(upliftsecurity/logo-rewind#11) follow it, both retired. The brands in the
 held-out sets (Brightwell Bakery, Ridgeline Coffee and the rest) are made
 up, and their logos were AI-generated for testing. Any match with a real
 company is coincidental, and the images aren't published.
 
-Both sets' points were scored with the plain trace's count as it stood
-before #137, which left out every shape the plain trace paints in the
+The two retired sets' points were scored with the plain trace's count as it
+stood before #137, which left out every shape the plain trace paints in the
 background's colour: the backdrop behind the logo, and also the openings it
 paints over a shape. The count now takes in the openings
-([MEASURING.md](MEASURING.md), "Points"). The held-out images are no longer
-available, so neither set can be scored again with it.
+([MEASURING.md](MEASURING.md), "Points"). Their images are no longer
+available, so neither set can be scored again with it. Final check 2's set
+was scored with the count as it is now.
+
+## Final check 2: the second fresh set
+
+v1 on the second fresh held-out set (upliftsecurity/logo-rewind#143),
+scored as [EVALUATION.md](EVALUATION.md) sets out, against #1's targets as
+they stand after the final check: the point target's plain trace counts the
+openings it paints over a shape (#137), and the evaluation finds a noted
+circle that other parts cut into arcs, and matches each circle it finds with
+one noted circle at most (#138). Made with `packages/evaluate` on `main` at
+ba5269b, after the final check's fixes in #150 and #151, all seven images in
+one run. Five are logos. Two are sheets of five separate marks each, scored
+whole on every target but 16 and 32 px, where each mark is judged as its own
+tab icon ([EVALUATION.md](EVALUATION.md), "What the owner does").
+
+Positions are the image's own pixels, (x, y) from its top left. Lengths,
+widths and radii are px on the measuring frame, where the logo's longer side
+is 1,024 px: 1.05 to 1.14 frame px to an image pixel on the five logos, and
+0.78 and 0.79 on the two sheets.
+
+### Each target
+
+| Target | Met on | Not met on |
+|--------|--------|------------|
+| Points: at most 40% of a plain trace's | cortexflow, mono-marks, signalforge, threadmind, vectorpilot | nexaloop (41.1%) and violet-marks (42.2%): #153 |
+| Real geometry: every straight run one segment, every circle one circle or up to four arcs | none | cortexflow: #136, #156 and #158. mono-marks, vectorpilot and violet-marks: #136. nexaloop: #135, #136 and #152. signalforge: #135 and #136. threadmind: #136 and #152 |
+| Shapes: IoU 0.98, and no noted shape joined or dropped | all but signalforge | signalforge, its two side panels joined into one shape: #85 |
+| Edges: 99% within 2 px, 99.5% within 4 px | none | cortexflow (95.0% within 2 px, 97.9% within 4 px), mono-marks (98.5%, 99.8%), nexaloop (95.6%, 97.1%), signalforge (95.5%, 96.8%), threadmind (96.3%, 97.3%), vectorpilot (95.5%, 95.9%), violet-marks (97.5%, 98.0%): #152 on all seven, with #155 on nexaloop and #157 on violet-marks |
+| False edges: at most 5% | all seven | |
+| Colour: mean 5 or less, 95% within 10 | mono-marks, threadmind, vectorpilot, violet-marks | cortexflow (worst mean 5.4), nexaloop (worst mean 7.4) and signalforge (worst 95% 10.3): #154, with #155 on nexaloop |
+| 16 and 32 px: no warning the owner judges real, and readable at both sizes | to come: the owner's judgement | |
+
+Most of the edge missed is in parts only a few pixels wide that the shape
+map loses: long tapering tips, a thin stem, thin light lines inside a shape
+and slits of background (#152). They hold 30% to 95% of the edge each image
+misses, and most of it on five of the seven. Drawn within 2 px, they would
+bring signalforge, threadmind and vectorpilot to between 99.2% and 99.8%
+within 2 px, and cortexflow to just under 99%.
+
+The two points misses are 1.1 and 2.2 points over the limit. On both,
+continuations under other shapes, drawn as outlines of their own, take a
+fifth or more of the points (#153); without them nexaloop takes 30.0% and
+violet-marks 34.0%.
+
+### Every image at a glance
+
+| Logo | Points | Real geometry | Shapes | Edges | False edges | Colour |
+|------|--------|---------------|--------|-------|-------------|--------|
+| cortexflow | met: 270 of 728 (37%) | **not met**: 11 of 11 runs, 6 of 7 circles; of 5 found only on the original, 0 drawn right; 0 of 1 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.991; 0 joined or dropped over the bar | **not met**: 95.0% within 2 px, 97.9% within 4 px | met: 1.2% | **not met**: 16 judged, worst mean 5.4, worst 95% 10.5 |
+| mono-marks | met: 139 of 457 (30%) | **not met**: 11 of 11 runs, 1 of 1 circles; of 1 found only on the original, 0 drawn right; 1 of 1 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.996; 0 joined or dropped over the bar | **not met**: 98.5% within 2 px, 99.8% within 4 px | met: 0.6% | met: 17 judged, worst mean 4.1, worst 95% 8.6 |
+| nexaloop | **not met**: 415 of 1009 (41%) | **not met**: 16 of 18 runs, 7 of 7 circles; of 5 found only on the original, 0 drawn right; no noted circles | met: 0 judged, lowest IoU n/a; 0 joined or dropped over the bar | **not met**: 95.6% within 2 px, 97.1% within 4 px | met: 0.2% | **not met**: 17 judged, worst mean 7.4, worst 95% 13.1 |
+| signalforge | met: 398 of 1048 (38%) | **not met**: 20 of 21 runs, 6 of 6 circles; of 4 found only on the original, 1 drawn right; no noted circles | **not met**: 2 judged, lowest IoU 0.992; 2 joined or dropped over the bar | **not met**: 95.5% within 2 px, 96.8% within 4 px | met: 1.1% | **not met**: 21 judged, worst mean 4.3, worst 95% 10.3 |
+| threadmind | met: 402 of 1215 (33%) | **not met**: 22 of 22 runs, 7 of 7 circles; of 4 found only on the original, 0 drawn right; no noted circles | met: 2 judged, lowest IoU 0.985; 0 joined or dropped over the bar | **not met**: 96.3% within 2 px, 97.3% within 4 px | met: 0.9% | met: 23 judged, worst mean 4.5, worst 95% 8.2 |
+| vectorpilot | met: 276 of 791 (35%) | **not met**: 26 of 28 runs, 5 of 5 circles; of 2 found only on the original, 2 drawn right; 1 of 1 noted circles found and drawn with arcs | met: 0 judged, lowest IoU n/a; 0 joined or dropped over the bar | **not met**: 95.5% within 2 px, 95.9% within 4 px | met: 0.0% | met: 21 judged, worst mean 3.5, worst 95% 6.3 |
+| violet-marks | **not met**: 207 of 491 (42%) | **not met**: 15 of 15 runs, 1 of 1 circles; of 2 found only on the original, 0 drawn right; 1 of 1 noted circles found and drawn with arcs | met: 1 judged, lowest IoU 0.993; 0 joined or dropped over the bar | **not met**: 97.5% within 2 px, 98.0% within 4 px | met: 0.1% | met: 15 judged, worst mean 2.6, worst 95% 6.0 |
+
+### Each image
+
+#### cortexflow
+
+- **Points**: 270, against a plain trace's 728: 37.1% (target at most 40%).
+- **Straight runs** on the separation: 11, 0 not drawn as one segment.
+- **Circles** on the separation: 7, 1 not drawn with arcs (r 18 px: arcs; r 74 px: drawn by path/arc, path/cubic; r 50 px: arcs; r 55 px: arcs; r 32 px: arcs; r 55 px: arcs; r 32 px: arcs).
+- **Along the original's edges**: 15 runs and 6 circles; 5 not found on the separation: a 117 px run from (529, 577) to (607, 649), **not drawn as one segment**; a 106 px run from (705, 653) to (791, 610), **not drawn as one segment**; a 115 px run from (680, 402) to (771, 454), **not drawn as one segment**; a 141 px run from (401, 620) to (527, 647), **not drawn as one segment**; a 134 px run from (728, 647) to (848, 621), **not drawn as one segment**.
+- **Circles the notes list**: ball-edge **not found**: no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs, and v1 offers no exact circle for it.
+- **Edges**: 95.03% within 2 px, 97.86% within 4 px (targets 99% and 99.5%); 99% within 7.38 px; furthest 25.2 px; longest stretch beyond 4 px 55 px.
+- **False edges**: 1.17% of the original's edge length (target at most 5%).
+
+| Label | Area | Thickness | IoU | Colour mean | Colour 95% |
+|------:|-----:|----------:|----:|------------:|-----------:|
+| 1 | 20.2% | 69 px | 0.984 (not judged) | 5.4 **fails** | 10.5 |
+| 2 | 16.3% | 81 px | 0.987 (not judged) | 3.0 | 7.7 |
+| 3 | 14.3% | 92 px | 0.990 (not judged) | 2.9 | 5.0 |
+| 4 | 9.3% | 127 px | 0.991 | 2.7 | 5.4 |
+| 5 | 8.3% | 77 px | 0.990 (not judged) | 3.6 | 7.5 |
+| 6 | 4.2% | 37 px | 0.990 (not judged) | 0.6 | 1.3 |
+| 7 | 3.9% | 63 px | 0.969 (not judged) | 1.1 | 2.5 |
+| 8 | 3.9% | 30 px | 0.960 (not judged) | 0.6 | 1.6 |
+| 9 | 3.0% | 33 px | 0.984 (not judged) | 1.5 | 3.3 |
+| 10 | 3.0% | 24 px | 0.966 (not judged) | 0.6 | 1.4 |
+| 11 | 3.0% | 24 px | 0.968 (not judged) | 0.7 | 1.8 |
+| 12 | 3.0% | 28 px | 0.979 (not judged) | 0.7 | 1.7 |
+| 13 | 2.5% | 32 px | 0.981 (not judged) | 0.8 | 1.9 |
+| 14 | 2.0% | 30 px | 0.994 (not judged) | 0.6 | 1.6 |
+| 15 | 1.6% | 26 px | 0.980 (not judged) | 0.4 | 0.9 |
+| 16 | 1.6% | 32 px | 0.991 (not judged) | 0.7 | 1.7 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
+**Separation against the notes**:
+
+- flame-tip: label 7.
+- flame-ribbon: label 3.
+- flame-strand: label 5.
+- eye: label 2.
+- ball: label 4.
+- base: label 1.
+- C: label 8.
+- o: label 11.
+- r: label 16.
+- t: label 14.
+- e: label 12.
+- x: label 13.
+- F: label 9.
+- l: label 15.
+- o2: label 10.
+- w: label 6.
+
+#### mono-marks
+
+- **Points**: 139, against a plain trace's 457: 30.4% (target at most 40%).
+- **Straight runs** on the separation: 11, 0 not drawn as one segment.
+- **Circles** on the separation: 1, 0 not drawn with arcs (r 29 px: arcs).
+- **Along the original's edges**: 12 runs and 1 circles; 1 not found on the separation: a 118 px run from (1271, 396) to (1406, 332), **not drawn as one segment**.
+- **Circles the notes list**: a-dot-edge found on the separation, drawn with arcs.
+- **Edges**: 98.52% within 2 px, 99.77% within 4 px (targets 99% and 99.5%); 99% within 2.13 px; furthest 9.5 px; longest stretch beyond 4 px 6 px.
+- **False edges**: 0.62% of the original's edge length (target at most 5%).
+
+| Label | Area | Thickness | IoU | Colour mean | Colour 95% |
+|------:|-----:|----------:|----:|------------:|-----------:|
+| 1 | 18.2% | 84 px | 0.992 (not judged) | 4.1 | 8.6 |
+| 2 | 10.7% | 122 px | 0.996 | 1.5 | 2.9 |
+| 3 | 7.9% | 75 px | 0.987 (not judged) | 2.2 | 5.0 |
+| 4 | 7.9% | 80 px | 0.984 (not judged) | 1.1 | 2.3 |
+| 5 | 6.5% | 50 px | 0.984 (not judged) | 1.1 | 4.3 |
+| 6 | 6.4% | 49 px | 0.983 (not judged) | 1.4 | 3.1 |
+| 7 | 6.4% | 67 px | 0.985 (not judged) | 1.1 | 2.1 |
+| 8 | 4.8% | 68 px | 0.986 (not judged) | 0.8 | 1.6 |
+| 9 | 4.7% | 68 px | 0.985 (not judged) | 2.4 | 4.9 |
+| 10 | 4.7% | 64 px | 0.978 (not judged) | 2.9 | 5.5 |
+| 11 | 4.7% | 68 px | 0.984 (not judged) | 2.2 | 4.8 |
+| 12 | 4.6% | 65 px | 0.979 (not judged) | 1.0 | 2.0 |
+| 13 | 2.7% | 38 px | 0.964 (not judged) | 1.0 | 2.0 |
+| 14 | 2.7% | 37 px | 0.970 (not judged) | 0.8 | 1.8 |
+| 15 | 2.7% | 38 px | 0.965 (not judged) | 0.8 | 1.6 |
+| 16 | 2.6% | 37 px | 0.968 (not judged) | 0.9 | 1.7 |
+| 17 | 1.6% | 58 px | 0.980 (not judged) | 1.0 | 1.9 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
+**Separation against the notes**:
+
+- knot-top: label 7.
+- knot-left: label 3.
+- knot-right: label 4.
+- star-upper-left: label 13.
+- star-upper-right: label 16.
+- star-lower-left: label 14.
+- star-lower-right: label 15.
+- stack-top: label 2.
+- stack-middle: label 6.
+- stack-bottom: label 5.
+- pin-top: label 11.
+- pin-right: label 9.
+- pin-lower-right: label 12.
+- pin-lower-left: label 8.
+- pin-left: label 10.
+- a: label 1.
+- a-dot: label 17.
+
+#### nexaloop
+
+- **Points**: 415, against a plain trace's 1009: 41.1% (target at most 40%).
+- **Straight runs** on the separation: 18, 2 not drawn as one segment: 82 px from (571, 642) to (627, 687), 2 anchors inside, 61% drawn by one segment; 166 px from (514, 802) to (616, 697), 1 anchor inside, 100% drawn by one segment.
+- **Circles** on the separation: 7, 0 not drawn with arcs (r 34 px: arcs; r 17 px: arcs; r 60 px: arcs; r 36 px: arcs; r 36 px: arcs; r 59 px: arcs; r 36 px: arcs).
+- **Along the original's edges**: 18 runs and 6 circles; 5 not found on the separation: a 96 px run from (625, 218) to (626, 302), **not drawn as one segment**; a 95 px run from (628, 301) to (629, 218), **not drawn as one segment**; a 150 px run from (530, 474) to (593, 358), **not drawn as one segment**; a 147 px run from (661, 358) to (723, 471), **not drawn as one segment**; a circle of r 12 px at (559, 949), **not drawn with arcs**.
+- **Edges**: 95.62% within 2 px, 97.10% within 4 px (targets 99% and 99.5%); 99% within 15.01 px; furthest 36.6 px; longest stretch beyond 4 px 85 px.
+- **False edges**: 0.22% of the original's edge length (target at most 5%).
+
+| Label | Area | Thickness | IoU | Colour mean | Colour 95% |
+|------:|-----:|----------:|----:|------------:|-----------:|
+| 1 | 19.0% | 94 px | 0.983 (not judged) | 7.4 **fails** | 13.1 |
+| 2 | 14.6% | 86 px | 0.988 (not judged) | 3.3 | 6.8 |
+| 3 | 10.2% | 86 px | 0.986 (not judged) | 5.5 **fails** | 11.5 |
+| 4 | 8.1% | 90 px | 0.986 (not judged) | 4.2 | 9.5 |
+| 5 | 7.3% | 90 px | 0.986 (not judged) | 2.5 | 4.2 |
+| 6 | 5.3% | 68 px | 0.981 (not judged) | 1.3 | 2.8 |
+| 7 | 5.2% | 68 px | 0.981 (not judged) | 1.4 | 3.0 |
+| 8 | 5.1% | 44 px | 0.975 (not judged) | 1.7 | 2.9 |
+| 9 | 4.2% | 44 px | 0.995 (not judged) | 0.7 | 2.2 |
+| 10 | 4.0% | 73 px | 0.976 (not judged) | 1.9 | 4.0 |
+| 11 | 3.6% | 69 px | 0.983 (not judged) | 1.5 | 2.7 |
+| 12 | 3.4% | 36 px | 0.976 (not judged) | 0.9 | 2.5 |
+| 13 | 2.7% | 32 px | 0.972 (not judged) | 0.9 | 2.4 |
+| 14 | 2.6% | 32 px | 0.968 (not judged) | 0.9 | 2.2 |
+| 15 | 2.2% | 36 px | 0.980 (not judged) | 1.0 | 2.7 |
+| 16 | 2.1% | 32 px | 0.991 (not judged) | 0.5 | 1.3 |
+| 17 | 0.4% | 33 px | 0.931 (not judged) | 0.7 | 1.7 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
+**Separation against the notes**:
+
+- flame: labels 17, 1; joined with petal-left-front; 15.2% of the logo, 87 px thick.
+- petal-left-back: label 6.
+- petal-left-front: label 1; joined with flame; 9.1% of the logo, 76 px thick.
+- petal-right-back: label 7.
+- petal-right-front: label 10.
+- ribbon-under: labels 3, 11.
+- ribbon-lower-left: label 4.
+- ribbon-over: label 2.
+- ribbon-lower-right: label 5.
+- N: label 9.
+- e: label 13.
+- x: label 15.
+- a: label 14.
+- L: label 16.
+- oo: label 8.
+- p: label 12.
+
+#### signalforge
+
+- **Points**: 398, against a plain trace's 1048: 38.0% (target at most 40%).
+- **Straight runs** on the separation: 21, 1 not drawn as one segment: 89 px from (453, 638) to (537, 643), 1 anchor inside, 100% drawn by one segment.
+- **Circles** on the separation: 6, 0 not drawn with arcs (r 13 px: arcs; r 29 px: arcs; r 12 px: arcs; r 29 px: arcs; r 47 px: arcs; r 46 px: arcs).
+- **Along the original's edges**: 19 runs and 9 circles; 4 not found on the separation: a 81 px run from (369, 507) to (369, 429), drawn as one segment; a circle of r 11 px at (531, 948), **not drawn with arcs**; a circle of r 27 px at (349, 979), **not drawn with arcs**; a circle of r 27 px at (959, 979), **not drawn with arcs**.
+- **Edges**: 95.53% within 2 px, 96.81% within 4 px (targets 99% and 99.5%); 99% within 21.12 px; furthest 38.4 px; longest stretch beyond 4 px 94 px.
+- **False edges**: 1.07% of the original's edge length (target at most 5%).
+
+| Label | Area | Thickness | IoU | Colour mean | Colour 95% |
+|------:|-----:|----------:|----:|------------:|-----------:|
+| 1 | 10.4% | 101 px | 0.992 | 1.8 | 3.9 |
+| 2 | 10.4% | 101 px | 0.992 | 1.8 | 3.8 |
+| 3 | 10.0% | 86 px | 0.987 (not judged) | 1.2 | 3.1 |
+| 4 | 9.8% | 90 px | 0.989 (not judged) | 1.8 | 3.8 |
+| 5 | 9.8% | 90 px | 0.985 (not judged) | 1.8 | 3.8 |
+| 6 | 9.1% | 63 px | 0.980 (not judged) | 3.8 | 9.6 |
+| 7 | 8.0% | 54 px | 0.973 (not judged) | 4.3 | 8.6 |
+| 8 | 4.8% | 39 px | 0.972 (not judged) | 4.2 **fails** | 10.3 |
+| 9 | 3.4% | 26 px | 0.974 (not judged) | 0.8 | 2.1 |
+| 10 | 3.3% | 30 px | 0.968 (not judged) | 0.5 | 1.3 |
+| 11 | 3.3% | 30 px | 0.968 (not judged) | 0.8 | 2.0 |
+| 12 | 2.5% | 30 px | 0.949 (not judged) | 3.4 | 7.0 |
+| 13 | 2.4% | 28 px | 0.961 (not judged) | 0.6 | 1.5 |
+| 14 | 2.5% | 30 px | 0.998 (not judged) | 0.6 | 1.7 |
+| 15 | 2.3% | 27 px | 0.970 (not judged) | 0.9 | 2.1 |
+| 16 | 2.3% | 24 px | 0.960 (not judged) | 0.5 | 1.3 |
+| 17 | 2.1% | 27 px | 0.968 (not judged) | 0.7 | 1.9 |
+| 18 | 1.2% | 24 px | 0.998 (not judged) | 0.5 | 1.3 |
+| 19 | 1.2% | 26 px | 0.961 (not judged) | 0.5 | 1.3 |
+| 20 | 0.9% | 24 px | 0.995 (not judged) | 0.6 | 2.1 |
+| 21 | 0.2% | 26 px | 0.982 (not judged) | 1.0 | 2.4 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
+**Separation against the notes**:
+
+- star-upper: label 6.
+- star-lower: label 8.
+- star-core: label 12.
+- panel-upper-left: label 1.
+- panel-upper-right: label 2.
+- side-left: labels 3, 5; joined with side-right; 34.8% of the logo, 100 px thick: **fails the shape target**.
+- side-right: labels 3, 4; joined with side-left; 34.8% of the logo, 100 px thick: **fails the shape target**.
+- orbit: label 7.
+- S: label 9.
+- i: labels 21, 20.
+- g: label 11.
+- n: label 17.
+- a: label 15.
+- l: label 18.
+- F: label 14.
+- o: label 16.
+- r: label 19.
+- g2: label 10.
+- e: label 13.
+
+#### threadmind
+
+- **Points**: 402, against a plain trace's 1215: 33.1% (target at most 40%).
+- **Straight runs** on the separation: 22, 0 not drawn as one segment.
+- **Circles** on the separation: 7, 0 not drawn with arcs (r 15 px: arcs; r 49 px: arcs; r 29 px: arcs; r 49 px: arcs; r 28 px: arcs; r 30 px: arcs; r 14 px: arcs).
+- **Along the original's edges**: 23 runs and 6 circles; 4 not found on the separation: a 174 px run from (504, 370) to (599, 245), **not drawn as one segment**; a 124 px run from (519, 455) to (598, 375), **not drawn as one segment**; a 83 px run from (628, 886) to (631, 811), **not drawn as one segment**; a 193 px run from (620, 619) to (626, 793), **not drawn as one segment**.
+- **Edges**: 96.27% within 2 px, 97.31% within 4 px (targets 99% and 99.5%); 99% within 11.36 px; furthest 25.3 px; longest stretch beyond 4 px 73 px.
+- **False edges**: 0.88% of the original's edge length (target at most 5%).
+
+| Label | Area | Thickness | IoU | Colour mean | Colour 95% |
+|------:|-----:|----------:|----:|------------:|-----------:|
+| 1 | 15.2% | 86 px | 0.985 (not judged) | 4.5 | 8.2 |
+| 2 | 10.3% | 88 px | 0.989 (not judged) | 2.1 | 3.3 |
+| 3 | 10.3% | 88 px | 0.985 (not judged) | 2.2 | 4.8 |
+| 4 | 6.1% | 105 px | 0.988 | 1.9 | 3.9 |
+| 5 | 6.1% | 104 px | 0.985 | 2.6 | 5.1 |
+| 6 | 5.7% | 71 px | 0.988 (not judged) | 1.5 | 2.6 |
+| 7 | 5.6% | 71 px | 0.991 (not judged) | 1.3 | 2.6 |
+| 8 | 4.6% | 72 px | 0.980 (not judged) | 2.6 | 5.9 |
+| 9 | 4.6% | 72 px | 0.985 (not judged) | 2.8 | 6.5 |
+| 10 | 3.8% | 79 px | 0.975 (not judged) | 4.2 | 7.3 |
+| 11 | 3.7% | 40 px | 0.983 (not judged) | 1.1 | 2.4 |
+| 12 | 3.4% | 69 px | 0.980 (not judged) | 0.9 | 2.1 |
+| 13 | 3.4% | 69 px | 0.981 (not judged) | 0.7 | 1.6 |
+| 14 | 2.5% | 31 px | 0.977 (not judged) | 0.8 | 1.6 |
+| 15 | 2.5% | 31 px | 0.979 (not judged) | 1.0 | 3.0 |
+| 16 | 2.2% | 30 px | 0.974 (not judged) | 1.0 | 3.0 |
+| 17 | 2.1% | 28 px | 0.978 (not judged) | 1.2 | 3.0 |
+| 18 | 2.1% | 28 px | 0.960 (not judged) | 1.3 | 3.3 |
+| 19 | 1.8% | 30 px | 0.984 (not judged) | 0.7 | 1.6 |
+| 20 | 1.8% | 30 px | 0.996 (not judged) | 0.9 | 3.2 |
+| 21 | 1.1% | 30 px | 0.992 (not judged) | 1.1 | 3.6 |
+| 22 | 0.8% | 24 px | 0.981 (not judged) | 0.7 | 1.6 |
+| 23 | 0.2% | 29 px | 0.979 (not judged) | 0.6 | 1.5 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
+**Separation against the notes**:
+
+- outer-drop: label 1.
+- inner-left: label 5.
+- inner-right: label 4.
+- ring-back-left: label 13.
+- ring-back-right: label 12.
+- ring-front-left: label 2.
+- ring-front-right: label 3.
+- wing-left: label 9.
+- wing-right: label 8.
+- lower-left: label 7.
+- lower-right: label 6.
+- centre-star: label 10.
+- T: label 20.
+- h: label 16.
+- r: label 21.
+- e: label 17.
+- a: label 18.
+- d: label 15.
+- M: label 11.
+- i: labels 23, 22.
+- n: label 19.
+- d2: label 14.
+
+#### vectorpilot
+
+- **Points**: 276, against a plain trace's 791: 34.9% (target at most 40%).
+- **Straight runs** on the separation: 28, 2 not drawn as one segment: 101 px from (897, 1027) to (897, 932), 0 anchors inside, 100% drawn by one segment; 137 px from (924, 1063) to (924, 935), 0 anchors inside, 100% drawn by one segment.
+- **Circles** on the separation: 5, 0 not drawn with arcs (r 19 px: arcs; r 22 px: arcs; r 27 px: arcs; r 27 px: arcs; r 27 px: arcs).
+- **Along the original's edges**: 24 runs and 7 circles; 2 not found on the separation: a circle of r 54 px at (601, 1016), drawn with arcs; a circle of r 54 px at (986, 1016), drawn with arcs.
+- **Circles the notes list**: i-dot-edge found on the separation, drawn with arcs.
+- **Edges**: 95.49% within 2 px, 95.89% within 4 px (targets 99% and 99.5%); 99% within 43.03 px; furthest 59.0 px; longest stretch beyond 4 px 207 px.
+- **False edges**: 0.03% of the original's edge length (target at most 5%).
+
+| Label | Area | Thickness | IoU | Colour mean | Colour 95% |
+|------:|-----:|----------:|----:|------------:|-----------:|
+| 1 | 23.5% | 91 px | 0.995 (not judged) | 2.8 | 6.2 |
+| 2 | 9.1% | 78 px | 0.981 (not judged) | 3.5 | 6.3 |
+| 3 | 8.8% | 73 px | 0.980 (not judged) | 2.5 | 3.8 |
+| 4 | 8.8% | 73 px | 0.981 (not judged) | 2.2 | 3.4 |
+| 5 | 7.4% | 98 px | 0.978 (not judged) | 2.3 | 4.7 |
+| 6 | 7.4% | 98 px | 0.979 (not judged) | 2.9 | 4.7 |
+| 7 | 3.8% | 35 px | 0.984 (not judged) | 0.8 | 2.3 |
+| 8 | 3.7% | 42 px | 0.994 (not judged) | 0.9 | 2.6 |
+| 9 | 3.1% | 34 px | 0.983 (not judged) | 1.1 | 2.9 |
+| 10 | 3.1% | 30 px | 0.976 (not judged) | 0.9 | 2.7 |
+| 11 | 3.1% | 30 px | 0.947 (not judged) | 1.0 | 2.5 |
+| 12 | 2.4% | 30 px | 0.963 (not judged) | 1.0 | 2.7 |
+| 13 | 2.3% | 41 px | 0.969 (not judged) | 1.0 | 2.4 |
+| 14 | 2.3% | 40 px | 0.962 (not judged) | 1.3 | 2.8 |
+| 15 | 2.2% | 38 px | 0.994 (not judged) | 0.9 | 2.4 |
+| 16 | 2.2% | 38 px | 0.982 (not judged) | 0.9 | 2.6 |
+| 17 | 1.8% | 30 px | 0.998 (not judged) | 1.0 | 4.1 |
+| 18 | 1.7% | 37 px | 0.971 (not judged) | 0.9 | 2.9 |
+| 19 | 1.5% | 51 px | 0.903 (not judged) | 0.8 | 1.6 |
+| 20 | 1.3% | 28 px | 0.998 (not judged) | 0.8 | 3.1 |
+| 21 | 0.5% | 36 px | 0.974 (not judged) | 0.7 | 1.3 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
+**Separation against the notes**:
+
+- star: label 19.
+- orbit: labels 14, 13.
+- spire-left-face: label 4.
+- spire-right-face: label 3.
+- spire-left-core: label 6.
+- spire-right-core: label 5.
+- centre-strip: label 2.
+- chevron-left: label 1; joined with chevron-right; 11.6% of the logo, 91 px thick.
+- chevron-right: label 1; joined with chevron-left; 11.6% of the logo, 91 px thick.
+- V: label 8.
+- e: label 9.
+- c: label 12.
+- t: label 16.
+- o: label 10.
+- r: label 18.
+- P: label 7.
+- i: label 20.
+- l: label 17.
+- o2: label 11.
+- t2: label 15.
+- i-dot: label 21.
+
+#### violet-marks
+
+- **Points**: 207, against a plain trace's 491: 42.2% (target at most 40%).
+- **Straight runs** on the separation: 15, 0 not drawn as one segment.
+- **Circles** on the separation: 1, 0 not drawn with arcs (r 35 px: arcs).
+- **Along the original's edges**: 10 runs and 1 circles; 2 not found on the separation: a 86 px run from (967, 870) to (1029, 778), **not drawn as one segment**; a 107 px run from (785, 164) to (903, 233), **not drawn as one segment**.
+- **Circles the notes list**: swirl-dot-edge found on the separation, drawn with arcs.
+- **Edges**: 97.47% within 2 px, 98.04% within 4 px (targets 99% and 99.5%); 99% within 21.52 px; furthest 47.9 px; longest stretch beyond 4 px 88 px.
+- **False edges**: 0.14% of the original's edge length (target at most 5%).
+
+| Label | Area | Thickness | IoU | Colour mean | Colour 95% |
+|------:|-----:|----------:|----:|------------:|-----------:|
+| 1 | 19.8% | 116 px | 0.993 | 2.6 | 6.0 |
+| 2 | 10.4% | 86 px | 0.988 (not judged) | 1.8 | 3.1 |
+| 3 | 9.5% | 68 px | 0.993 (not judged) | 0.4 | 0.9 |
+| 4 | 9.0% | 77 px | 0.986 (not judged) | 1.4 | 2.5 |
+| 5 | 7.4% | 84 px | 0.986 (not judged) | 1.0 | 1.8 |
+| 6 | 7.4% | 57 px | 0.974 (not judged) | 0.4 | 0.8 |
+| 7 | 7.1% | 60 px | 0.981 (not judged) | 0.6 | 1.0 |
+| 8 | 5.2% | 58 px | 0.985 (not judged) | 0.3 | 0.6 |
+| 9 | 4.7% | 47 px | 0.977 (not judged) | 0.6 | 1.3 |
+| 10 | 3.6% | 45 px | 0.958 (not judged) | 0.3 | 0.8 |
+| 11 | 3.6% | 45 px | 0.977 (not judged) | 0.5 | 1.3 |
+| 12 | 3.5% | 45 px | 0.985 (not judged) | 0.5 | 1.2 |
+| 13 | 3.5% | 44 px | 0.975 (not judged) | 0.3 | 0.6 |
+| 14 | 2.9% | 44 px | 0.982 (not judged) | 0.7 | 1.4 |
+| 15 | 2.5% | 70 px | 0.991 (not judged) | 0.5 | 1.3 |
+
+**Colour** is judged on every label but those of shapes the notes call complex shading; none is left out.
+
+**Separation against the notes**:
+
+- star-upper-left: label 13.
+- star-upper-right: label 11.
+- star-lower-left: label 12.
+- star-lower-right: label 10.
+- tri-top: label 2.
+- tri-left: label 5.
+- tri-bottom: label 4.
+- band-top: label 3.
+- band-overlap: label 14.
+- band-middle: label 7.
+- band-bottom: label 8.
+- swirl-upper: label 9.
+- swirl-lower: label 6.
+- swirl-dot: label 15.
+- a: label 1.
 
 ## Final check: the fresh set
 
@@ -26,6 +463,9 @@ a part meant as a circle that the image draws slightly out of round counts
 when v1 offers to make it one exact circle (#84, #120). Made with
 `packages/evaluate` on `main` at 8027141, with all of phase 9's fixes, all
 six logos in one run; the numbers are the same at 2562d0c and at a5a62f0.
+
+These six logos are retired, as [EVALUATION.md](EVALUATION.md) says: fixes
+for the gaps below were made with them in view.
 
 Positions are the image's own pixels, (x, y) from its top left. Lengths,
 widths and radii are px on the measuring frame, where the logo's longer side

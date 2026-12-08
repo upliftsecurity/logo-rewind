@@ -4,21 +4,43 @@ The evaluation scores v1 on logos it never saw while it was built, against
 every target in the umbrella issue's "How we know v1 works"
 (upliftsecurity/logo-rewind#1). Phase 9 (upliftsecurity/logo-rewind#11)
 built it and scored a first set of held-out logos; the final check
-(upliftsecurity/logo-rewind#100) scored a fresh set after phase 9's fixes.
-The code is `packages/evaluate`; the scores are in
+(upliftsecurity/logo-rewind#100) scored a fresh set after phase 9's fixes,
+and final check 2 (upliftsecurity/logo-rewind#143) a second fresh set after
+the final check's fixes. The code is `packages/evaluate`; the scores are in
 [SCORECARD.md](SCORECARD.md).
 
 ## The held-out logos
 
-Two sets of six logos from the owner's external AI, all 1254 × 1254 PNG on a
-white background. Each logo has notes on its shapes, paint and lettering,
+Three sets of images from the owner's external AI, all PNG on a white
+background: two sets of six logos, 1254 × 1254, and a third of five logos
+that size and two 1536 × 1024 sheets of five marks each. Each image has
+notes on its shapes, paint and lettering,
 which the evaluation reads as a manifest in the form `fixtures/logos` uses
 (see its [README](../fixtures/logos/README.md)), with one more field,
 `circles`: each circle the notes list, by its centre and radius in the
 image's pixels. The images, their notes and manifests, and everything made
 from them stay outside the repository and are not published. No engine
 code or setting changed with a set in view before it was scored, and each
-gap a scoring found became an issue of its own.
+gap a scoring found became an issue of its own, or was added to an open
+issue that already covered it.
+
+**The second fresh set**, made for final check 2 and seen by no one building
+or fixing v1 before it was scored. Its manifests' points and circles were
+placed on the images by final check 2, each circle fitted to the image's
+edges, and the owner confirmed its notes.
+
+| Image | What it covers |
+|-------|----------------|
+| NexaLoop | a ribbon crossing over and under itself, folded petals, a flame with a star cut out of it, a glow, a hairline stem, lettering with two letters linked |
+| ThreadMind | a teardrop with a hairline slit, a ring band passing behind it and in front, a glowing star, lettering in two colours |
+| SignalForge | folded straight-edged panels, a tall star with a glowing core, a thin orbit that fades out, long straight edges |
+| CortexFlow | a flame ribbon with a fold, a ball, a glow, curling wings, lettering with a fade across one word |
+| VectorPilot | a tall star of folded faces, an orbit in two arcs, straight-edged chevron wings, a strip that fades into the background |
+| The grey sheet | five marks in greys, each a fade from charcoal to light grey, some fading almost to white: interlocking blades, stacked layers, a circle |
+| The violet sheet | five marks in navy, blue and violet: flat colours and simple fades, straight edges, a see-through overlap, a circle |
+
+Its gaps are #152 to #158, and more cases of #85, #135 and #136, which
+were open already.
 
 **The fresh set**, made on 2026-12-05 for the final check and seen by no
 one building or fixing v1 before it was scored. Its manifests' points and
@@ -34,7 +56,8 @@ and radius fitted to the image's edges.
 | Greenhouse Labs | an outline of even thickness, a small circle with a cross, many enclosed white panels |
 | Tilewise | rounded squares on a larger one, a diagonal fade |
 
-Its gaps are #132 to #138.
+Its gaps are #132 to #138. It is retired, as the first set below is: fixes
+for its gaps were made with its logos in view.
 
 **The first set**, made on 2026-12-05 and scored by phase 9:
 
