@@ -458,7 +458,7 @@ export function segmentRegions(
   const seeded = Int32Array.from(labels);
   const cost = (i: number, l: number) => deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!);
   if (solid) {
-    const walls = { ...solid, ...paleSides(solid.edge, seeded, lab, smooth, w, h), step: true };
+    const walls = { ...solid, ...paleSides(solid.edge, seeded, lab, smooth, bg, w, h), step: true };
     growInto(labels, w, h, cost, walls);
     growInto(labels, w, h, cost, { ...walls, step: false });
   }
@@ -532,18 +532,31 @@ function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Flo
  * Both ways across the edge, along the axis the colour (`smooth`) changes
  * faster along: the first pixel off the edges within their widest closing,
  * 2r + 1 px for the leak split's widest opening r, and a pixel more. It
- * counts when it and the r pixels behind it are off the edges and unseeded
- * (-1 in `seeded`): a pale area too faint to seed, not a 1 to 2 px blend
- * toward a seed. Looking along the edge instead would find the blend where
- * a slanting edge's band ends, further along it. Of the two ways, the side
- * nearer the pixel in colour; -1 where neither finds one.
+ * counts when it and the r pixels behind it are off the edges, unseeded (-1
+ * in `seeded`) and at least SEGMENT.BG_NEAR from the background's colour
+ * (`bg`): a pale area too faint to seed, not a 1 to 2 px blend toward a
+ * seed, nor background its blur with the edge kept from seeding. Looking
+ * along the edge instead would find the blend where a slanting edge's band
+ * ends, further along it. Of the two ways, the side nearer the pixel in
+ * colour; -1 where neither finds one.
  */
-function paleSides(edge: Uint8Array, seeded: Int32Array, lab: Float32Array, smooth: Float32Array, w: number, h: number): { pale: Int32Array; toPale: Float32Array } {
+function paleSides(
+  edge: Uint8Array,
+  seeded: Int32Array,
+  lab: Float32Array,
+  smooth: Float32Array,
+  bg: [number, number, number],
+  w: number,
+  h: number,
+): { pale: Int32Array; toPale: Float32Array } {
   const r = Math.max(...SEGMENT.LEAK_RADII);
   const reach = 2 * r + 2;
   const pale = new Int32Array(w * h).fill(-1);
   const toPale = new Float32Array(w * h);
-  const free = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && !edge[y * w + x] && seeded[y * w + x] === -1;
+  const free = (x: number, y: number) => {
+    const k = y * w + x;
+    return x >= 0 && y >= 0 && x < w && y < h && !edge[k] && seeded[k] === -1 && deltaE76(lab[k * 3]!, lab[k * 3 + 1]!, lab[k * 3 + 2]!, bg[0], bg[1], bg[2]) >= SEGMENT.BG_NEAR;
+  };
   for (let i = 0; i < w * h; i++) {
     if (!edge[i] || seeded[i] !== -1) continue;
     const x = i % w;
