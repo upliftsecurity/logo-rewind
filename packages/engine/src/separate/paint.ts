@@ -292,10 +292,25 @@ function withFadeOut(S: Samples, fade: Pixels): Samples {
   };
 }
 
-function solve(Ain: ArrayLike<number>, bin: ArrayLike<number>, k: number): number[] {
-  const A = Float64Array.from(Ain);
-  const b = Float64Array.from(bin);
-  for (let i = 0; i < k; i++) A[i * k + i]! += 1e-9;
+/** Solves k × k `M` x = `v`; solveInto does the solving. */
+function solve(M: ArrayLike<number>, v: ArrayLike<number>, k: number): number[] {
+  const x = new Array<number>(k).fill(0);
+  solveInto(M, v, k, x, new Float64Array(k * k), new Float64Array(k));
+  return x;
+}
+
+/**
+ * Solves k × k `M` x = `v` into `x`, using `A` (k × k) and `b` (k) for room,
+ * so a caller solving many times allocates nothing: Gaussian elimination with
+ * partial pivoting, with 1e-9 added down the diagonal and 1e-12 standing in
+ * for a zero pivot, so a singular M still gives an answer.
+ */
+function solveInto(M: ArrayLike<number>, v: ArrayLike<number>, k: number, x: number[] | Float64Array, A: Float64Array, b: Float64Array): void {
+  for (let i = 0; i < k * k; i++) A[i] = M[i]!;
+  for (let i = 0; i < k; i++) {
+    b[i] = v[i]!;
+    A[i * k + i]! += 1e-9;
+  }
   for (let col = 0; col < k; col++) {
     let piv = col;
     for (let r = col + 1; r < k; r++) if (Math.abs(A[r * k + col]!) > Math.abs(A[piv * k + col]!)) piv = r;
@@ -310,13 +325,11 @@ function solve(Ain: ArrayLike<number>, bin: ArrayLike<number>, k: number): numbe
       b[r]! -= m * b[col]!;
     }
   }
-  const x = new Array<number>(k).fill(0);
   for (let r = k - 1; r >= 0; r--) {
     let s = b[r]!;
     for (let c = r + 1; c < k; c++) s -= A[r * k + c]! * x[c]!;
     x[r] = s / (A[r * k + r] || 1e-12);
   }
-  return x;
 }
 
 /**
@@ -660,34 +673,6 @@ function addFlatSums(out: Float64Array, o: number, u: number, X: Samples, i: num
   out[o + FA2]! += wa * a * a;
 }
 
-/** Solves k × k `M` x = `v` (k ≤ 3) into `x`, as solve() does, using `A` and `b` for room. */
-function solveSmall(M: Float64Array, v: Float64Array, k: number, x: Float64Array, A: Float64Array, b: Float64Array): void {
-  for (let i = 0; i < k * k; i++) A[i] = M[i]!;
-  for (let i = 0; i < k; i++) {
-    b[i] = v[i]!;
-    A[i * k + i]! += 1e-9;
-  }
-  for (let col = 0; col < k; col++) {
-    let piv = col;
-    for (let r = col + 1; r < k; r++) if (Math.abs(A[r * k + col]!) > Math.abs(A[piv * k + col]!)) piv = r;
-    if (piv !== col) {
-      for (let c = 0; c < k; c++) [A[col * k + c], A[piv * k + c]] = [A[piv * k + c]!, A[col * k + c]!];
-      [b[col], b[piv]] = [b[piv]!, b[col]!];
-    }
-    const d = A[col * k + col] || 1e-12;
-    for (let r = col + 1; r < k; r++) {
-      const m = A[r * k + col]! / d;
-      for (let c = col; c < k; c++) A[r * k + c]! -= m * A[col * k + c]!;
-      b[r]! -= m * b[col]!;
-    }
-  }
-  for (let r = k - 1; r >= 0; r--) {
-    let s = b[r]!;
-    for (let c = r + 1; c < k; c++) s -= A[r * k + c]! * x[c]!;
-    x[r] = s / (A[r * k + r] || 1e-12);
-  }
-}
-
 /**
  * The error of a fill with a flat middle and knots at `ks` (in u), from the
  * sums (FLAT_SUMS) over the pixels of each segment from one knot to the
@@ -734,7 +719,7 @@ function knotErrorOf(bg: [number, number, number], d2: number): (ks: number[], s
       }
       sse += segs[o + FA2]!;
     }
-    solveSmall(M, v, k, ca, A, b);
+    solveInto(M, v, k, ca, A, b);
     for (let p = 0; p < k; p++) sse -= ca[p]! * v[p]!;
     sse *= d2;
     // The colours, with that opacity, α = a0 + a1·u on the segment.
@@ -772,7 +757,7 @@ function knotErrorOf(bg: [number, number, number], d2: number): (ks: number[], s
     }
     for (let c = 0; c < 3; c++) {
       for (let p = 0; p < k; p++) v[p] = R[c * 3 + p]!;
-      solveSmall(M, v, k, x, A, b);
+      solveInto(M, v, k, x, A, b);
       for (let p = 0; p < k; p++) sse -= x[p]! * v[p]!;
     }
     return sse;
