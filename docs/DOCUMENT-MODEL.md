@@ -610,7 +610,13 @@ stay as they are.
 - **The fills tried** are separation's (see "Label paints"): the flat
   colour, and straight, circular and oval gradients with 2 and 3 stops,
   each judged by its CIEDE2000 mean and 95th percentile against the
-  original, drawn at its own opacity over the background. A shape a glow
+  original, drawn at its own opacity over the background. A shape whose
+  outline fades into the background, with no glow over it, also gets each
+  of those gradients with a flat middle: its first stop's colour and
+  opacity reach in to the middle, as a glow's pale middle does, before it
+  runs straight to the next. Their opacity is fitted to the paint samples',
+  and then their colours so that, drawn at that opacity over the
+  background, they match the original as it shows. A shape a glow
   lies over is fitted to its own colour with the glow drawn over it (below)
   taken out first, then the background, and judged with the glow drawn back
   over it.

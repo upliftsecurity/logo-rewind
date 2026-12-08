@@ -5,6 +5,13 @@
 // inside the shape, 2 px in from its edge. Phase 0's fit
 // (experiments/phase-0/lib/paint.mjs) plus ovals, and 3-colour fits that
 // search their own geometry.
+//
+// A shape repainting reads as fading out, which fades into the background at
+// its outline, with no glow over it, also gets fills with a flat middle: one
+// colour and opacity out to a first stop, as a glow's pale middle is, then
+// straight to each next stop. Their opacity is fitted to how see-through the
+// matte reads the shape, and then their colours so that, drawn at that
+// opacity over the background, they match how the shape shows.
 import type { Color, Gradient, GradientStop, Matrix, PaintKind, SolidPaint } from '../model/types.ts';
 import { applyToPoint, invert } from '../model/matrix.ts';
 import { deltaE2000, rgbToLab } from '../measure/color-math.ts';
@@ -116,6 +123,10 @@ interface Samples extends Pixels {
   cs: Float64Array;
   /** L, a, b per pixel, as the original shows it. */
   labs: Float64Array;
+  /** r, g, b per pixel, as the original shows it. */
+  shown: Float64Array;
+  /** Each pixel's weight in a fit to how the shape shows (flatMiddleFit); null for 1 each. */
+  ws: Float64Array | null;
   /** Opacity per pixel and the background it is drawn over, when the shape has a matte. */
   alpha: Float64Array | null;
   background: [number, number, number];
@@ -167,6 +178,7 @@ function samples(
   const px: number[] = [];
   const cs: number[] = [];
   const labs: number[] = [];
+  const shown: number[] = [];
   const alpha: number[] = [];
   const glow: number[] = [];
   const bg: [number, number, number] = matte ? [matte.background.r, matte.background.g, matte.background.b] : [0, 0, 0];
@@ -204,6 +216,7 @@ function samples(
       cs.push(c[0]!, c[1]!, c[2]!);
       const lab = rgbToLab(r, g, b);
       labs.push(lab[0], lab[1], lab[2]);
+      shown.push(r, g, b);
       alpha.push(a);
       glow.push(o);
     }
@@ -212,6 +225,8 @@ function samples(
     px: Float64Array.from(px),
     cs: Float64Array.from(cs),
     labs: Float64Array.from(labs),
+    shown: Float64Array.from(shown),
+    ws: null,
     alpha: matte ? Float64Array.from(alpha) : null,
     background: bg,
     glow: matte?.glow ? Float64Array.from(glow) : null,
@@ -240,14 +255,19 @@ function fadePixels(fadeOut: Uint8Array, mask: Uint8Array, w: number, x0: number
 
 /**
  * Samples whose opacity is fitted, with the pixels where the shape fades out
- * at its outline added: each with an opacity of none to match and no colour,
- * and together weighing PAINT.FADE_OUT_WEIGHT times as much as the samples'
- * own opacities.
+ * at its outline added: each with an opacity of none to match and no colour
+ * of its own, and together weighing PAINT.FADE_OUT_WEIGHT times as much as
+ * the samples' own opacities. In a fit to how the shape shows, each shows the
+ * background's colour, and together they weigh as much more against the
+ * samples' own.
  */
 function withFadeOut(S: Samples, fade: Pixels): Samples {
   const m = fade.n;
   let total = 0;
   for (let i = 0; i < S.n; i++) total += S.wa![i]!;
+  const ownWeight = S.ws ?? new Float64Array(S.n).fill(1);
+  let ownTotal = 0;
+  for (const v of ownWeight) ownTotal += v;
   const more = (a: Float64Array, per: number, value = 0) => {
     const out = new Float64Array(a.length + m * per).fill(value, a.length);
     out.set(a);
@@ -261,6 +281,8 @@ function withFadeOut(S: Samples, fade: Pixels): Samples {
     px,
     cs: more(S.cs, 3),
     labs: more(S.labs, 3),
+    shown: more(S.shown, 3).map((v, k) => (k < S.shown.length ? v : S.background[k % 3]!)),
+    ws: more(ownWeight, 1, (PAINT.FADE_OUT_WEIGHT * ownTotal) / m),
     alpha: S.alpha && more(S.alpha, 1),
     glow: S.glow && more(S.glow, 1),
     w: more(S.w!, 1),
@@ -593,6 +615,356 @@ export function stopsFrom(coef: number[][], t0: number, t1: number, tm: number |
   });
 }
 
+/** A stop of a fill with a flat middle: where it lies along t, its colour and opacity. */
+interface FlatStop {
+  t: number;
+  color: Color;
+  opacity: number;
+}
+
+// The sums a fill with a flat middle is fitted from, per pixel or summed over
+// pixels, at these places: Σw·u⁰…u⁴; Σw·z·u⁰…u² per channel, z the shown
+// colour less the background's; Σw·|z|²; then Σwa·u⁰…u², Σwa·a·u⁰…u¹ and
+// Σwa·a² for the opacity a. u is the pixel's place along the fill, scaled to
+// 0..1 so that powers up to u⁴ stay well scaled.
+const FW = 0;
+const FZ = 5;
+const FZZ = 14;
+const FWA = 15;
+const FAA = 18;
+const FA2 = 20;
+const FLAT_SUMS = 21;
+
+/** Adds pixel `i` of `X`, at u, to the sums at `out[o]`. */
+function addFlatSums(out: Float64Array, o: number, u: number, X: Samples, i: number): void {
+  const w = X.ws ? X.ws[i]! : 1;
+  let p = w;
+  for (let k = 0; k < 5; k++) {
+    out[o + FW + k]! += p;
+    p *= u;
+  }
+  for (let c = 0; c < 3; c++) {
+    const z = X.shown[i * 3 + c]! - X.background[c]!;
+    out[o + FZ + c * 3]! += w * z;
+    out[o + FZ + c * 3 + 1]! += w * z * u;
+    out[o + FZ + c * 3 + 2]! += w * z * u * u;
+    out[o + FZZ]! += w * z * z;
+  }
+  const wa = X.wa![i]!;
+  const a = X.as![i]!;
+  out[o + FWA]! += wa;
+  out[o + FWA + 1]! += wa * u;
+  out[o + FWA + 2]! += wa * u * u;
+  out[o + FAA]! += wa * a;
+  out[o + FAA + 1]! += wa * a * u;
+  out[o + FA2]! += wa * a * a;
+}
+
+/** Solves k × k `M` x = `v` (k ≤ 3) into `x`, as solve() does, using `A` and `b` for room. */
+function solveSmall(M: Float64Array, v: Float64Array, k: number, x: Float64Array, A: Float64Array, b: Float64Array): void {
+  for (let i = 0; i < k * k; i++) A[i] = M[i]!;
+  for (let i = 0; i < k; i++) {
+    b[i] = v[i]!;
+    A[i * k + i]! += 1e-9;
+  }
+  for (let col = 0; col < k; col++) {
+    let piv = col;
+    for (let r = col + 1; r < k; r++) if (Math.abs(A[r * k + col]!) > Math.abs(A[piv * k + col]!)) piv = r;
+    if (piv !== col) {
+      for (let c = 0; c < k; c++) [A[col * k + c], A[piv * k + c]] = [A[piv * k + c]!, A[col * k + c]!];
+      [b[col], b[piv]] = [b[piv]!, b[col]!];
+    }
+    const d = A[col * k + col] || 1e-12;
+    for (let r = col + 1; r < k; r++) {
+      const m = A[r * k + col]! / d;
+      for (let c = col; c < k; c++) A[r * k + c]! -= m * A[col * k + c]!;
+      b[r]! -= m * b[col]!;
+    }
+  }
+  for (let r = k - 1; r >= 0; r--) {
+    let s = b[r]!;
+    for (let c = r + 1; c < k; c++) s -= A[r * k + c]! * x[c]!;
+    x[r] = s / (A[r * k + r] || 1e-12);
+  }
+}
+
+/**
+ * The error of a fill with a flat middle and knots at `ks` (in u), from the
+ * sums (FLAT_SUMS) over the pixels of each segment from one knot to the
+ * next, which `seg(s, into, at)` puts at `into[at]`: the opacity's least
+ * squares first, as fitted (not yet kept to 0..1), then the colours' with
+ * that opacity, as flatMiddleFit fits them. Each function on a segment is
+ * straight in u, so each sum the least squares needs is one of the
+ * segment's power sums.
+ */
+function knotErrorOf(bg: [number, number, number], d2: number): (ks: number[], seg: (s: number, into: Float64Array, at: number) => void) => number {
+  const segs = new Float64Array(3 * FLAT_SUMS);
+  const M = new Float64Array(9);
+  const v = new Float64Array(3);
+  const R = new Float64Array(9);
+  const x = new Float64Array(3);
+  const ca = new Float64Array(3);
+  const A = new Float64Array(9);
+  const b = new Float64Array(3);
+  // Basis function p on the segment: f0[p] + f1[p]·u.
+  const f0 = new Float64Array(3);
+  const f1 = new Float64Array(3);
+  const bb = bg[0] ** 2 + bg[1] ** 2 + bg[2] ** 2;
+  return (ks, seg) => {
+    const k = ks.length + 1;
+    const basis = (s: number) => {
+      f0[0] = 1;
+      f1[0] = 0;
+      for (let j = 1; j < k; j++) {
+        f0[j] = s >= j ? -ks[j - 1]! : 0;
+        f1[j] = s >= j ? 1 : 0;
+      }
+    };
+    for (let s = 0; s < k; s++) seg(s, segs, s * FLAT_SUMS);
+    // The opacity.
+    M.fill(0);
+    v.fill(0);
+    let sse = 0;
+    for (let s = 0; s < k; s++) {
+      const o = s * FLAT_SUMS;
+      basis(s);
+      for (let p = 0; p < k; p++) {
+        v[p]! += f0[p]! * segs[o + FAA]! + f1[p]! * segs[o + FAA + 1]!;
+        for (let q = 0; q < k; q++) M[p * k + q]! += f0[p]! * f0[q]! * segs[o + FWA]! + (f0[p]! * f1[q]! + f1[p]! * f0[q]!) * segs[o + FWA + 1]! + f1[p]! * f1[q]! * segs[o + FWA + 2]!;
+      }
+      sse += segs[o + FA2]!;
+    }
+    solveSmall(M, v, k, ca, A, b);
+    for (let p = 0; p < k; p++) sse -= ca[p]! * v[p]!;
+    sse *= d2;
+    // The colours, with that opacity, α = a0 + a1·u on the segment.
+    M.fill(0);
+    R.fill(0);
+    for (let s = 0; s < k; s++) {
+      const o = s * FLAT_SUMS;
+      basis(s);
+      let a0 = 0;
+      let a1 = 0;
+      for (let p = 0; p < k; p++) {
+        a0 += ca[p]! * f0[p]!;
+        a1 += ca[p]! * f1[p]!;
+      }
+      const [A0, A1, A2] = [a0 * a0, 2 * a0 * a1, a1 * a1];
+      const m = (j: number) => segs[o + FW + j]!;
+      const z = (c: number, j: number) => segs[o + FZ + c * 3 + j]!;
+      for (let p = 0; p < k; p++) {
+        // α·f_p and α²·f_p, by power of u.
+        const g0 = a0 * f0[p]!;
+        const g1 = a0 * f1[p]! + a1 * f0[p]!;
+        const g2 = a1 * f1[p]!;
+        const h0 = A0 * f0[p]!;
+        const h1 = A0 * f1[p]! + A1 * f0[p]!;
+        const h2 = A1 * f1[p]! + A2 * f0[p]!;
+        const h3 = A2 * f1[p]!;
+        const a2f = h0 * m(0) + h1 * m(1) + h2 * m(2) + h3 * m(3);
+        for (let c = 0; c < 3; c++) R[c * 3 + p]! += g0 * z(c, 0) + g1 * z(c, 1) + g2 * z(c, 2) + bg[c]! * a2f;
+        for (let q = 0; q < k; q++) {
+          M[p * k + q]! += h0 * f0[q]! * m(0) + (h0 * f1[q]! + h1 * f0[q]!) * m(1) + (h1 * f1[q]! + h2 * f0[q]!) * m(2) + (h2 * f1[q]! + h3 * f0[q]!) * m(3) + h3 * f1[q]! * m(4);
+        }
+      }
+      sse += segs[o + FZZ]! + bb * (A0 * m(0) + A1 * m(1) + A2 * m(2));
+      for (let c = 0; c < 3; c++) sse += 2 * bg[c]! * (a0 * z(c, 0) + a1 * z(c, 1));
+    }
+    for (let c = 0; c < 3; c++) {
+      for (let p = 0; p < k; p++) v[p] = R[c * 3 + p]!;
+      solveSmall(M, v, k, x, A, b);
+      for (let p = 0; p < k; p++) sse -= x[p]! * v[p]!;
+    }
+    return sse;
+  };
+}
+
+/**
+ * flatMiddleFit's knots, `count` of them, at the quantiles of `ts` HINGES
+ * gives, in order: the choice with the least error (knotErrorOf), each
+ * choice's from one pass of bucketed sums, as bestHinge gathers them.
+ */
+function flatMiddleKnots(ts: Float64Array, X: Samples, count: 1 | 2): { knots: number[]; sse: number } {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const t of ts) {
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  const span = hi - lo || 1;
+  const qs = quantiles(ts, HINGES).map((t) => (t - lo) / span);
+  const H = qs.length;
+  // Bucket b, the pixels past b of the quantiles, goes in entry b + 1; then
+  // running sums, so that entry b holds the buckets before b.
+  const pre = new Float64Array((H + 2) * FLAT_SUMS);
+  for (let i = 0; i < ts.length; i++) {
+    const u = (ts[i]! - lo) / span;
+    let a = 0;
+    let b = H;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      if (qs[mid]! < u) a = mid + 1;
+      else b = mid;
+    }
+    addFlatSums(pre, (a + 1) * FLAT_SUMS, u, X, i);
+  }
+  for (let b = 1; b <= H + 1; b++) for (let q = 0; q < FLAT_SUMS; q++) pre[b * FLAT_SUMS + q]! += pre[(b - 1) * FLAT_SUMS + q]!;
+  const error = knotErrorOf(X.background, X.d2);
+  let ends: number[] = [];
+  const seg = (s: number, into: Float64Array, at: number) => {
+    const a = ends[s]! * FLAT_SUMS;
+    const b = ends[s + 1]! * FLAT_SUMS;
+    for (let q = 0; q < FLAT_SUMS; q++) into[at + q] = pre[b + q]! - pre[a + q]!;
+  };
+  let best = { knots: [] as number[], sse: Infinity };
+  const tryKnots = (js: number[]) => {
+    ends = [0, ...js.map((j) => j + 1), H + 1];
+    const ks = js.map((j) => qs[j]!);
+    const sse = error(ks, seg);
+    if (sse < best.sse) best = { knots: ks.map((u) => lo + u * span), sse };
+  };
+  for (let j = 0; j < H; j++) {
+    if (count === 1) tryKnots([j]);
+    else for (let m = j + 1; m < H; m++) if (qs[m]! > qs[j]!) tryKnots([j, m]);
+  }
+  return best;
+}
+
+/**
+ * A fill with a flat middle along `ts`, out to `te`: flat up to the first of
+ * `knots`, then straight from stop to stop, with a stop at each knot and at
+ * `te`. Each stop's opacity is fitted first, to the samples' own (`as`), and
+ * kept to 0..1 in PAINT.OPACITY_STEPs. Then, with the opacity as drawn, each
+ * stop's colour, so that the fill drawn over the background matches how each
+ * pixel shows (`shown`): least squares of the shown colour less (1 − opacity)
+ * times the background's, against the opacity times the fill's colour, which
+ * is linear in the stops' colours. Its stops, and its error as drawn: the
+ * shown colours' squared error plus `d2` times the opacities'.
+ */
+function flatMiddleFit(ts: Float64Array, X: Samples, knots: number[], te: number): { stops: FlatStop[]; sse: number } {
+  const n = ts.length;
+  const k = knots.length + 1;
+  const B = new Float64Array(k);
+  const basis = (t: number) => {
+    B[0] = 1;
+    for (let j = 1; j < k; j++) B[j] = Math.max(0, t - knots[j - 1]!);
+  };
+  const valueAt = (coef: number[], t: number) => {
+    basis(t);
+    let s = 0;
+    for (let p = 0; p < k; p++) s += coef[p]! * B[p]!;
+    return s;
+  };
+  const at = [...knots, te];
+  // A stop value as drawn at t: the first stop's before it, the last's after, straight between.
+  const drawn = (values: number[], t: number) => {
+    if (t <= at[0]!) return values[0]!;
+    for (let s = 1; s < at.length; s++) {
+      if (t <= at[s]!) return values[s - 1]! + ((t - at[s - 1]!) / (at[s]! - at[s - 1]! || 1)) * (values[s]! - values[s - 1]!);
+    }
+    return values[values.length - 1]!;
+  };
+  const M = new Float64Array(k * k);
+  const v = new Float64Array(k);
+  for (let i = 0; i < n; i++) {
+    basis(ts[i]!);
+    const wa = X.wa![i]!;
+    const a = X.as![i]!;
+    for (let p = 0; p < k; p++) {
+      v[p]! += wa * a * B[p]!;
+      for (let q = 0; q < k; q++) M[p * k + q]! += wa * B[p]! * B[q]!;
+    }
+  }
+  const ca = solve(M, v, k);
+  const opacity = at.map((t) => fittedOpacity(valueAt(ca, t)));
+  M.fill(0);
+  const rhs = [new Float64Array(k), new Float64Array(k), new Float64Array(k)];
+  const bg = X.background;
+  for (let i = 0; i < n; i++) {
+    const t = ts[i]!;
+    const al = drawn(opacity, t);
+    basis(t);
+    const w = X.ws ? X.ws[i]! : 1;
+    for (let p = 0; p < k; p++) {
+      for (let c = 0; c < 3; c++) rhs[c]![p]! += w * al * B[p]! * (X.shown[i * 3 + c]! - (1 - al) * bg[c]!);
+      for (let q = 0; q < k; q++) M[p * k + q]! += w * al * al * B[p]! * B[q]!;
+    }
+  }
+  const channels = rhs.map((r) => {
+    const coef = solve(M, r, k);
+    return at.map((t) => clamp8(valueAt(coef, t)));
+  });
+  let sse = 0;
+  for (let i = 0; i < n; i++) {
+    const t = ts[i]!;
+    const al = drawn(opacity, t);
+    const w = X.ws ? X.ws[i]! : 1;
+    for (let c = 0; c < 3; c++) {
+      const e = al * drawn(channels[c]!, t) + (1 - al) * bg[c]! - X.shown[i * 3 + c]!;
+      sse += w * e * e;
+    }
+    const ea = al - X.as![i]!;
+    sse += X.d2 * X.wa![i]! * ea * ea;
+  }
+  const stops = at.map((t, s) => ({ t, color: { r: channels[0]![s]!, g: channels[1]![s]!, b: channels[2]![s]! }, opacity: opacity[s]! }));
+  return { stops, sse };
+}
+
+/**
+ * flatMiddleFit with `count` knots found: on flatMiddleKnots' grid, then
+ * refined by nelderMead on the error knotErrorOf gives, kept between `t0`
+ * and `te` and in order. Each try's sums are running sums over the pixels
+ * in order along the fill, read at each knot.
+ */
+function flatMiddle(ts: Float64Array, X: Samples, count: 1 | 2, t0: number, te: number): { stops: FlatStop[]; sse: number } {
+  const start = flatMiddleKnots(ts, X, count).knots;
+  const n = ts.length;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const t of ts) {
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  const span = hi - lo || 1;
+  const order = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => ts[a]! - ts[b]!);
+  const us = new Float64Array(n);
+  // Entry r holds the sums of the first r pixels in order.
+  const pre = new Float64Array((n + 1) * FLAT_SUMS);
+  for (let r = 0; r < n; r++) {
+    const i = order[r]!;
+    us[r] = (ts[i]! - lo) / span;
+    pre.copyWithin((r + 1) * FLAT_SUMS, r * FLAT_SUMS, (r + 1) * FLAT_SUMS);
+    addFlatSums(pre, (r + 1) * FLAT_SUMS, us[r]!, X, i);
+  }
+  // How many pixels lie at or before u.
+  const upTo = (u: number) => {
+    let a = 0;
+    let b = n;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      if (us[mid]! <= u) a = mid + 1;
+      else b = mid;
+    }
+    return a;
+  };
+  const error = knotErrorOf(X.background, X.d2);
+  let cut: number[] = [];
+  const seg = (s: number, into: Float64Array, at: number) => {
+    const a = cut[s]! * FLAT_SUMS;
+    const b = cut[s + 1]! * FLAT_SUMS;
+    for (let q = 0; q < FLAT_SUMS; q++) into[at + q] = pre[b + q]! - pre[a + q]!;
+  };
+  const inRange = (ks: number[]) => ks.every((v, j) => v >= t0 && v < te && (j === 0 || v > ks[j - 1]!));
+  const knotsError = (ks: number[]) => {
+    if (!inRange(ks)) return Infinity;
+    const ku = ks.map((t) => (t - lo) / span);
+    cut = [0, ...ku.map(upTo), n];
+    return error(ku, seg);
+  };
+  const knots = nelderMead(knotsError, start, start.map(() => (te - t0) / 20));
+  return flatMiddleFit(ts, X, inRange(knots) ? knots : start, te);
+}
+
 /** A gradient's colour at a point in logo coordinates (SVG's pad spread). */
 export function gradientAt(g: Gradient, x: number, y: number, inverse?: Matrix): [number, number, number] {
   const [r, gr, b] = gradientRgbaAt(g, x, y, inverse);
@@ -756,7 +1128,9 @@ const COMPLEXITY: Record<string, number> = { flat: 0, linear2: 1, radial2: 1, ov
  * fit carries its own opacity instead (FitOptions), and the flat colour is
  * drawn at the shape's mean opacity; where the shape fades into the
  * background at its outline (`options.fadeOut`), each gradient runs out to
- * the outline, its opacity fitted to none there.
+ * the outline, its opacity fitted to none there, and with no glow over the
+ * shape, each form also gets fills with a flat middle (flatMiddle) at the
+ * same geometry.
  */
 export function fitPaint(
   img: { width: number; height: number; data: Uint8ClampedArray },
@@ -825,61 +1199,42 @@ export function fitPaint(
     return [lo, hi];
   };
 
-  // Straight: the direction searched for each colour count.
+  /** A fill's stops along t, by `setTs`, offset by what `offsetOf` gives for the range the gradient spans; null when it spans none. */
+  type Profile = (
+    setTs: (ts: Float64Array, X: Pixels) => void,
+    three: boolean,
+    offsetOf: (t0: number, t1: number) => ((t: number) => number) | null,
+  ) => { t0: number; t1: number; stops: GradientStop[] } | null;
+  // Stops at either end of the range and, for 3 colours, the hinge (bestHinge).
+  const hinged: Profile = (setTs, three, offsetOf) => {
+    const [t0, t1] = rangeOf(setTs);
+    const offset = offsetOf(t0, t1);
+    if (!offset) return null;
+    setTs(TF, fitSet);
+    const fit = three ? bestHinge(TF, fitSet) : { ...fitLine(TF, fitSet), tm: undefined };
+    return { t0, t1, stops: stopsFrom(fit.coef, t0, t1, fit.tm, offset) };
+  };
+  // A flat middle, then 1 or 2 straight runs to the end of the range (flatMiddle).
+  const flatMiddled: Profile = (setTs, three, offsetOf) => {
+    const [t0, t1] = rangeOf(setTs);
+    const offset = offsetOf(t0, t1);
+    if (!offset) return null;
+    setTs(TF, fitSet);
+    const fit = flatMiddle(TF, fitSet, three ? 2 : 1, t0, t1);
+    return { t0, t1, stops: fit.stops.map((s) => ({ offset: Math.max(0, Math.min(1, offset(s.t))), color: s.color, opacity: s.opacity })) };
+  };
+
+  type Err = (ts: Float64Array, X: Samples) => number;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const bw = x1 - x0;
+  const bh = y1 - y0;
   const setLinear = (ts: Float64Array, X: Pixels, deg: number) => {
     const th = (deg * Math.PI) / 180;
     const ct = Math.cos(th);
     const st = Math.sin(th);
     for (let i = 0; i < X.n; i++) ts[i] = X.px[i * 2]! * ct + X.px[i * 2 + 1]! * st;
   };
-  const searchAngle = (sse: (ts: Float64Array, X: Targets) => number) => {
-    let best = { deg: 0, v: Infinity };
-    for (let deg = 0; deg < 180; deg += PAINT.ANGLE_STEP) {
-      setLinear(T, S, deg);
-      const v = sse(T, S);
-      if (v < best.v) best = { deg, v };
-    }
-    const c = best.deg;
-    for (let deg = c - PAINT.ANGLE_STEP; deg <= c + PAINT.ANGLE_STEP; deg += 0.5) {
-      setLinear(T, S, deg);
-      const v = sse(T, S);
-      if (v < best.v) best = { deg, v };
-    }
-    return best.deg;
-  };
-  const cx = (x0 + x1) / 2;
-  const cy = (y0 + y1) / 2;
-  const linearAt = (name: string, deg: number, three: boolean) => {
-    const [t0, t1] = rangeOf((ts, X) => setLinear(ts, X, deg));
-    const th = (deg * Math.PI) / 180;
-    const ct = Math.cos(th);
-    const st = Math.sin(th);
-    const proj = cx * ct + cy * st;
-    setLinear(TF, fitSet, deg);
-    const fit = three ? bestHinge(TF, fitSet) : { ...fitLine(TF, fitSet), tm: undefined };
-    const span = t1 - t0 || 1;
-    add(name, {
-      kind: 'linear',
-      x1: cx + (t0 - proj) * ct,
-      y1: cy + (t0 - proj) * st,
-      x2: cx + (t1 - proj) * ct,
-      y2: cy + (t1 - proj) * st,
-      stops: stopsFrom(fit.coef, t0, t1, fit.tm, (t) => (t - t0) / span),
-    });
-  };
-  // Each 3-colour fit is tried on its own search's geometry and on the
-  // 2-colour fit's: least squares can find a geometry with a lower error
-  // overall but a worse 95th percentile.
-  const deg2 = searchAngle(sse2);
-  const deg3 = searchAngle(sse3);
-  linearAt('linear2', deg2, false);
-  linearAt('linear3', deg3, true);
-  if (deg3 !== deg2) linearAt('linear3', deg2, true);
-
-  // Circular: the centre on a coarse grid, then a finer one; the 3-colour
-  // fit also searches its own centre.
-  const bw = x1 - x0;
-  const bh = y1 - y0;
   const setRadial = (ts: Float64Array, X: Pixels, ccx: number, ccy: number) => {
     for (let i = 0; i < X.n; i++) {
       const dx = X.px[i * 2]! - ccx;
@@ -887,84 +1242,156 @@ export function fitPaint(
       ts[i] = Math.sqrt(dx * dx + dy * dy);
     }
   };
-  const G = PAINT.RADIAL_GRID;
-  let centre = { x: cx, y: cy, v: Infinity };
-  const tryCentre = (x: number, y: number) => {
-    setRadial(T, S, x, y);
-    const v = sse2(T, S);
-    if (v < centre.v) centre = { x, y, v };
-  };
-  for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(x0 - bw / 2 + (2 * bw * a) / (G - 1), y0 - bh / 2 + (2 * bh * b) / (G - 1));
-  const sx = (2 * bw) / (G - 1);
-  const sy = (2 * bh) / (G - 1);
-  const coarse = { ...centre };
-  for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(coarse.x - sx + (2 * sx * a) / (G - 1), coarse.y - sy + (2 * sy * b) / (G - 1));
-  const centre3 = nelderMead(
-    ([x, y]) => {
-      setRadial(T, S, x!, y!);
-      return sse3(T, S);
-    },
-    [centre.x, centre.y],
-    [bw / 8 + 1, bh / 8 + 1],
-  );
-  const radial = (name: string, ccx: number, ccy: number, transform: Matrix | undefined, setTs: (ts: Float64Array, X: Pixels) => void, three: boolean) => {
-    const [d0, d1] = rangeOf(setTs);
-    if (!(d1 > 0)) return;
-    setTs(TF, fitSet);
-    const fit = three ? bestHinge(TF, fitSet) : { ...fitLine(TF, fitSet), tm: undefined };
-    const g: Gradient = { kind: 'radial', cx: ccx, cy: ccy, r: d1, stops: stopsFrom(fit.coef, d0, d1, fit.tm, (t) => t / d1) };
-    if (transform) g.transform = transform;
-    add(name, g);
-  };
-  radial('radial2', centre.x, centre.y, undefined, (ts, X) => setRadial(ts, X, centre.x, centre.y), false);
-  radial('radial3', centre3[0]!, centre3[1]!, undefined, (ts, X) => setRadial(ts, X, centre3[0]!, centre3[1]!), true);
-  radial('radial3', centre.x, centre.y, undefined, (ts, X) => setRadial(ts, X, centre.x, centre.y), true);
-
-  // Oval: a circular gradient squashed along one axis and turned (SVG's
-  // radialGradient with a gradientTransform), searched from the circular
-  // fit's centre over centre, angle and squash.
   const setOval = (ts: Float64Array, X: Pixels, [ox, oy, th, lk]: number[]) => {
     const ct = Math.cos(th!);
     const st = Math.sin(th!);
     const k = Math.exp(clampLogK(lk!));
     for (let i = 0; i < X.n; i++) ts[i] = ovalDistance(X.px[i * 2]! - ox!, X.px[i * 2 + 1]! - oy!, ct, st, k);
   };
-  const steps = [bw / 8 + 1, bh / 8 + 1, 0.4, 0.4];
-  const f2 = (g: number[]) => {
-    setOval(T, S, g);
-    return sse2(T, S);
-  };
-  let g2: number[] | null = null;
-  let g2v = Infinity;
-  for (const th of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
-    const g = nelderMead(f2, [centre.x, centre.y, th, Math.log(0.6)], steps);
-    const v = f2(g);
-    if (v < g2v) {
-      g2 = g;
-      g2v = v;
-    }
+
+  /** The geometry each form's fills are fitted at: an angle for straight fills, a centre for circular ones, an oval's centre, angle and squash; each for 2 and 3 colours. */
+  interface Found {
+    deg2: number;
+    deg3: number;
+    centre: { x: number; y: number };
+    centre3: number[];
+    g2: number[];
+    g3: number[];
   }
-  const g3 = nelderMead(
-    (g) => {
+  /** Each form's geometry, searched on the search pixels' error for 2 colours (`err2`) and for 3 (`err3`). */
+  const searchGeometry = (err2: Err, err3: Err): Found => {
+    // Straight: the direction searched for each colour count.
+    const searchAngle = (sse: Err) => {
+      let best = { deg: 0, v: Infinity };
+      for (let deg = 0; deg < 180; deg += PAINT.ANGLE_STEP) {
+        setLinear(T, S, deg);
+        const v = sse(T, S);
+        if (v < best.v) best = { deg, v };
+      }
+      const c = best.deg;
+      for (let deg = c - PAINT.ANGLE_STEP; deg <= c + PAINT.ANGLE_STEP; deg += 0.5) {
+        setLinear(T, S, deg);
+        const v = sse(T, S);
+        if (v < best.v) best = { deg, v };
+      }
+      return best.deg;
+    };
+    const deg2 = searchAngle(err2);
+    const deg3 = searchAngle(err3);
+
+    // Circular: the centre on a coarse grid, then a finer one; the 3-colour
+    // fit also searches its own centre.
+    const G = PAINT.RADIAL_GRID;
+    let centre = { x: cx, y: cy, v: Infinity };
+    const tryCentre = (x: number, y: number) => {
+      setRadial(T, S, x, y);
+      const v = err2(T, S);
+      if (v < centre.v) centre = { x, y, v };
+    };
+    for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(x0 - bw / 2 + (2 * bw * a) / (G - 1), y0 - bh / 2 + (2 * bh * b) / (G - 1));
+    const sx = (2 * bw) / (G - 1);
+    const sy = (2 * bh) / (G - 1);
+    const coarse = { ...centre };
+    for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(coarse.x - sx + (2 * sx * a) / (G - 1), coarse.y - sy + (2 * sy * b) / (G - 1));
+    const centre3 = nelderMead(
+      ([x, y]) => {
+        setRadial(T, S, x!, y!);
+        return err3(T, S);
+      },
+      [centre.x, centre.y],
+      [bw / 8 + 1, bh / 8 + 1],
+    );
+
+    // Oval: a circular gradient squashed along one axis and turned (SVG's
+    // radialGradient with a gradientTransform), searched from the circular
+    // fit's centre over centre, angle and squash.
+    const steps = [bw / 8 + 1, bh / 8 + 1, 0.4, 0.4];
+    const f2 = (g: number[]) => {
       setOval(T, S, g);
-      return sse3(T, S);
-    },
-    g2!.slice(),
-    steps.map((s) => s / 2),
-  );
-  for (const [name, g, three] of [
-    ['oval2', g2!, false],
-    ['oval3', g3, true],
-    ['oval3', g2!, true],
-  ] as [string, number[], boolean][]) {
-    const [ox, oy, th, lk] = g as [number, number, number, number];
-    const k = Math.exp(clampLogK(lk));
-    const ct = Math.cos(th);
-    const st = Math.sin(th);
-    // Gradient space (u, v / k) to logo space: translate · rotate · scale(1, k).
-    const transform: Matrix = [ct, st, -st * k, ct * k, ox, oy];
-    radial(name, 0, 0, transform, (ts, X) => setOval(ts, X, g), three);
-  }
+      return err2(T, S);
+    };
+    let g2: number[] | null = null;
+    let g2v = Infinity;
+    for (const th of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
+      const g = nelderMead(f2, [centre.x, centre.y, th, Math.log(0.6)], steps);
+      const v = f2(g);
+      if (v < g2v) {
+        g2 = g;
+        g2v = v;
+      }
+    }
+    const g3 = nelderMead(
+      (g) => {
+        setOval(T, S, g);
+        return err3(T, S);
+      },
+      g2!.slice(),
+      steps.map((s) => s / 2),
+    );
+    return { deg2, deg3, centre: { x: centre.x, y: centre.y }, centre3, g2: g2!, g3 };
+  };
+
+  /**
+   * Each form's fills at `at`, by `profile`. Each 3-colour fit is tried on
+   * its own search's geometry and on the 2-colour fit's: least squares can
+   * find a geometry with a lower error overall but a worse 95th percentile.
+   */
+  const fillsAt = (at: Found, profile: Profile) => {
+    const linearAt = (name: string, deg: number, three: boolean) => {
+      const th = (deg * Math.PI) / 180;
+      const ct = Math.cos(th);
+      const st = Math.sin(th);
+      const proj = cx * ct + cy * st;
+      const p = profile((ts, X) => setLinear(ts, X, deg), three, (t0, t1) => {
+        const span = t1 - t0 || 1;
+        return (t) => (t - t0) / span;
+      });
+      if (!p) return;
+      add(name, {
+        kind: 'linear',
+        x1: cx + (p.t0 - proj) * ct,
+        y1: cy + (p.t0 - proj) * st,
+        x2: cx + (p.t1 - proj) * ct,
+        y2: cy + (p.t1 - proj) * st,
+        stops: p.stops,
+      });
+    };
+    linearAt('linear2', at.deg2, false);
+    linearAt('linear3', at.deg3, true);
+    if (at.deg3 !== at.deg2) linearAt('linear3', at.deg2, true);
+
+    const radial = (name: string, ccx: number, ccy: number, transform: Matrix | undefined, setTs: (ts: Float64Array, X: Pixels) => void, three: boolean) => {
+      const p = profile(setTs, three, (_t0, t1) => (t1 > 0 ? (t) => t / t1 : null));
+      if (!p) return;
+      const g: Gradient = { kind: 'radial', cx: ccx, cy: ccy, r: p.t1, stops: p.stops };
+      if (transform) g.transform = transform;
+      add(name, g);
+    };
+    const { centre, centre3 } = at;
+    radial('radial2', centre.x, centre.y, undefined, (ts, X) => setRadial(ts, X, centre.x, centre.y), false);
+    radial('radial3', centre3[0]!, centre3[1]!, undefined, (ts, X) => setRadial(ts, X, centre3[0]!, centre3[1]!), true);
+    radial('radial3', centre.x, centre.y, undefined, (ts, X) => setRadial(ts, X, centre.x, centre.y), true);
+
+    for (const [name, g, three] of [
+      ['oval2', at.g2, false],
+      ['oval3', at.g3, true],
+      ['oval3', at.g2, true],
+    ] as [string, number[], boolean][]) {
+      const [ox, oy, th, lk] = g as [number, number, number, number];
+      const k = Math.exp(clampLogK(lk));
+      const ct = Math.cos(th);
+      const st = Math.sin(th);
+      // Gradient space (u, v / k) to logo space: translate · rotate · scale(1, k).
+      const transform: Matrix = [ct, st, -st * k, ct * k, ox, oy];
+      radial(name, 0, 0, transform, (ts, X) => setOval(ts, X, g), three);
+    }
+  };
+
+  const found = searchGeometry(sse2, sse3);
+  fillsAt(found, hinged);
+  // A fading shape that fades out at its outline, with no glow over it, also
+  // gets fills with a flat middle (flatMiddle), at the same geometry.
+  if (fade && !matte?.glow) fillsAt(found, flatMiddled);
 
   // #4's rule.
   const solid = candidates[0]!;

@@ -11,8 +11,12 @@
 // transparent where the paint samples read it as fading out, so it fades out
 // over any background; where separation marks its outline a fade into the
 // background, its gradients' opacity is fitted toward none there and ends at
-// a few percent, so it leaves no hard edge where the original fades away. A
-// shape kept flat has one opacity out to its outline. A shape that others
+// a few percent, so it leaves no hard edge where the original fades away.
+// Such a shape, with no glow drawn over it, may also take a gradient with a
+// flat middle, as a glow's pale middle is: as see-through as the paint
+// samples read it, its colours fitted so that it matches the original over
+// the background (paint.ts). A shape kept flat has one opacity out to its
+// outline. A shape that others
 // carry on under (stacking, #6) stays opaque, so they stay hidden.
 //
 // Each shape takes the simplest fill that meets the colour target (#1's), or,

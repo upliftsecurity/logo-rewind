@@ -179,8 +179,10 @@ connector) gets the same results.
   names stays opaque and darkens, a shape others carry on under stays
   opaque, and every other shape fades out where the original does. Where
   its outline fades into the background, its gradients' opacity is fitted
-  toward none there and ends at a few percent; a shape kept flat has one
-  opacity out to its outline. Shading
+  toward none there and ends at a few percent, and it also gets gradients
+  with a flat middle, as a glow's pale middle is, coloured to match the
+  original over the background; a shape kept flat has one opacity out to
+  its outline. Shading
   no 2–3 stop gradient draws is flagged `complex-shading`. Each glow
   separation found becomes a glow in the document (`glow.ts`), drawn once
   over its shapes' visible parts, an outline the fit draws from its shapes'
