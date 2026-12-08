@@ -239,7 +239,7 @@ describe.each<[string, SunriseOptions & { gap: number }]>([
   });
 });
 
-/** The made-up candle split: each part's label and its pixels, and how far each part's label reaches past where the part is drawn. */
+/** The made-up candle split: each part's label and its pixels, and how far each part's label reaches past where the part is drawn; how far the body's top and the flame's sides lie from where they are drawn; and how many of the flame's pixels lie below its base. */
 function candleSplit(options: Partial<CandleOptions>) {
   const c = { ...CANDLE, ...options };
   const { image, background, crop } = cropToLogo(candle(c));

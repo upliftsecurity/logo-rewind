@@ -473,14 +473,14 @@ function atRunEnd(a: Point, b: Point, id: number, r: Reach): boolean {
 /**
  * Shape `r.label`'s outlines stacked (stack.ts' opening), in map pixels: its
  * fitted outline, where it shares boundaries with shapes above it carried on
- * under them, in one segment across where it fades on both sides
- * (closeUnder, given which boundaries with the background fade, `fades`), or else as
- * everything it may cover in one region (regionStack) or boundary by
- * boundary (stackEach), whichever takes fewer points. A region that takes no
- * more points than the shape's cut outline is drawn without trying the
- * other way, which carries that outline on and so rarely takes fewer, and on
- * a shape under many others takes long. `pieces` holds what it gains, on its
- * own.
+ * under them: in one segment across where it fades on both sides
+ * (closeUnder, given which boundaries with the background fade, `fades`),
+ * or else as everything it may cover in one region (regionStack) or
+ * boundary by boundary (stackEach), whichever takes fewer points. A region
+ * that takes no more points than the shape's cut outline is drawn without
+ * trying the other way, which carries that outline on and so rarely takes
+ * fewer, and on a shape under many others takes long. `pieces` holds what
+ * it gains, on its own.
  */
 export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean, notes: StackNote[], fades?: (chain: number) => boolean): { contours: Contour[]; pieces: Contour[] } {
   const across = fades ? closeUnder(r, g, drawn, covered, fades) : null;
