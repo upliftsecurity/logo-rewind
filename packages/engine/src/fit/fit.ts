@@ -21,7 +21,7 @@ import { withoutSpecks } from './clean.ts';
 import { assemble, drawChain, type ChainDrawing } from './draw.ts';
 import { findFeatures } from './features.ts';
 import { boundaryGraph, edgeMidpoints, groupLoops, type BoundaryGraph } from './graph.ts';
-import { alignSmoothPairs, classifyPieces, concentricArcs, placeKnots, positionKnots, smoothJunctions, type SmoothEnds } from './knots.ts';
+import { alignSmoothPairs, classifyPieces, concentricArcs, meetingPoints, placeKnots, positionKnots, smoothJunctions, type SmoothEnds } from './knots.ts';
 import { FIT, FitError } from './params.ts';
 import { typedShape } from './typed.ts';
 import { balanceDepths } from './balance.ts';
@@ -155,7 +155,8 @@ function cutOutlines(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[],
 /** A shape's outline from its chains' drawings, in label pixels: a circle, an ellipse or a box where it is one (typedShape), else a path. */
 function cutOutline(g: BoundaryGraph, work: ChainWork[], drawn: ChainDrawing[], label: number, moved: (chain: number) => boolean): Geometry {
   const loops = g.outlines.get(label)!;
-  const contours = loops.map((loop) => assemble(loop, drawn));
+  // An outline wholly inside a point where lines meet (meetingPoints) draws nothing.
+  const contours = loops.map((loop) => assemble(loop, drawn)).filter((c) => c.segments.length > 0);
   const alone = loops.every((loop) => loop.every((u) => !g.chains[u.chain]!.right || !g.chains[u.chain]!.left));
   const samples = loops.flatMap((loop) => loop.flatMap((u) => work[u.chain]!.samples));
   const tol = loops.flatMap((loop) => loop.flatMap((u) => [...work[u.chain]!.tol]));
@@ -332,12 +333,13 @@ function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16A
   });
 
   const features = findFeatures(g, work, layer);
+  const meets = meetingPoints(g, work, features);
   const smooth = smoothJunctions(g, work);
-  for (let c = 0; c < g.chains.length; c++) placeKnots(g, work, features, smooth, c);
+  for (let c = 0; c < g.chains.length; c++) placeKnots(g, work, features, smooth, c, meets);
   alignSmoothPairs(work, smooth);
   classifyPieces(work);
   concentricArcs(g, work, features);
-  positionKnots(g, work, data);
+  positionKnots(g, work, data, meets);
   touchRoundedCorners(g, work);
   return { g, work, features, smooth };
 }

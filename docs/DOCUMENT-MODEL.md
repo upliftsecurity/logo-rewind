@@ -402,7 +402,13 @@ each side of it apart. Sizes here are in the map's pixels.
   meet, and its pixel edges past there follow the other side, it goes there
   whatever the way out: past a corner that turns little, the next side
   stays within a straight run's 2 px of the first side's line for some way,
-  and the run along the first side takes those pixels in.
+  and the run along the first side takes those pixels in. Where the map
+  loses the narrow points of several shapes meeting at one point, it
+  splits that point into junctions a few pixel edges apart: where three or
+  more boundaries run into them along lines that pass within 1 px of where
+  they meet, no further from each junction than a narrow point between two
+  of them can lose, the junctions are that point, each line runs to it,
+  and the boundaries between them draw nothing.
 - **Fades.** Where the `outlines` layer marks a fade, the outline may lie
   2 px off, and turns no sharp corner, except where two straight runs meet:
   a curve between them would lie along each for over half its length, which
@@ -450,7 +456,10 @@ boundary elsewhere.
   where that bounds the region, and under the shapes above runs within 3 px
   inside where it may reach, in curves or in lines, whichever takes fewer
   points, with no anchor point on a straight run, no curve along one and no
-  segment along a circle the measuring tools read. Where how far it may
+  segment along a circle the measuring tools read. Where its outline runs
+  past its pixels to a point where lines meet, a corner of those pixels on
+  a boundary drawn as that point lies at the nearest place along its
+  outline. Where how far it may
   reach steps from pixel to pixel along a curve, lines inside it follow
   every step it bends away from them, and curves follow few. Where it would
   leave or meet its own outline partway along a straight run's line it

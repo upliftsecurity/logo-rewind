@@ -32,9 +32,11 @@ import {
   type Shape,
 } from '../src/index.ts';
 import { fitLine, lineOffset, type Line } from '../src/fit/curves.ts';
+import { fitOutlines } from '../src/fit/fit.ts';
 import type { BoundaryGraph } from '../src/fit/graph.ts';
-import { positionKnots } from '../src/fit/knots.ts';
-import { between, type ChainWork } from '../src/fit/work.ts';
+import { meetingPoints, positionKnots } from '../src/fit/knots.ts';
+import { FIT } from '../src/fit/params.ts';
+import { between, type ChainWork, type Feature } from '../src/fit/work.ts';
 import { rasterizer } from './measure-helpers.ts';
 
 /** Label maps 1100 px square: the label contract wants at least 1000 px across the logo. */
@@ -602,6 +604,52 @@ describe('sharp points', { timeout: 60_000 }, () => {
     const at = work[0]!.knots[1]!.pos;
     expect(Math.abs(lineOffset(B, at))).toBeLessThan(1e-9);
     expect(Math.abs(lineOffset(C, at))).toBeLessThan(1e-9);
+  });
+
+  it.each([
+    ['three lines meeting within a pixel of one point: one point', [0, 0, 0], true],
+    ['three lines, one 3 px off: kept apart', [0, 0, 3], false],
+    ['two lines: kept apart, as any two meet somewhere', [0, 0], false],
+  ])('treats junctions a few pixel edges apart where lines run in as one point where the lines meet: %s', (_case, offsets, one) => {
+    // Lines through P at `offsets` px across, each from a far junction to a junction of its own 4 px from P along it; those
+    // junctions joined by stubs of 6 samples, as where the map lost the narrow points meeting at P. Each line's centre lies along
+    // its body, as a fitted line's does.
+    const P = { x: 550, y: 550 };
+    const angles = [90, 210, 330].slice(0, offsets.length).map((a) => (a * Math.PI) / 180);
+    const lines: Line[] = angles.map((a, i) => ({ cx: P.x - Math.sin(a) * offsets[i]! + Math.cos(a) * 200, cy: P.y + Math.cos(a) * offsets[i]! + Math.sin(a) * 200, dx: Math.cos(a), dy: Math.sin(a) }));
+    const along = (L: Line, t: number) => ({ x: L.cx + L.dx * (t - 200), y: L.cy + L.dy * (t - 200) });
+    const near = lines.map((L) => along(L, 4));
+    const far = lines.map((L) => along(L, 400));
+    const junctions = [...near, ...far];
+    const k = lines.length;
+    const line = (L: Line, f: number, from: number, to: number) => ({ from, to, samples: Array.from({ length: 397 }, (_, s) => along(L, 400 - s)), f });
+    const stub = (from: number, to: number) => ({ from, to, samples: Array.from({ length: 6 }, (_, s) => ({ x: junctions[from]!.x + ((junctions[to]!.x - junctions[from]!.x) * (s + 0.5)) / 6, y: junctions[from]!.y + ((junctions[to]!.y - junctions[from]!.y) * (s + 0.5)) / 6 })), f: -1 });
+    const chains = [...lines.map((L, i) => line(L, i, k + i, i)), ...near.slice(1).map((_, i) => stub(i, i + 1))];
+    const features: Feature[] = lines.map((L) => ({ kind: 'line', line: L, circle: null }));
+    const work: ChainWork[] = chains.map((c) => ({ samples: c.samples, tol: new Float64Array(c.samples.length).fill(1), fade: new Uint8Array(c.samples.length), owner: new Int32Array(c.samples.length).fill(c.f), knots: [], pieces: [] }));
+    const g: BoundaryGraph = { width: SIZE, height: SIZE, chains: chains.map((c) => ({ corners: [], closed: false, left: 1, right: 0, from: c.from, to: c.to })), junctions, outlines: new Map() };
+    const meets = meetingPoints(g, work, features);
+    expect([...meets.keys()].sort()).toEqual(one ? near.map((_, i) => i) : []);
+    if (!one) return;
+    const X = meets.get(0)!;
+    expect(near.every((_, i) => meets.get(i) === X)).toBe(true);
+    for (const L of lines) expect(Math.abs(lineOffset(L, X))).toBeLessThan(FIT.TOLERANCE);
+    expect(Math.hypot(X.x - P.x, X.y - P.y)).toBeLessThan(1e-6);
+  });
+
+  it('fits narrow wedges fanning out from one point, each cut short where narrower than LOST px, where a crease lies a few samples from a boundary\'s end', () => {
+    // Seven wedges 13 to 23 degrees across, meeting at P; each loses its point where it is narrower than LOST px, so they end at
+    // different distances from P. On some boundaries between them two lines meet within 6 samples of the boundary's end.
+    const P = { x: 550, y: 900 };
+    const cuts = [205, 228, 241, 262, 279, 301, 318, 336];
+    const layer = labelMap((x, y) => {
+      const r = Math.hypot(x - P.x, y - P.y);
+      const a = ((Math.atan2(y - P.y, x - P.x) * 180) / Math.PI + 360) % 360;
+      const i = cuts.findIndex((c, k) => k + 1 < cuts.length && a >= c && a < cuts[k + 1]!);
+      return r <= 800 && i >= 0 && 2 * r * Math.sin(((cuts[i + 1]! - cuts[i]!) * Math.PI) / 360) >= LOST ? i + 1 : 0;
+    });
+    const { cut } = fitOutlines(layer);
+    expect([...cut.keys()].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
   it.each([12, 15, 21.8, 30])("places a corner turning %s° where its sides meet, though the run along one side carries on past it", (turn) => {
