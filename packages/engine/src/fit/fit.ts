@@ -33,6 +33,7 @@ import { followDrawing, type HeldStretch } from './widths.ts';
 import { applySymmetry } from './symmetry.ts';
 import { centreShapes, shiftDrawing } from './centred.ts';
 import { cutMissingGaps, keptPieces } from './gaps.ts';
+import { touchRoundedCorners } from './corners.ts';
 import type { ChainWork, Feature } from './work.ts';
 
 export { FIT, FitError } from './params.ts';
@@ -337,6 +338,7 @@ function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16A
   classifyPieces(work);
   concentricArcs(g, work, features);
   positionKnots(g, work, data);
+  touchRoundedCorners(g, work);
   return { g, work, features, smooth };
 }
 

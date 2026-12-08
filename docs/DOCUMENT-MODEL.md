@@ -317,7 +317,12 @@ each side of it apart. Sizes here are in the map's pixels.
   left out, as tracing leaves them out; a shape's largest piece always stays.
 - **Lines and circles.** Every straight run and every whole circle the
   real-geometry check finds ([MEASURING.md](MEASURING.md), "Real geometry")
-  is drawn as one line, or as arcs of one circle. Where the shapes either
+  is drawn as one line, or as arcs of one circle. So is a whole outline the
+  check finds no round part on that lies within 2.5 px of a circle: the
+  map's outline steps from pixel to pixel, half a
+  pixel either side of the edge, so an edge within the check's 2 px of a
+  circle can lie that much further off it on the map, where the check finds
+  no circle but a search along the original's own edges does. Where the shapes either
   side of an edge find it as runs of different lengths, the longer is
   placed first and the shorter joins it, as the check lists that run once,
   as the longer. So is every other stretch of an outline that runs from a
@@ -347,7 +352,19 @@ each side of it apart. Sizes here are in the map's pixels.
   two corners that a line fits, or a circle fits as closely as the check's
   circles must, is one line or one arc, and a shape's arcs round one of its
   whole circles share that circle's centre (a ring's outer edge round its
-  hole).
+  hole). A straight run holds every pixel edge within 2 px of its line, so
+  past a rounded corner's end it takes in the corner's pixels until they
+  leave it by that much. Where a rounded corner between two lines is drawn
+  as curves, each line ends instead where the arc that best fits the corner
+  (touching both lines, its pixel edges and those the lines took in) touches
+  it, so the corner's curve leaves the line along it from a point on the
+  outline: where every pixel edge the corner's curve will draw lies within
+  its tolerance of that arc and the lines, on an edge against the
+  background or on a boundary all round one of the two shapes it parts.
+  Elsewhere between two shapes, the shape below carries on under the one
+  above from where the boundary's lines end (see Stacking), and from a line
+  cut back short of where the measuring tools end its run it would turn off
+  the run where they read an anchor point.
 - **Curves.** The rest is drawn with the fewest cubic Béziers that stay
   within 1 px of the midpoints of the pixel edges, each leaving where the
   last arrived and in its direction, so they join smoothly. A curve also

@@ -25,6 +25,13 @@ export const REAL_GEOMETRY = {
    * further off the run's line than the edge drawn exactly.
    */
   OUTLINE_STEP: 0.5,
+  /**
+   * Degrees: an anchor where the drawing turns less than this is smooth, as
+   * where a rounded corner leaves a straight side along it (checkRun). A
+   * smooth join drawn so turns not at all but for rounding; the slightest
+   * corners the run's corner rule was first made for turn 11°.
+   */
+  SMOOTH_TURN: 1,
   /** Share of a segment's length that must lie on a run or circle for the segment to count as drawing it; a segment that covers this share of a run counts too. */
   ON_SHARE: 0.5,
   /** Share of a run's or circle's length the result must draw; an outline that goes less far round its circle is no circle (CIRCLE.MIN_COVERAGE). */
@@ -67,6 +74,8 @@ interface DrawnSegment {
   shapeKind: Geometry['kind'];
   kind: Segment['kind'];
   samples: Point[];
+  /** Its direction where it leaves its start and where it arrives at its end, each a unit vector. */
+  ends: [Point, Point];
 }
 
 /** An anchor point, the shape whose outline it lies on, and where it sits in its contour. */
@@ -123,6 +132,25 @@ function sampleSegment(from: Point, seg: Segment): Point[] {
   return pts;
 }
 
+/** A segment's direction where it leaves `from` and where it arrives at its end, each a unit vector. */
+function segmentEnds(from: Point, seg: Segment): [Point, Point] {
+  const unit = (a: Point, b: Point): Point => {
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  };
+  if (seg.kind === 'cubic') {
+    const lift = Math.hypot(seg.c1.x - from.x, seg.c1.y - from.y) > 1e-9 ? seg.c1 : seg.c2;
+    const land = Math.hypot(seg.to.x - seg.c2.x, seg.to.y - seg.c2.y) > 1e-9 ? seg.c2 : seg.c1;
+    return [unit(from, lift), unit(land, seg.to)];
+  }
+  const c = seg.kind === 'arc' ? arcToCenter(from, seg) : null;
+  if (!c) return [unit(from, seg.to), unit(from, seg.to)];
+  // Along the arc a hair from each end.
+  const e = 1e-6 * Math.sign(c.sweepAngle);
+  const end = c.startAngle + c.sweepAngle;
+  return [unit(from, pointOnCenterArc(c, c.startAngle + e)), unit(pointOnCenterArc(c, end - e), seg.to)];
+}
+
 /** Every shape's outline as segments and anchor points, in frame pixels. */
 function drawnOnFrame(doc: LogoDocument, f: Frame): Drawn {
   const segments: DrawnSegment[] = [];
@@ -151,7 +179,7 @@ function drawnOnFrame(doc: LogoDocument, f: Frame): Drawn {
         const closesContour = contour.closed && i === n - 1;
         if (!closesContour) anchors.push({ at: seg.to, shapeId: shape.id, contour: k, index: i + 1 });
         drawnContour.segments.push(segments.length);
-        segments.push({ shapeId: shape.id, shapeKind: g.kind, kind: seg.kind, samples: sampleSegment(at, seg) });
+        segments.push({ shapeId: shape.id, shapeKind: g.kind, kind: seg.kind, samples: sampleSegment(at, seg), ends: segmentEnds(at, seg) });
         at = seg.to;
       });
     }
@@ -377,10 +405,16 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
   // An anchor where the run's segment ends and the outline turns off the run
   // is the run's corner, though the search reported the run's end past it:
   // past a corner that turns little, the next side stays within the band for
-  // some way. It is the corner when the segment on its other side leaves the
-  // band (OUTLINE_STEP wider) no nearer it than the run's reported end lies:
-  // a piece drawn almost in line with the run never leaves it, and a corner
-  // drawn short of where the edge turns leaves it too soon.
+  // some way, and past a rounded corner that leaves the run along it, the
+  // corner's own curve does. It is the corner when the segment on its other
+  // side leaves the band (OUTLINE_STEP wider) no nearer it than the run's
+  // reported end lies: a piece drawn almost in line with the run never leaves
+  // it, and a corner drawn short of where the edge turns leaves it too soon.
+  // Where the drawing turns nowhere at the anchor (SMOOTH_TURN), the band is
+  // taken OUTLINE_STEP wider again: a curve leaving the run along it parts
+  // from the run's line so slowly that a fraction of a pixel across moves
+  // where it leaves the band several pixels along, and a curve fitted to the
+  // outline's pixel steps can lie as far to one side of the edge as they do.
   const isCorner = (a: DrawnAnchor) => {
     if (!own) return false;
     const c = drawn.contours[a.contour]!;
@@ -392,7 +426,9 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
     // The other segment's samples, from the anchor outward.
     const s = drawn.segments[other]!.samples;
     const out = other === after ? s : [...s].reverse();
-    const edge = g.BAND + g.OUTLINE_STEP;
+    const [arrive, leave] = [drawn.segments[before!]!.ends[1], drawn.segments[after!]!.ends[0]];
+    const smooth = arrive.x * leave.x + arrive.y * leave.y >= Math.cos((g.SMOOTH_TURN * Math.PI) / 180);
+    const edge = g.BAND + g.OUTLINE_STEP * (smooth ? 2 : 1);
     for (let i = 1; i < out.length; i++) {
       const d = Math.abs(across(line, out[i]!));
       if (d <= edge) continue;

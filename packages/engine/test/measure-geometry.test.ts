@@ -254,22 +254,33 @@ describe('real geometry', { timeout: 60_000 }, () => {
     expect(split.pass).toBe(false);
   });
 
+  // A slab's flat top and its corner at the top right, each as the original draws it and as a result draws it. Its flat top turns
+  // down 12° at x = 900, where past the corner the next side stays within the band for about 2 / sin 12° px, so the search
+  // reports the top's run ending that far past it; or it rounds down into the right side by a quarter circle of radius 60 from
+  // x = 1240, which stays within the band for about 17 px, a curve drawing it leaving the run along it.
+  const slope = line(1300, 600 + 400 * Math.tan((12 * Math.PI) / 180));
+  const round = (h: number): Segment => ({ kind: 'cubic', c1: { x: 1240 + h, y: 600 }, c2: { x: 1300, y: 660 - h }, to: { x: 1300, y: 660 } });
+  const quarter: Segment = { kind: 'arc', rx: 60, ry: 60, rotation: 0, largeArc: false, sweep: true, to: { x: 1300, y: 660 } };
   it.each([
-    ['passes a run ending at a corner that turns 12°, drawn where the drawing has it', [line(900, 600)], true],
-    ['fails a run drawn as a long line and a short piece almost in line with it at its end', [line(870, 600), line(900, 601.5)], false],
-    ['fails a run whose corner is drawn short of where the edge turns', [line(885, 600)], false],
-  ])('%s', async (_, top, pass) => {
-    // A slab whose flat top turns down 12° at x = 900: past the corner the next side stays within the band
-    // for about 2 / sin 12° px, so the search reports the top's run ending that far past it.
-    const corner = (segments: Segment[]): Geometry => ({
+    ['passes a run ending at a corner that turns 12°, drawn where the drawing has it', [line(900, 600), slope], [line(900, 600), slope], true],
+    ['fails a run drawn as a long line and a short piece almost in line with it at its end', [line(900, 600), slope], [line(870, 600), line(900, 601.5), slope], false],
+    ['fails a run whose corner is drawn short of where the edge turns', [line(900, 600), slope], [line(885, 600), slope], false],
+    ['passes a run ending where a rounded corner leaves it, the corner drawn as its arc', [line(1240, 600), quarter], [line(1240, 600), quarter], true],
+    // Handles of 30 px, where a quarter circle's are 33.1: up to 1.7 px inside the arc in its middle, about half a pixel where the run
+    // ends, so it leaves the run's band a little before the arc does.
+    ['passes it with the rounded corner drawn as a curve a little inside its arc', [line(1240, 600), quarter], [line(1240, 600), round(30)], true],
+    // Handles of 27 px: up to 3.3 px inside the arc, leaving the run's band before the arc does.
+    ['fails it with the rounded corner drawn as a curve cutting across it, short of where the edge turns', [line(1240, 600), quarter], [line(1240, 600), round(27)], false],
+  ])('%s', async (_, original, top, pass) => {
+    const slab = (segments: Segment[]): Geometry => ({
       kind: 'path',
       fillRule: 'nonzero',
-      contours: [{ start: { x: 100, y: 600 }, segments: [...segments, line(1300, 600 + 400 * Math.tan((12 * Math.PI) / 180)), line(1300, 900), line(100, 900)], closed: true }],
+      contours: [{ start: { x: 100, y: 600 }, segments: [...segments, line(1300, 900), line(100, 900)], closed: true }],
     });
-    const doc = logo(1400, 1400, [shape('slab', 1, corner([line(900, 600)]), solid(200, 0, 0), 1)]);
+    const doc = logo(1400, 1400, [shape('slab', 1, slab(original), solid(200, 0, 0), 1)]);
     const labels = await drawLabels(doc, 1400, 1400);
     const result = structuredClone(doc);
-    result.shapes[0]!.geometry = corner(top);
+    result.shapes[0]!.geometry = slab(top);
     const run = checkRealGeometry(result, labels).straightRuns.filter((r) => Math.abs(r.from.y - r.to.y) < 2).sort((a, b) => a.from.y - b.from.y)[0]!;
     expect(run.pass).toBe(pass);
     expect(run.anchorsInside > 0).toBe(!pass);

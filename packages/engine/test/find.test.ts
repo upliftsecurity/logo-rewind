@@ -204,6 +204,8 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
   const ring = (outer: In, inner: In): In => (x, y) => outer(x, y) && !inner(x, y);
   // A disc of radius r out of round: an oval's swing of `swing` px with a three-lobed wobble of `lobe` px on it.
   const wobbly = (cx: number, cy: number, r: number, swing: number, lobe: number) => polar(cx, cy, (a) => r + swing * Math.cos(2 * a + 0.4) + lobe * Math.sin(3 * a));
+  // A disc of radius r with a `k`-lobed wobble of `lobe` px.
+  const lobed = (cx: number, cy: number, r: number, lobe: number, k: number) => polar(cx, cy, (a) => r + lobe * Math.sin(k * a + 0.3));
   const boxOff = (x: number, y: number, h: number) => Math.hypot(Math.max(Math.abs(x) - h, 0), Math.max(Math.abs(y) - h, 0)) + Math.min(Math.max(Math.abs(x) - h, Math.abs(y) - h), 0);
   // A square of half side h, its corners rounded with radius k h.
   const rounded = (cx: number, cy: number, h: number, k: number): In => (x, y) => boxOff(x - cx, y - cy, h - k * h) < k * h;
@@ -239,6 +241,12 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
     ['designed', 11, 'a disc with a notch 5% deep', null, notch(420, 810, 115, 0.05)],
     ['designed', 12, 'a disc with a notch 6.5% deep', null, notch(690, 810, 115, 0.065)],
     ['designed', 13, 'a disc out of round more than an oval is: 2.2 px off its ellipse', null, wobbly(960, 810, 115, 2.6, 1.6)],
+    // Edges with a wobble of 1.5 px, which the map draws up to about 2.25 px off their circle: within #1's 2 px of it but for the
+    // map's half-pixel step. Where the outer edge is an oval, a ring is offered whether the fit draws its inner edge as one circle
+    // or not.
+    ['near', 1, 'a ring: its inner edge eleven-lobed, drawn as one circle; its outer edge an oval 5% long', ringOf(1), ring(oval(270, 480, 231, 220), lobed(270, 480, 170, 1.5, 11))],
+    ['near', 2, 'a disc, seven-lobed: drawn as one circle', null, lobed(780, 480, 200, 1.5, 7)],
+    ['near', 3, 'a ring: its inner edge three-lobed, drawn as a round part and curves; its outer edge an oval 5% long', ringOf(3), ring(oval(800, 860, 160, 152), lobed(800, 860, 115, 1.5, 3))],
   ];
   const maps = new Map<string, { doc: LogoDocument; fs: Suggestion[] }>();
   const mapOf = (name: string) => {
@@ -267,15 +275,17 @@ describe('circles, radii and centres', { timeout: 120_000 }, () => {
     }
     expect(mapOf('offered').fs.filter(roundEdge).map((s) => s.shapes)).toEqual(expect.arrayContaining([[6, 7, 8], [10, 11, 12, 13, 14]]));
     // Only these name the circles they make.
-    for (const map of ['offered', 'designed']) expect(mapOf(map).fs.filter((s) => !roundEdge(s) && s.circles).map((s) => s.id)).toEqual([]);
+    for (const map of ['offered', 'designed', 'near']) expect(mapOf(map).fs.filter((s) => !roundEdge(s) && s.circles).map((s) => s.id)).toEqual([]);
   });
 
   it('accepted, draws each such edge as one circle, the one it names: a closed outline as two half arcs, a ring’s two of one centre', () => {
-    const { doc, fs: found } = mapOf('offered');
-    const cut = solveAndStack(doc, found.filter(roundEdge)).cut;
     // Logo px: how far the circles drawn may lie from those the suggestion names, where other shapes touch the edge.
     const near = (a: { cx: number; cy: number; r: number }, b: { cx: number; cy: number; r: number }) => Math.max(Math.hypot(a.cx - b.cx, a.cy - b.cy), Math.abs(a.r - b.r)) <= 0.1;
-    for (const [, l, what, words] of edges.filter(([m, , , w]) => m === 'offered' && w)) {
+    // Each map solved once, with every such suggestion on it.
+    const solved = new Map(['offered', 'near'].map((m) => [m, solveAndStack(mapOf(m).doc, mapOf(m).fs.filter(roundEdge)).cut]));
+    for (const [map, l, what, words] of edges.filter(([m, , , w]) => solved.has(m) && w)) {
+      const found = mapOf(map).fs;
+      const cut = solved.get(map)!;
       const geometry = cut.shapes.find((s) => s.labelId === l)!.geometry;
       const named = found.find((s) => roundEdge(s) && s.shapes[0] === l)!.circles!;
       if (!words!.source.includes('ring')) {
