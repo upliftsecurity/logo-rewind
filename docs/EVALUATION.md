@@ -176,6 +176,8 @@ gradient and flat versions), each at its real size, magnified, and magnified
 with its warnings outlined, and lists every warning. For each logo the owner
 says whether it reads at 16 px and at 32 px, and names any outlined spot
 that really looks broken; a warning not named counts as judged not real.
-For the final check, the owner judged from a page that put each logo's
-original, cut to the same square and averaged down to 16 and 32 px, beside
-v1's result on the light and dark tabs, and linked to every view above.
+For the final check, the owner judged from a page that opened with each
+logo's original, cut to the same square and averaged down to 16 and 32 px,
+beside v1's result on the light tab, at real size and enlarged. Below that,
+it showed each logo on the light and dark tabs and linked to every view
+above. The owner judged the six logos as a whole rather than one by one.

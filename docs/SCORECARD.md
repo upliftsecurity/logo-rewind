@@ -18,7 +18,7 @@ after phase 9: a straight run that visibly bows may be one curve (#91), and
 a part meant as a circle that the image draws slightly out of round counts
 when v1 offers to make it one exact circle (#84, #120). Made with
 `packages/evaluate` on `main` at 8027141, with all of phase 9's fixes, all
-six logos in one run; the numbers are the same at 2562d0c.
+six logos in one run; the numbers are the same at 2562d0c and at a5a62f0.
 
 Positions are the image's own pixels, (x, y) from its top left. Lengths,
 widths and radii are px on the measuring frame, where the logo's longer side
@@ -34,7 +34,7 @@ is 1,024 px: 0.88 to 1.31 frame px to an image pixel on these logos.
 | Edges: 99% within 2 px, 99.5% within 4 px | Brightwell Bakery, Greenhouse Labs, Kestrel Transit, Paper Crane Studio | Emberline Candles (90.2% within 2 px, 91.0% within 4 px): #133. Tilewise (98.8% within 2 px): #134 |
 | False edges: at most 5% | all but Emberline Candles | Emberline Candles (13.2%): #133 |
 | Colour: mean 5 or less, 95% within 10 | all six | |
-| 16 and 32 px: no warning the owner judges real, and readable at both sizes | pending: the owner's judgement | |
+| 16 and 32 px: no warning the owner judges real, and readable at both sizes | all six, by the owner's judgement: each reads at 16 and 32 px, and no warning is judged real | |
 
 Two of these misses are the evaluation's, not v1's drawing:
 
@@ -49,6 +49,11 @@ Two of these misses are the evaluation's, not v1's drawing:
 Brightwell Bakery and Greenhouse Labs have no shape over the IoU bar (2% of
 the logo and 100 px thick), so their shapes are judged by the edge rule
 alone.
+
+The owner judged the 16 and 32 px target from a side-by-side view, v1's
+result beside each original at 16 and 32 px, and judged the six logos as a
+whole rather than one by one. The owner named no spot as broken, so no
+warning the small-size check raised counts as real.
 
 ### Every logo at a glance
 
