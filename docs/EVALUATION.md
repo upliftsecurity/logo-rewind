@@ -203,3 +203,9 @@ way a site is recognised from its browser tab, since lettering this small
 can't be read in any logo. Below that,
 it showed each logo on the light and dark tabs and linked to every view
 above. The owner judged the six logos as a whole rather than one by one.
+
+**A sheet of marks**, one image holding several separate marks rather than
+one logo, is scored whole, as one image, on every target but small sizes.
+At 16 and 32 px each mark is judged as its own tab icon, cut from v1's
+result beside the same cut of the original. The owner decided this on
+2026-12-08 (#143).
