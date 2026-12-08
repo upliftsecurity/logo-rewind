@@ -255,7 +255,8 @@ frame.
   search's run takes it in. The band is taken half a pixel wider there, as
   far as the map's outline can lie off the edge it follows. Past a rounded
   corner that leaves the run along it, the corner's own curve stays within
-  the band for some way too (about 2√r for a corner of radius r); where the
+  the band for some way too (about 2√r for a corner of radius r, and
+  further past a squarer one); where the
   drawing turns less than 1° at the anchor, the band is taken half a pixel
   wider again, as such a curve parts from the run's line so slowly that a
   fraction of a pixel across moves where it leaves the band several pixels

@@ -128,9 +128,9 @@ connector) gets the same results.
   that fits a line or a circle one line or one arc, and puts each sharp
   corner's point where its sides meet, beyond the pixels that round it off
   or lose a narrow point's end (`knots.ts`); ends each line beside a rounded
-  corner drawn as curves where the arc that best fits the corner touches it,
-  on an edge against the background or a boundary all round a shape
-  (`corners.ts`); and fits the rest with the
+  corner drawn as curves where one curve leaving it along it follows the
+  corner to the other line, on an edge against the background or a boundary
+  all round a shape (`corners.ts`); and fits the rest with the
   fewest cubic Béziers within tolerance, joined smoothly (`draw.ts`). A shape
   whose outline is one circle, ellipse, rectangle or rounded rectangle
   becomes that typed shape (`typed.ts`). The step needs no tracer of its

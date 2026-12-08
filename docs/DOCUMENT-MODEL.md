@@ -355,12 +355,16 @@ each side of it apart. Sizes here are in the map's pixels.
   hole). A straight run holds every pixel edge within 2 px of its line, so
   past a rounded corner's end it takes in the corner's pixels until they
   leave it by that much. Where a rounded corner between two lines is drawn
-  as curves, each line ends instead where the arc that best fits the corner
-  (touching both lines, its pixel edges and those the lines took in) touches
-  it, so the corner's curve leaves the line along it from a point on the
-  outline: where every pixel edge the corner's curve will draw lies within
-  its tolerance of that arc and the lines, on an edge against the
-  background or on a boundary all round one of the two shapes it parts.
+  as curves, each line ends instead where one curve, leaving it along it,
+  follows the corner to the other line: where the arc that best fits the
+  corner (touching both lines, its pixel edges and those the lines took in)
+  touches it, or, on a corner squarer than a circle's, where that curve
+  follows the corner closest. Each line is cut back to there, or carried on
+  to there where it ends short, so the corner's one curve leaves each line
+  along it from a point on the outline: where every pixel edge near the
+  corner lies within its tolerance of the lines up to there and of the
+  curve between, on an edge against the background or on a boundary all
+  round one of the two shapes it parts.
   Elsewhere between two shapes, the shape below carries on under the one
   above from where the boundary's lines end (see Stacking), and from a line
   cut back short of where the measuring tools end its run it would turn off

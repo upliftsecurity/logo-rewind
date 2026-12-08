@@ -685,6 +685,48 @@ describe('rounded corners', { timeout: 60_000 }, () => {
     for (const l of lines) expect(Math.abs(l - 272)).toBeLessThan(2);
     expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
   });
+
+  it.each([
+    [3, 60],
+    [4, 60],
+    [5, 90],
+  ])('follows a corner squarer than a circle’s, a quarter superellipse of power %i spanning %i px of each side, within 1 px as one curve', (power, c) => {
+    // A square with a round hole, so it is drawn as a path, each corner the quarter superellipse.
+    const sq = { cx: 550.3, cy: 549.6, h: 505, hole: 150 };
+    const inside = (x: number, y: number) => {
+      const ax = Math.abs(x - sq.cx);
+      const ay = Math.abs(y - sq.cy);
+      if (ax >= sq.h || ay >= sq.h || Math.hypot(x - sq.cx, y - sq.cy) < sq.hole) return false;
+      const qx = ax - (sq.h - c);
+      const qy = ay - (sq.h - c);
+      return qx <= 0 || qy <= 0 || (qx / c) ** power + (qy / c) ** power < 1;
+    };
+    const layer = labelMap((x, y) => (inside(x, y) ? 1 : 0));
+    const doc = fitShapes(traced(layer));
+    const g = shapeOf(doc, 1).geometry;
+    if (g.kind !== 'path') throw new Error('The square is a path: it has a hole');
+    // The square's edge, every quarter pixel: one quarter's sides and corner, mirrored.
+    const quarter: Point[] = [];
+    for (let s = 0; s <= sq.h - c; s += 0.25) quarter.push({ x: s, y: sq.h }, { x: sq.h, y: s });
+    for (let i = 0; i <= 4 * c; i++) {
+      const th = (i / (4 * c)) * (Math.PI / 2);
+      const rho = 1 / (Math.cos(th) ** power + Math.sin(th) ** power) ** (1 / power);
+      quarter.push({ x: sq.h - c + c * rho * Math.cos(th), y: sq.h - c + c * rho * Math.sin(th) });
+    }
+    const edge = quarter.flatMap((p) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => ({ x: sq.cx + sx * p.x, y: sq.cy + sy * p.y }))));
+    const offEdge = (p: Point) => {
+      let d = Math.abs(Math.hypot(p.x - sq.cx, p.y - sq.cy) - sq.hole);
+      for (const q of edge) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y));
+      return d;
+    };
+    expect(Math.max(...along(g).filter((_, i) => i % 4 === 0).map(offEdge))).toBeLessThan(1);
+    const outer = g.contours.find((ct) => ct.segments.some((s) => s.kind === 'line'))!;
+    // Each side one line, each corner one curve.
+    const kinds = outer.segments.map((s) => s.kind);
+    expect([kinds.length, kinds.filter((k) => k === 'line').length, kinds.filter((k) => k === 'cubic').length]).toEqual([8, 4, 4]);
+    expect(sharpestTurn(outer)).toBeLessThan(1);
+    expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
 });
 
 describe('the fit step', { timeout: 60_000 }, () => {
