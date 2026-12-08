@@ -1,7 +1,7 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
 // JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
-// stripes a lock cuts, a thin strip of background between two shapes, and a
-// candle in front of a glow of nearly its colour.
+// stripes a lock cuts, a thin strip of background between two shapes, a
+// candle in front of a glow of nearly its colour, and a knob on a bar.
 import { describe, expect, test } from 'vitest';
 import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import { dilate } from '../src/measure/raster-ops.ts';
@@ -18,6 +18,8 @@ import {
   crossingImages,
   horizonTop,
   huePair,
+  knobCentre,
+  knobbedBar,
   matchRegions,
   paintImages,
   stripedShield,
@@ -311,5 +313,29 @@ describe.each<[string, Partial<CandleOptions>]>([
     const share = (d: number) => top.filter((e) => e <= d).length / top.length;
     expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
     expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
+  });
+});
+
+describe('a solid bar with a round knob 12 px across on a short neck at its top', { timeout: 300_000 }, () => {
+  test.each([6, 7])('on a neck %i px wide, the knob stays part of the bar', (neck) => {
+    const o = { neck, radius: 6 };
+    const { image, background, crop } = cropToLogo(knobbedBar(o));
+    const { labels } = splitShapes(image, background, crop.scale);
+    /** The label on the frame at pixel (x, y) of the 1000 px image. */
+    const at = (x: number, y: number) => labels[Math.floor((y + 0.5 - crop.originY) * crop.scale) * image.width + Math.floor((x + 0.5 - crop.originX) * crop.scale)]!;
+    const bar = at(500, 650);
+    expect(bar).toBeGreaterThan(0);
+    const c = knobCentre(o);
+    let inside = 0;
+    let kept = 0;
+    for (let y = Math.floor(c.y - o.radius); y <= c.y + o.radius; y++) {
+      for (let x = Math.floor(c.x - o.radius); x <= c.x + o.radius; x++) {
+        if (Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) < o.radius - 1) {
+          inside++;
+          if (at(x, y) === bar) kept++;
+        }
+      }
+    }
+    expect(kept, `${kept} of ${inside} px`).toBeGreaterThanOrEqual(0.95 * inside);
   });
 });

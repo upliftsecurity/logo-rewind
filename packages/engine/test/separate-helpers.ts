@@ -683,6 +683,38 @@ export function candleMask(part: CandlePart, options: Partial<CandleOptions> = {
   return Uint8Array.from({ length: 1000 * 1000 }, (_, i) => (data[i * 4 + 3]! >= 128 ? 1 : 0));
 }
 
+// A solid blue bar with a small round knob on a short narrow neck at the
+// middle of its top, like a node on a line or the ball of an antenna.
+
+export interface KnobOptions {
+  /** The neck's width and the knob's radius, px. */
+  neck: number;
+  radius: number;
+}
+
+const KNOB = { cx: 500, top: 400, neckLength: 14 };
+
+/** The knob's middle on the image, 1000 × 1000. */
+export function knobCentre(o: KnobOptions): { x: number; y: number } {
+  return { x: KNOB.cx, y: KNOB.top - KNOB.neckLength - o.radius + 2 };
+}
+
+export function knobbedBar(o: KnobOptions): RgbaImage {
+  return drawn(
+    1000,
+    (ctx) => {
+      ctx.fillStyle = '#2a6fdb';
+      ctx.fillRect(100, KNOB.top, 800, 500);
+      ctx.fillRect(KNOB.cx - o.neck / 2, KNOB.top - KNOB.neckLength, o.neck, KNOB.neckLength + 1);
+      const c = knobCentre(o);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, o.radius, 0, 2 * Math.PI);
+      ctx.fill();
+    },
+    7,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // JPEG at quality 75: 4:2:0 written by Skia (@napi-rs/canvas, libjpeg-turbo,
 // the same code Chrome uses) and 4:4:4 written by jpeg-js; both read back by

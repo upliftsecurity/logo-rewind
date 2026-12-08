@@ -7,12 +7,14 @@
 // 3. Seeds that run together through a gap in an edge are split (below).
 // 4. Everything else (hard edges, anti-aliasing, the faint end of a fade)
 //    joins the neighbouring seed whose mean colour is closest. A solid
-//    shape (one colour all over its seed) first grows only up to its hard
+//    shape (most of its seed one colour) first grows only up to its hard
 //    edges: it takes their blended pixels, but no pixel beyond them, so the
 //    pale part of a glow behind it, too faint to seed, waits for the glow or
 //    the background to reach it. Its edges are closed over gaps as narrow as
-//    those the leak split cuts at, and a bit of its seed the closed edge cuts
-//    off is let go. Then everything still left grows as before.
+//    those the leak split cuts at. A bit of its seed the closed edge cuts off
+//    that runs on past it, through such a gap, is let go; a bit the edge
+//    rings all round, such as a knob on a narrow neck, stays. Then
+//    everything still left grows as before.
 // 5. A strip of the background's colour between two shapes holds no seed
 //    where it is thin, so step 4 gives it to whichever shape reaches it
 //    first, leaving blobs of background along it. Those pixels go back to the
@@ -59,14 +61,15 @@ export const SEGMENT = {
   /** Leak split: a colour jump (CIEDE2000) over this splits a seed; the same-colour limit. */
   LEAK_DE: 8,
   /**
-   * A seed is one solid colour when this share of its pixels lie within
-   * LEAK_DE of its mean colour. A guess inside a wide gap: on the six test
-   * logos, the shaded shapes' seeds (the lotus's and the knot's) have 9 to
-   * 40% of their pixels that close, and every other seed 89 to 100%. Holding
-   * all of those others to their edges splits the six as before; holding the
-   * shaded ones too moves 664 px on the lotus and 58,556 on the knot.
+   * A seed is solid when this share of its pixels lie within LEAK_DE of its
+   * mean colour. A guess inside a wide gap: on the six test logos, the
+   * shaded shapes' seeds (the lotus's and the knot's) have 9 to 40% of their
+   * pixels that close, and every other seed 89 to 100%. Holding all of those
+   * others to their edges splits the six as before; holding the shaded ones
+   * too moves 664 px on the lotus and 58,556 on the knot. The made-up
+   * candles' glows, at 86 to 95%, are held too, and split as they do unheld.
    */
-  SOLID_SHARE: 0.95,
+  SOLID_SHARE: 0.65,
   /**
    * Strips: a pixel a shape grew into, between it and another shape, goes
    * back to the background when it is this much closer (CIE76) to the
@@ -440,7 +443,10 @@ export function segmentRegions(
  * (SEGMENT.LEAK_DE) of its mean colour (`means`). Its edges are the band
  * closed over gaps the leak split's widest opening cuts a seed at. A piece of
  * a solid seed that the closed band parts from the rest, smaller than
- * `minArea`, poked through a gap in the band: it is let go (-1 in `labels`).
+ * `minArea`, poked through a gap in the band when it runs on, off the closed
+ * band, into something other than its seed: it is let go (-1 in `labels`).
+ * A piece the closed band rings all round, such as a knob on a neck the
+ * closing seals, is the shape's own and stays.
  */
 function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Float64Array, band: Uint8Array, w: number, h: number, minArea: number): GrowWalls | null {
   const total = new Float64Array(n + 1);
@@ -465,6 +471,7 @@ function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Flo
       // The piece of the seed off the edges that holds pixel s.
       const piece = [s];
       seen[s] = 1;
+      let open = false;
       for (let k = 0; k < piece.length; k++) {
         const i = piece[k]!;
         const x = i % w;
@@ -473,13 +480,16 @@ function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Flo
           const nx = x + dx;
           const ny = y + dy;
           const j = ny * w + nx;
-          if (nx >= 0 && ny >= 0 && nx < w && ny < h && labels[j] === l && !edge[j] && !seen[j]) {
-            seen[j] = 1;
-            piece.push(j);
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && !edge[j]) {
+            if (labels[j] !== l) open = true;
+            else if (!seen[j]) {
+              seen[j] = 1;
+              piece.push(j);
+            }
           }
         }
       }
-      if (piece.length < minArea) for (const i of piece) labels[i] = -1;
+      if (open && piece.length < minArea) for (const i of piece) labels[i] = -1;
     }
   }
   return { edge, holds };
