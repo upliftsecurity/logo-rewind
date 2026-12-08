@@ -530,6 +530,105 @@ export function stripedShield(layout: Partial<ShieldLayout> = {}): { image: Rgba
 }
 
 // ---------------------------------------------------------------------------
+// Two wings of one colour beside a spire, 1000 px square: a violet kite (the
+// spire) from (500, 160) down to (500, 880), 260 px wide at y 560, and either
+// side of it, mirrored, a periwinkle band `width` px wide: from its upper end
+// up and out 260 px at 45 degrees from a round corner at (200, 560), and from
+// the corner down and in at `lower` degrees below level toward the spire. A
+// white margin `gap` px wide round the spire cuts each wing's lower end
+// parallel to the spire's side.
+
+export interface WingsLayout {
+  width: number;
+  gap: number;
+  /** The wings' lower arms, degrees below level. */
+  lower: number;
+}
+
+export const WING_CORNER = { x: 200, y: 560 };
+
+export function wingedSpire(layout: WingsLayout): RgbaImage {
+  const o = layout;
+  const kite = (m: number) => {
+    const k = Math.hypot(130, 400) / 130;
+    const kb = Math.hypot(130, 320) / 130;
+    return (ctx: SKRSContext2D, fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(500, 160 - m * k);
+      ctx.lineTo(630 + m * 1.2, 560);
+      ctx.lineTo(500, 880 + m * kb);
+      ctx.lineTo(370 - m * 1.2, 560);
+      ctx.closePath();
+      ctx.fill();
+    };
+  };
+  return drawn(
+    1000,
+    (ctx) => {
+      const t = (o.lower * Math.PI) / 180;
+      const u = Math.PI / 4;
+      for (const s of [-1, 1]) {
+        const cx = 500 + s * (500 - WING_CORNER.x);
+        const len = (500 - WING_CORNER.x) / Math.cos(t);
+        ctx.strokeStyle = '#6f7df0';
+        ctx.lineWidth = o.width;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(cx - s * 260 * Math.cos(u), WING_CORNER.y - 260 * Math.sin(u));
+        ctx.lineTo(cx, WING_CORNER.y);
+        ctx.lineTo(cx - s * len * Math.cos(t), WING_CORNER.y + len * Math.sin(t));
+        ctx.stroke();
+      }
+      kite(o.gap)(ctx, '#ffffff');
+      kite(0)(ctx, '#5b2bd6');
+    },
+    25,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Two bands of near colours meeting under a ribbon, 1000 px square: a band
+// 110 px wide falling to the left from (620, 250) to (470, 725), violet to
+// pink top to bottom, and, in front of it, a band 80 px wide falling to the
+// right from (300, 250) to (500, 725), blue-violet to lilac along it, which
+// crosses the first's lower part. A teal ribbon 90 px tall, centred at
+// `ribbonY`, lies across both lower down. Their flat colours lie within the
+// joining step's same-colour limit, but where they touch their colours
+// differ: a hard edge.
+
+export const RIBBON_BANDS = { back: { x: 610, y: 300 }, front: { x: 310, y: 300 } };
+
+export function bandsUnderRibbon(ribbonY: number): RgbaImage {
+  return drawn(
+    1000,
+    (ctx) => {
+      const band = (from: [number, number], to: [number, number], width: number, fade: ReturnType<SKRSContext2D['createLinearGradient']>) => {
+        ctx.strokeStyle = fade;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(...from);
+        ctx.lineTo(...to);
+        ctx.stroke();
+      };
+      const back = ctx.createLinearGradient(0, 250, 0, 760);
+      back.addColorStop(0, '#7a3ce0');
+      back.addColorStop(1, '#e060c8');
+      band([620, 250], [470, 725], 110, back);
+      const front = ctx.createLinearGradient(300, 250, 470, 760);
+      front.addColorStop(0, '#5048f0');
+      front.addColorStop(1, '#c070ec');
+      band([300, 250], [500, 725], 80, front);
+      ctx.fillStyle = '#2aa6a0';
+      ctx.fillRect(120, ribbonY - 45, 760, 90);
+    },
+    27,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // A half sun (radius 260, flat side down at y = 560) sitting just above a
 // horizon line, 1000 px square: the line's top edge runs `gap` px below the
 // sun's flat side at the middle and curves down 60 px more at its ends,

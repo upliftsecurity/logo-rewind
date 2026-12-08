@@ -10,8 +10,10 @@
 //             stroke wide, on opposite sides of it, lined up across it;
 //   corner:   the ends' lines meet at a point another shape covers (on it, or
 //             inside an outline it closes, like an eye's white);
-//   arc:      the ends lie on one circle (a broken ring).
-// The bridge (the line, corner path or arc between the ends) must cross
+//   arc:      the ends lie on one circle (a broken ring), fitted to an end
+//             whose run curves.
+// Pieces that touch each other are never joined. The bridge (the line,
+// corner path or arc between the ends) must cross
 // another shape and no third piece of the same colour, so letters that only
 // share a colour stay apart. For straight and cut joins the crossing shape
 // must also run on past the stroke on both sides, and, where it has a
@@ -46,6 +48,14 @@ export const JOIN = {
   CORNER_DEG: 25,
   /** Arc: the end's skeleton fits a circle within this many widths RMS. */
   ARC_FIT: 0.15,
+  /**
+   * Arc: ... and curves: a straight line's RMS error is at least this many
+   * times the circle's. A guess inside a wide gap: on the orbit test logo
+   * the broken circle's ends fit a circle 4.8 to 9.5 times better than a
+   * line; the straight ends of made-up wings beside a central spire, which
+   * an arc joined, fit it 1.4 to 3.6 times worse.
+   */
+  CURVED: 2,
   /** Arc: the other end lies within this many widths of that circle. */
   ARC_RADIAL: 0.8,
   /** Arc: the other end's direction within this angle of the circle's, in degrees. */
@@ -398,6 +408,29 @@ function circleFit(pts: Vec[]): Circle | null {
   return { cx, cy, R, rms: Math.sqrt(e / n) };
 }
 
+/** The RMS distance of some points from their principal axis: a straight line's least-squares error. */
+function lineRms(pts: Vec[]): number {
+  let mx = 0;
+  let my = 0;
+  for (const [x, y] of pts) {
+    mx += x;
+    my += y;
+  }
+  mx /= pts.length;
+  my /= pts.length;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const [x, y] of pts) {
+    sxx += (x - mx) ** 2;
+    syy += (y - my) ** 2;
+    sxy += (x - mx) * (y - my);
+  }
+  const tr = (sxx + syy) / 2;
+  const det = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
+  return Math.sqrt(Math.max(0, tr - det) / pts.length);
+}
+
 /** Median colour of a region's inside, eroded 2 px when enough is left. */
 function flatLab(mask: Uint8Array, w: number, h: number, x0: number, y0: number, W: number, lab: Float32Array): Lab3 {
   let inner = erode(mask, w, h, 2);
@@ -551,7 +584,12 @@ export function pieces(lab: Float32Array, labels: Int32Array, W: number, H: numb
       const endWidth = 2 * sortedNumbers(path.slice(0, back).map((j) => dt[j]!))[Math.min(back, path.length) >> 1]!;
       // The end point: on the fitted line, level with the skeleton's end, plus the half-width there.
       const along = (ex - mx) * d[0] + (ey - my) * d[1] + dt[i]!;
-      ends.push({ piece: l, p: [mx + d[0] * along, my + d[1] * along], d, width: endWidth, circle: circleFit(pts) });
+      // A circle only where the skeleton curves: Kåsa's fit returns a circle
+      // for a straight stretch too, often with more error than a line, and
+      // an arc join would read such an end as part of a ring.
+      const circle = circleFit(pts);
+      const curved = circle && circle.rms * JOIN.CURVED <= lineRms(pts) ? circle : null;
+      ends.push({ piece: l, p: [mx + d[0] * along, my + d[1] * along], d, width: endWidth, circle: curved });
     }
     // Elongation: the square root of the ratio of the pixel spread's two axes.
     let n = 0;
@@ -658,6 +696,26 @@ function piecePixels(labels: Int32Array, P: Map<number, Piece>): Map<number, num
     list.push(i);
   }
   return px;
+}
+
+/** One key for a pair of labels, whichever order they come in. */
+const pairKey = (a: number, b: number) => (a < b ? a * 65536 + b : b * 65536 + a);
+
+/** The pairs of labels that touch, side by side, as pairKey keys; background (0) left out. */
+function touchingPairs(labels: Int32Array, W: number, H: number): Set<number> {
+  const out = new Set<number>();
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const a = labels[i]!;
+      if (!a) continue;
+      const r = x + 1 < W ? labels[i + 1]! : 0;
+      const d = y + 1 < H ? labels[i + W]! : 0;
+      if (r && r !== a) out.add(pairKey(a, r));
+      if (d && d !== a) out.add(pairKey(a, d));
+    }
+  }
+  return out;
 }
 
 /** Every candidate join between the pieces of `ids`, each with whether it holds. */
@@ -903,6 +961,10 @@ export function findJoins(lab: Float32Array, labels: Int32Array, W: number, H: n
   }
   joins.push(...stubJoins(W, P, px, ends, same, judge, crosses, linedUp));
   joins.push(...cutFaces(labels, W, H, P, px, same, crosses, linedUp));
+  // Pieces that touch were parted by an edge between them, not cut apart by
+  // another shape: they are two shapes, however alike their colours.
+  const touching = touchingPairs(labels, W, H);
+  for (const j of joins) if (j.ok && touching.has(pairKey(j.a.piece, j.b.piece))) j.ok = false;
   return { pieces: P, joins };
 }
 
