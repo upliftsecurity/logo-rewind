@@ -65,9 +65,14 @@ connector) gets the same results.
   small image enlarged more than twice, judged as if enlarged twice). A thin
   strip of the background's colour between two shapes, which the split gives
   to the shapes where it is too thin to hold a seed, goes back to the
-  background whole. Where the shapes span fewer than the label contract's
-  1,000 px, because the background took the faint outskirts the crop took
-  in, such as a glow's far reach, it crops again to the box the shapes fill.
+  background whole. A shape of one solid colour grows only up to its own
+  hard edges, so the pale middle of a glow behind it, too faint to seed a
+  shape of its own, goes to the glow or the background, not to the shape in
+  front that reaches it first; so does each blurred pixel along that edge
+  whose colour is nearer the pale middle's than the shape's. Where the
+  shapes span fewer than the label contract's 1,000 px, because the
+  background took the faint outskirts the crop took in, such as a glow's
+  far reach, it crops again to the box the shapes fill.
   It joins pieces of one shape that another shape cuts apart. A straight or
   cut join needs the pieces to line up across the shape that cuts them,
   which keeps apart two shapes that only pass on either side of a third, or
@@ -148,8 +153,11 @@ connector) gets the same results.
   32 px over placements across a pixel), keeping straight runs one line and
   its anchor points off the runs the measuring tools read. Where it takes
   fewer points, it instead draws the shape as one region, everything it may
-  cover, so a shape under several others has no hole for each. The test logos
-  are stacked and checked in Node (`packages/fixtures/test/stack.test.ts`)
+  cover, so a shape under several others has no hole for each. A shape that
+  fades into the background either side of the shapes above it, such as a
+  glow behind a candle, goes across under them in one segment where only
+  they lie between, so its outline is its fade and that segment. The test
+  logos are stacked and checked in Node (`packages/fixtures/test/stack.test.ts`)
   against the limits in `packages/fixtures/src/stack.ts`.
 - **Lettering.** The fit also finds the lettering (`lettering.ts`; see
   [DOCUMENT-MODEL.md](DOCUMENT-MODEL.md), "Lettering"): rows of
@@ -172,8 +180,10 @@ connector) gets the same results.
   names stays opaque and darkens, a shape others carry on under stays
   opaque, and every other shape fades out where the original does. Where
   its outline fades into the background, its gradients' opacity is fitted
-  toward none there and ends at a few percent; a shape kept flat has one
-  opacity out to its outline. Shading
+  toward none there and ends at a few percent, and it also gets gradients
+  with a flat middle, as a glow's pale middle is, coloured to match the
+  original over the background; a shape kept flat has one opacity out to
+  its outline. Shading
   no 2–3 stop gradient draws is flagged `complex-shading`. Each glow
   separation found becomes a glow in the document (`glow.ts`), drawn once
   over its shapes' visible parts, an outline the fit draws from its shapes'

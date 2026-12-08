@@ -282,15 +282,43 @@ const GW = 200;
 const YELLOW: Color = { r: 255, g: 190, b: 60 };
 const ORANGE: Color = { r: 230, g: 90, b: 30 };
 
+/** A glow's colour and opacity r px from its centre, its flat colour, and how far out it is 10% opaque. */
+interface GlowProfile {
+  at: (r: number) => { colour: number[]; a: number };
+  flat: Color;
+  reach: number;
+}
+
+/** A yellow glow that fades from opaque at its centre to nothing 100 px out. */
+const LINEAR_GLOW: GlowProfile = { at: (r) => ({ colour: [YELLOW.r, YELLOW.g, YELLOW.b], a: Math.max(0, 1 - r / 100) }), flat: YELLOW, reach: 90 };
+
 /**
- * A separated and fitted logo over white: a yellow glow (label 1) that fades
- * from opaque at its centre to nothing 100 px out, its region running out to
- * where it is 10% opaque, 90 px out, as separation's does; and an orange sun
- * (label 2) over its middle. `marks` is separation's outline marks: 'fade'
- * where the glow meets the background, 'all' on all of the glow's outline,
- * 'hard' on none of it, or 'none' for no marks at all.
+ * A glow as the candles' is drawn: cream and almost opaque out to 40 px, then
+ * turning to a coral ring 65 px out at 60%, which fades to nothing at 100 px.
  */
-function glowLogo(marks: 'fade' | 'all' | 'hard' | 'none'): LogoDocument {
+const CREAM_GLOW: GlowProfile = {
+  at: (r) => {
+    const [cream, ring] = [[255, 246, 228], [255, 120, 70]];
+    if (r <= 40) return { colour: cream, a: 1 - (0.05 * r) / 40 };
+    if (r <= 65) {
+      const u = (r - 40) / 25;
+      return { colour: cream.map((c, k) => c + u * (ring[k]! - c)), a: 0.95 - 0.35 * u };
+    }
+    return { colour: ring, a: Math.max(0, (0.6 * (100 - r)) / 35) };
+  },
+  flat: { r: 255, g: 200, b: 160 },
+  reach: 94,
+};
+
+/**
+ * A separated and fitted logo over white: a glow (label 1, LINEAR_GLOW
+ * unless given), its region running out to where it is 10% opaque, as
+ * separation's does; and an orange sun (label 2) over its middle, 25 px
+ * across. `marks` is separation's outline marks: 'fade' where the glow meets
+ * the background, 'all' on all of the glow's outline, 'hard' on none of it,
+ * or 'none' for no marks at all.
+ */
+function glowLogo(marks: 'fade' | 'all' | 'hard' | 'none', glowOf: GlowProfile = LINEAR_GLOW): LogoDocument {
   const source: RgbaImage = { width: GW, height: GW, data: new Uint8ClampedArray(GW * GW * 4) };
   const samples: RgbaImage = { width: GW, height: GW, data: new Uint8ClampedArray(GW * GW * 4) };
   const labels = new Uint16Array(GW * GW);
@@ -298,13 +326,12 @@ function glowLogo(marks: 'fade' | 'all' | 'hard' | 'none'): LogoDocument {
     for (let x = 0; x < GW; x++) {
       const i = y * GW + x;
       const r = Math.hypot(x + 0.5 - 100, y + 0.5 - 100);
-      const glow = Math.max(0, 1 - r / 100);
-      const [label, colour, a] = r < 25 ? [2, ORANGE, 1] : [glow >= 0.1 ? 1 : 0, YELLOW, glow];
+      const glow = glowOf.at(r);
+      const [label, c, a] = r < 25 ? [2, [ORANGE.r, ORANGE.g, ORANGE.b], 1] : [glow.a >= 0.1 ? 1 : 0, glow.colour, glow.a];
       labels[i] = label;
-      const c = [colour.r, colour.g, colour.b];
       for (let k = 0; k < 3; k++) {
         source.data[i * 4 + k] = Math.round(255 + a * (c[k]! - 255));
-        samples.data[i * 4 + k] = label ? c[k]! : 0;
+        samples.data[i * 4 + k] = label ? Math.round(c[k]!) : 0;
       }
       source.data[i * 4 + 3] = 255;
       samples.data[i * 4 + 3] = label ? Math.round(a * 255) : 0;
@@ -320,7 +347,7 @@ function glowLogo(marks: 'fade' | 'all' | 'hard' | 'none'): LogoDocument {
   }
   const solid = (c: Color) => ({ kind: 'solid' as const, color: c, opacity: 1 });
   const shape = (l: number, colour: Color, r: number): Shape => ({ id: `shape-${l}`, order: l, geometry: { kind: 'circle', cx: 100, cy: 100, r }, paint: solid(colour), flat: solid(colour), labelId: l });
-  const shapes = [shape(1, YELLOW, 90), shape(2, ORANGE, 25)];
+  const shapes = [shape(1, glowOf.flat, glowOf.reach), shape(2, ORANGE, 25)];
   const paints = shapes.map((s) => ({ labelId: s.labelId!, flat: s.flat, kind: 'solid' as const, fit: s.flat, fitMean: 0, fitP95: 0 }));
   const box = { x: 0, y: 0, width: GW, height: GW };
   return {
@@ -388,5 +415,29 @@ describe('a shape that fades into the background at its outline', () => {
 
   it('reads the fade only where the outline meets the background, not where it meets another shape', () => {
     expect(repaintAndReport(glowLogo('all')).doc.shapes).toEqual(repaintAndReport(input).doc.shapes);
+  });
+
+  it('keeps a pale middle flat out to where it turns to a ring, as see-through as the matte reads it, and meets the colour target', () => {
+    const cream = glowLogo('fade', CREAM_GLOW);
+    const glowLabels = (cream.layers[2] as { data: Uint16Array }).data;
+    const alpha = (cream.layers[1] as { image: RgbaImage }).image.data;
+    const glowPixels: number[] = [];
+    const creamRim: number[] = [];
+    for (let i = 0; i < GW * GW; i++) {
+      if (glowLabels[i] !== 1) continue;
+      glowPixels.push(i);
+      if ([i - 1, i + 1, i - GW, i + GW].some((j) => glowLabels[j] === 0)) creamRim.push(i);
+    }
+    const { doc, shapes } = repaintAndReport(cream);
+    expect(shapes[0]!.kind).toBe('fade');
+    expect(shapes[0]!.mean).toBeLessThanOrEqual(REPAINT.MEAN);
+    expect(shapes[0]!.p95).toBeLessThanOrEqual(REPAINT.P95);
+    expect(Math.max(...drawnOpacity(doc, 'shape-1', creamRim))).toBeLessThanOrEqual(0.05);
+    // Its opacity against the matte's, mean absolute difference: 0.03 with a
+    // flat middle; 0.12 for the best gradient without one, which also misses
+    // the colour target's 95th percentile.
+    const drawn = drawnOpacity(doc, 'shape-1', glowPixels);
+    const off = glowPixels.reduce((sum, i, k) => sum + Math.abs(drawn[k]! - alpha[i * 4 + 3]! / 255), 0) / glowPixels.length;
+    expect(off).toBeLessThanOrEqual(0.05);
   });
 });

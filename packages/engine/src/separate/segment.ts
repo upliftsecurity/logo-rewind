@@ -6,7 +6,19 @@
 //    connected area, so a hard edge separates two shapes.
 // 3. Seeds that run together through a gap in an edge are split (below).
 // 4. Everything else (hard edges, anti-aliasing, the faint end of a fade)
-//    joins the neighbouring seed whose mean colour is closest.
+//    joins the neighbouring seed whose mean colour is closest. A solid
+//    shape (most of its seed one colour) first grows only up to its hard
+//    edges: it takes their blended pixels, but no pixel beyond them, so the
+//    pale part of a glow behind it, too faint to seed, waits for the glow or
+//    the background to reach it. Its edges are closed over gaps as narrow as
+//    those the leak split cuts at. A bit of its seed the closed edge cuts off
+//    that runs on past it, through such a gap, is let go; a bit the edge
+//    rings all round, such as a knob on a narrow neck, stays. An edge's
+//    blurred pixels beside such a pale area go by colour: a solid shape
+//    leaves one whose colour is nearer the pale area's than its own, and
+//    the shape that grows over the pale area takes it, whichever reaches it
+//    first. Then solid shapes grow on past their edges by that rule alone,
+//    and everything still left grows as before.
 // 5. A strip of the background's colour between two shapes holds no seed
 //    where it is thin, so step 4 gives it to whichever shape reaches it
 //    first, leaving blobs of background along it. Those pixels go back to the
@@ -32,7 +44,7 @@
 // group (the cut) grow back by colour. A seed with no differing pair stays whole.
 import type { Color } from '../model/types.ts';
 import { deltaE2000, deltaE76, rgbToLab } from '../measure/color-math.ts';
-import { components } from '../measure/raster-ops.ts';
+import { components, dilate, erode } from '../measure/raster-ops.ts';
 
 export const SEGMENT = {
   /** Seeds smaller than this share of the frame are dropped; their pixels join their neighbours. */
@@ -52,6 +64,16 @@ export const SEGMENT = {
   LEAK_RADII: [1, 2, 3],
   /** Leak split: a colour jump (CIEDE2000) over this splits a seed; the same-colour limit. */
   LEAK_DE: 8,
+  /**
+   * A seed is solid when this share of its pixels lie within LEAK_DE of its
+   * mean colour. A guess inside a wide gap: on the six test logos, the
+   * shaded shapes' seeds (the lotus's and the knot's) have 9 to 40% of their
+   * pixels that close, and every other seed 89 to 100%. Holding all of those
+   * others to their edges splits the six as before; holding the shaded ones
+   * too moves 664 px on the lotus and 58,556 on the knot. The made-up
+   * candles' glows, at 86 to 95%, are held too, and split as they do unheld.
+   */
+  SOLID_SHARE: 0.65,
   /**
    * Strips: a pixel a shape grew into, between it and another shape, goes
    * back to the background when it is this much closer (CIE76) to the
@@ -279,6 +301,14 @@ const N4: [number, number][] = [
   [0, 1],
   [0, -1],
 ];
+const ACROSS_X: [number, number][] = [
+  [1, 0],
+  [-1, 0],
+];
+const ACROSS_Y: [number, number][] = [
+  [0, 1],
+  [0, -1],
+];
 
 /** Splits seeds that leak through gaps in hard edges. Returned seeds are -1 where pixels grow back. */
 export function splitLeaks(
@@ -301,8 +331,31 @@ export function splitLeaks(
   return { seeds: cur, count: n };
 }
 
-/** Grows labelled pixels (>= 0) into unlabelled ones (-1), each taking the neighbouring label of least cost. */
-export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number) => number): void {
+/** Hard edges a label keeps to while it grows, and the pale area beside them. */
+export interface GrowWalls {
+  /** The hard edges. */
+  edge: Uint8Array;
+  /** The labels (1) that keep to them. */
+  holds: Uint8Array;
+  /** For an edge pixel beside a pale area, a pixel of that area (its pale side); else -1. */
+  pale: Int32Array;
+  /** How far an edge pixel's colour lies from its pale side's (CIE76). */
+  toPale: Float32Array;
+  /** Whether a label that holds to the edges steps from an edge pixel only onto another; false leaves the pale-side rule alone. */
+  step: boolean;
+}
+
+/**
+ * Grows labelled pixels (>= 0) into unlabelled ones (-1), each taking the
+ * neighbouring label of least cost. With `walls`, a label that holds to them
+ * steps from a pixel on an edge only onto another on an edge (when
+ * `walls.step`): it takes an edge's pixels but nothing beyond. Nor does it
+ * take an edge pixel whose colour lies nearer its pale side's than the
+ * label's own (its cost), unless the label already holds that pale side:
+ * such a pixel waits for the label that grows over the pale area. Pixels
+ * nothing else reaches stay unlabelled.
+ */
+export function growInto(labels: Int32Array, w: number, h: number, cost: (i: number, label: number) => number, walls?: GrowWalls): void {
   for (;;) {
     const assign: number[] = [];
     for (let y = 0; y < h; y++) {
@@ -317,9 +370,15 @@ export function growInto(labels: Int32Array, w: number, h: number, cost: (i: num
           for (let dx = -1; dx <= 1; dx++) {
             const nx = x + dx;
             if ((!dx && !dy) || nx < 0 || nx >= w) continue;
-            const l = labels[ny * w + nx]!;
+            const j = ny * w + nx;
+            const l = labels[j]!;
             if (l < 0) continue;
-            const c = cost(i, l);
+            let c = cost(i, l);
+            if (walls && walls.holds[l] === 1) {
+              const k = walls.pale[i]!;
+              if (walls.step && walls.edge[j] === 1 && walls.edge[i] !== 1) c = Infinity;
+              else if (k >= 0 && labels[k] !== l && c > walls.toPale[i]!) c = Infinity;
+            }
             if (c < bestCost) {
               bestCost = c;
               best = l;
@@ -395,14 +454,144 @@ export function segmentRegions(
   const means = new Float64Array((n + 1) * 3);
   means.set(bg, 0);
   for (let l = 1; l <= n; l++) for (let c = 0; c < 3; c++) means[l * 3 + c] = sum[l * 4 + c]! / sum[l * 4 + 3]!;
+  const solid = solidWalls(labels, n, lab, means, band, w, h, minArea);
   const seeded = Int32Array.from(labels);
-  growInto(labels, w, h, (i, l) =>
-    deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!),
-  );
+  const cost = (i: number, l: number) => deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!);
+  if (solid) {
+    const walls = { ...solid, ...paleSides(solid.edge, seeded, lab, smooth, bg, w, h), step: true };
+    growInto(labels, w, h, cost, walls);
+    growInto(labels, w, h, cost, { ...walls, step: false });
+  }
+  growInto(labels, w, h, cost);
   returnStrips(labels, seeded, lab, smooth, band, means, w, h);
   return renumberByArea(labels);
 }
 
+/**
+ * The hard edges solid shapes keep to while they grow (the top of this file,
+ * step 4); null when no seed is solid. A seed is solid when
+ * SEGMENT.SOLID_SHARE of its pixels lie within the same-colour limit
+ * (SEGMENT.LEAK_DE) of its mean colour (`means`). Its edges are the band
+ * closed over gaps the leak split's widest opening cuts a seed at. A piece of
+ * a solid seed that the closed band parts from the rest, smaller than
+ * `minArea`, poked through a gap in the band when it runs on, off the closed
+ * band, into something other than its seed: it is let go (-1 in `labels`).
+ * A piece the closed band rings all round, such as a knob on a neck the
+ * closing seals, is the shape's own and stays.
+ */
+function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Float64Array, band: Uint8Array, w: number, h: number, minArea: number): Pick<GrowWalls, 'edge' | 'holds'> | null {
+  const total = new Float64Array(n + 1);
+  const near = new Float64Array(n + 1);
+  for (let i = 0; i < w * h; i++) {
+    const l = labels[i]!;
+    if (l > 0) {
+      total[l]!++;
+      if (deltaE2000(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!) <= SEGMENT.LEAK_DE) near[l]!++;
+    }
+  }
+  const holds = new Uint8Array(n + 1);
+  for (let l = 1; l <= n; l++) if (total[l]! > 0 && near[l]! >= SEGMENT.SOLID_SHARE * total[l]!) holds[l] = 1;
+  if (!holds.includes(1)) return null;
+  const r = Math.max(...SEGMENT.LEAK_RADII);
+  const edge = erode(dilate(band, w, h, r), w, h, r);
+  for (let i = 0; i < w * h; i++) if (band[i]) edge[i] = 1;
+  const seen = new Uint8Array(w * h);
+  for (let s = 0; s < w * h; s++) {
+    const l = labels[s]!;
+    if (l > 0 && holds[l] && !edge[s] && !seen[s]) {
+      // The piece of the seed off the edges that holds pixel s.
+      const piece = [s];
+      seen[s] = 1;
+      let open = false;
+      for (let k = 0; k < piece.length; k++) {
+        const i = piece[k]!;
+        const x = i % w;
+        const y = (i - x) / w;
+        for (const [dx, dy] of N4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const j = ny * w + nx;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && !edge[j]) {
+            if (labels[j] !== l) open = true;
+            else if (!seen[j]) {
+              seen[j] = 1;
+              piece.push(j);
+            }
+          }
+        }
+      }
+      if (open && piece.length < minArea) for (const i of piece) labels[i] = -1;
+    }
+  }
+  return { edge, holds };
+}
+
+/**
+ * Each unseeded pixel of the hard edges (`edge`) beside a pale area: a pixel
+ * of that area (its pale side) and how far its colour lies from it (CIE76).
+ * Both ways across the edge, along the axis the colour (`smooth`) changes
+ * faster along: the first pixel off the edges within their widest closing,
+ * 2r + 1 px for the leak split's widest opening r, and a pixel more. It
+ * counts when it and the r pixels behind it are off the edges, unseeded (-1
+ * in `seeded`) and at least SEGMENT.BG_NEAR from the background's colour
+ * (`bg`): a pale area too faint to seed, not a 1 to 2 px blend toward a
+ * seed, nor background its blur with the edge kept from seeding. Looking
+ * along the edge instead would find the blend where a slanting edge's band
+ * ends, further along it. Of the two ways, the side nearer the pixel in
+ * colour; -1 where neither finds one.
+ */
+function paleSides(
+  edge: Uint8Array,
+  seeded: Int32Array,
+  lab: Float32Array,
+  smooth: Float32Array,
+  bg: [number, number, number],
+  w: number,
+  h: number,
+): { pale: Int32Array; toPale: Float32Array } {
+  const r = Math.max(...SEGMENT.LEAK_RADII);
+  const reach = 2 * r + 2;
+  const pale = new Int32Array(w * h).fill(-1);
+  const toPale = new Float32Array(w * h);
+  const free = (x: number, y: number) => {
+    const k = y * w + x;
+    return x >= 0 && y >= 0 && x < w && y < h && !edge[k] && seeded[k] === -1 && deltaE76(lab[k * 3]!, lab[k * 3 + 1]!, lab[k * 3 + 2]!, bg[0], bg[1], bg[2]) >= SEGMENT.BG_NEAR;
+  };
+  for (let i = 0; i < w * h; i++) {
+    if (!edge[i] || seeded[i] !== -1) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    // The axis across the edge: the one colour changes faster along.
+    const left = y * w + Math.max(0, x - 1);
+    const right = y * w + Math.min(w - 1, x + 1);
+    const up = Math.max(0, y - 1) * w + x;
+    const down = Math.min(h - 1, y + 1) * w + x;
+    let sxx = 0;
+    let syy = 0;
+    for (let c = 0; c < 3; c++) {
+      sxx += (smooth[right * 3 + c]! - smooth[left * 3 + c]!) ** 2;
+      syy += (smooth[down * 3 + c]! - smooth[up * 3 + c]!) ** 2;
+    }
+    if (!(sxx + syy > 0)) continue;
+    let best = Infinity;
+    for (const [dx, dy] of sxx >= syy ? ACROSS_X : ACROSS_Y) {
+      let s = 1;
+      while (s <= reach && x + s * dx >= 0 && y + s * dy >= 0 && x + s * dx < w && y + s * dy < h && edge[(y + s * dy) * w + x + s * dx]) s++;
+      if (s > reach) continue;
+      let open = true;
+      for (let t = 0; t <= r && open; t++) open = free(x + (s + t) * dx, y + (s + t) * dy);
+      if (!open) continue;
+      const k = (y + s * dy) * w + x + s * dx;
+      const d = deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, lab[k * 3]!, lab[k * 3 + 1]!, lab[k * 3 + 2]!);
+      if (d < best) {
+        best = d;
+        pale[i] = k;
+        toPale[i] = d;
+      }
+    }
+  }
+  return { pale, toPale };
+}
 
 /**
  * Gives back to the background the pixels a shape grew into (-1 in

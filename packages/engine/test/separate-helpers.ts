@@ -611,6 +611,111 @@ export function ringedMark(): RgbaImage {
 }
 
 // ---------------------------------------------------------------------------
+// A candle, 1000 px square: a solid flat-topped body (cx ± half, from top
+// down to bottom), a wick and a two-colour flame on it, and a soft round
+// glow behind the flame and the body's top that fades into the white
+// background: pale at its middle, so pale there that it is too faint to
+// seed a shape, turning to a stronger colour further out. The body runs on
+// below the glow.
+
+export interface CandleOptions {
+  body: string;
+  /** The glow's colour at its middle and further out. */
+  glowIn: string;
+  glowOut: string;
+  /** The glow's middle and radius, px. */
+  glowY: number;
+  glowR: number;
+  top: number;
+  half: number;
+  bottom: number;
+}
+
+export const CANDLE: CandleOptions = { body: '#f2e0b6', glowIn: '#fff7e6', glowOut: '#ff7043', glowY: 470, glowR: 340, top: 520, half: 160, bottom: 900 };
+const CANDLE_CX = 500;
+
+type CandlePart = 'body' | 'wick' | 'flame' | 'flameInner';
+
+/** Draws one part of the candle in `fill`. */
+function candlePart(ctx: SKRSContext2D, c: CandleOptions, part: CandlePart, fill: string): void {
+  ctx.fillStyle = fill;
+  if (part === 'body') ctx.fillRect(CANDLE_CX - c.half, c.top, 2 * c.half, c.bottom - c.top);
+  else if (part === 'wick') ctx.fillRect(CANDLE_CX - 5, c.top - 30, 10, 32);
+  else {
+    // A teardrop, point up.
+    const [tip, base, w] = part === 'flame' ? [c.top - 230, c.top - 25, 70] : [c.top - 160, c.top - 35, 38];
+    ctx.beginPath();
+    ctx.moveTo(CANDLE_CX, tip);
+    ctx.bezierCurveTo(CANDLE_CX + w * 0.4, tip + (base - tip) * 0.35, CANDLE_CX + w, base - w * 0.9, CANDLE_CX, base);
+    ctx.bezierCurveTo(CANDLE_CX - w, base - w * 0.9, CANDLE_CX - w * 0.4, tip + (base - tip) * 0.35, CANDLE_CX, tip);
+    ctx.fill();
+  }
+}
+
+export function candle(options: Partial<CandleOptions> = {}): RgbaImage {
+  const c = { ...CANDLE, ...options };
+  const alpha = (hex: string, a: number) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
+  return drawn(
+    1000,
+    (ctx) => {
+      const g = ctx.createRadialGradient(CANDLE_CX, c.glowY, 0, CANDLE_CX, c.glowY, c.glowR);
+      g.addColorStop(0, c.glowIn);
+      g.addColorStop(0.3, alpha(c.glowIn, 0.95));
+      g.addColorStop(0.6, alpha(c.glowOut, 0.6));
+      g.addColorStop(1, alpha(c.glowOut, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 1000, 1000);
+      candlePart(ctx, c, 'body', c.body);
+      candlePart(ctx, c, 'wick', '#4a2e1c');
+      candlePart(ctx, c, 'flame', '#f28a1e');
+      candlePart(ctx, c, 'flameInner', '#ffd23a');
+    },
+    24,
+  );
+}
+
+/** Where the candle draws a part on the image, 1000 × 1000: 1 where it covers at least half a pixel. Each flame covers the flame inside it. */
+export function candleMask(part: CandlePart, options: Partial<CandleOptions> = {}): Uint8Array {
+  const canvas = createCanvas(1000, 1000);
+  const ctx = canvas.getContext('2d');
+  candlePart(ctx, { ...CANDLE, ...options }, part, '#000000');
+  const { data } = ctx.getImageData(0, 0, 1000, 1000);
+  return Uint8Array.from({ length: 1000 * 1000 }, (_, i) => (data[i * 4 + 3]! >= 128 ? 1 : 0));
+}
+
+// A solid blue bar with a small round knob on a short narrow neck at the
+// middle of its top, like a node on a line or the ball of an antenna.
+
+export interface KnobOptions {
+  /** The neck's width and the knob's radius, px. */
+  neck: number;
+  radius: number;
+}
+
+const KNOB = { cx: 500, top: 400, neckLength: 14 };
+
+/** The knob's middle on the image, 1000 × 1000. */
+export function knobCentre(o: KnobOptions): { x: number; y: number } {
+  return { x: KNOB.cx, y: KNOB.top - KNOB.neckLength - o.radius + 2 };
+}
+
+export function knobbedBar(o: KnobOptions): RgbaImage {
+  return drawn(
+    1000,
+    (ctx) => {
+      ctx.fillStyle = '#2a6fdb';
+      ctx.fillRect(100, KNOB.top, 800, 500);
+      ctx.fillRect(KNOB.cx - o.neck / 2, KNOB.top - KNOB.neckLength, o.neck, KNOB.neckLength + 1);
+      const c = knobCentre(o);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, o.radius, 0, 2 * Math.PI);
+      ctx.fill();
+    },
+    7,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // JPEG at quality 75: 4:2:0 written by Skia (@napi-rs/canvas, libjpeg-turbo,
 // the same code Chrome uses) and 4:4:4 written by jpeg-js; both read back by
 // Skia.

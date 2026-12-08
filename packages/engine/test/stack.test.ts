@@ -1,8 +1,10 @@
 // Stacking (#6) on hand-made label maps: where two shapes share a boundary,
 // the lower one carries on under the upper, only under it, and only where the
-// upper's paint hides it; a straight run stays one line.
+// upper's paint hides it; a straight run stays one line; a glow that fades out
+// either side of the shapes above it goes straight across under them.
 import { describe, expect, it } from 'vitest';
 import {
+  OUTLINE,
   STACK,
   arcToCenter,
   checkRealGeometry,
@@ -10,6 +12,7 @@ import {
   pointOnCenterArc,
   typedToPath,
   type Contour,
+  type EdgesLayer,
   type Geometry,
   type LabelLayer,
   type LogoDocument,
@@ -28,8 +31,8 @@ function labelMap(at: (x: number, y: number) => number): LabelLayer {
 
 const solid = (opacity = 1) => ({ kind: 'solid' as const, color: { r: 0, g: 0, b: 0 }, opacity });
 
-/** A traced document over the map: one shape per label, painted in `order` (default: by label), each a placeholder the fit replaces. */
-function traced(layer: LabelLayer, order: Record<number, number> = {}, opacity: Record<number, number> = {}): LogoDocument {
+/** A traced document over the map: one shape per label, painted in `order` (default: by label), each a placeholder the fit replaces; with separation's outline marks where given. */
+function traced(layer: LabelLayer, order: Record<number, number> = {}, opacity: Record<number, number> = {}, outlines?: EdgesLayer): LogoDocument {
   const labels = [...new Set(layer.data)].filter((l) => l !== 0).sort((a, b) => a - b);
   const shapes: Shape[] = labels.map((l) => ({
     id: `shape-${l}`,
@@ -39,7 +42,21 @@ function traced(layer: LabelLayer, order: Record<number, number> = {}, opacity: 
     flat: solid(opacity[l]),
     labelId: l,
   }));
-  return { version: 'traced', width: SIZE, height: SIZE, background: { r: 255, g: 255, b: 255 }, layers: [layer], gradients: [], shapes, regions: [] };
+  return { version: 'traced', width: SIZE, height: SIZE, background: { r: 255, g: 255, b: 255 }, layers: outlines ? [layer, outlines] : [layer], gradients: [], shapes, regions: [] };
+}
+
+/** Separation's outline marks for a map: a shape's pixel beside the background only is a fade where `fades` says so, any other outline pixel a hard edge. */
+function outlinesOf(layer: LabelLayer, fades: (label: number) => boolean): EdgesLayer {
+  const { width: w, height: h, data } = layer;
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const l = data[y * w + x]!;
+      const others = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].map(([nx, ny]) => (nx! < 0 || ny! < 0 || nx! >= w || ny! >= h ? 0 : data[ny! * w + nx!]!)).filter((m) => m !== l);
+      if (l && others.length) out[y * w + x] = fades(l) && others.every((m) => m === 0) ? OUTLINE.FADE : OUTLINE.HARD;
+    }
+  }
+  return { kind: 'edges', id: 'outlines', bounds: layer.bounds, width: w, height: h, data: out };
 }
 
 const geometryOf = (doc: LogoDocument, label: number): Geometry => doc.shapes.find((s) => s.labelId === label)!.geometry;
@@ -163,6 +180,30 @@ const runToCorner = (c: RunToCorner) =>
     if (x >= edge) return y < corner + c.lower * (x - edge) ? 1 : 0;
     return edge - x < Math.tan((c.wedge * Math.PI) / 180) * (corner - y) ? 2 : 0;
   });
+// A glow behind a candle: a disc (1) round the candle's flame (3), its wick (4) and the top of its body (2), which runs on below the disc.
+// The disc's edge meets the body's sides at y 782.
+const glowBehind = labelMap((x, y) => {
+  if (Math.hypot((x - 550) / 50, (y - 330) / 110) <= 1) return 3;
+  if (x >= 544 && x < 556 && y >= 440 && y < 500) return 4;
+  if (x >= 380 && x < 720 && y >= 500 && y < 1060) return 2;
+  return Math.hypot(x - 550, y - 420) <= 400 ? 1 : 0;
+});
+// A smaller glow, higher up, whose edge meets the body's top at y 500: a straight line between there would run along that top.
+const glowAbove = labelMap((x, y) => {
+  if (Math.hypot((x - 550) / 50, (y - 330) / 110) <= 1) return 3;
+  if (x >= 544 && x < 556 && y >= 440 && y < 500) return 4;
+  if (x >= 380 && x < 720 && y >= 500 && y < 1060) return 2;
+  return Math.hypot(x - 550, y - 300) <= 260 ? 1 : 0;
+});
+// A glow (1) under a band (2) that arches up between its ends: a straight line from end to end would run through the glow.
+const arch = (x: number) => 400 + 0.0008 * (x - 550) ** 2;
+const glowUnderArch = labelMap((x, y) => (Math.hypot(x - 550, y - 450) > 400 || y < arch(x) ? 0 : y < arch(x) + 30 ? 2 : 1));
+/** A path's straight segments, with where each starts. */
+const linesOf = (g: Geometry) =>
+  g.kind !== 'path'
+    ? []
+    : g.contours.flatMap((c) => c.segments.flatMap((s, i) => (s.kind === 'line' ? [{ from: i ? c.segments[i - 1]!.to : c.start, to: s.to }] : [])));
+
 /** A path's points: its segments, contour by contour. */
 const pointsOf = (g: Geometry) => (g.kind === 'path' ? g.contours.reduce((n, c) => n + c.segments.length, 0) : 0);
 /** A path's widest contour: its outer outline. */
@@ -433,6 +474,41 @@ describe('stacking', { timeout: 120_000 }, () => {
     const bar = geometryOf(s.stacked, 2);
     if (bar.kind !== 'path') throw new Error('The bar is a path');
     expect(bar.contours).toHaveLength(4);
+  });
+
+  it.each([
+    { name: 'its sides', layer: glowBehind, meets: 782, inside: [{ x: 550, y: 700 }, { x: 400, y: 770 }] },
+    { name: 'its top', layer: glowAbove, meets: 500, inside: [{ x: 550, y: 503 }, { x: 400, y: 502 }] },
+  ])('draws a glow that fades out either side of the shapes above it as its fade and one segment across under them: meeting the body at $name', ({ layer, meets, inside }) => {
+    const s = fitAndStack(traced(layer, {}, {}, outlinesOf(layer, (l) => l === 1)));
+    expect(checkRealGeometry(s.stacked, layer).pass).toBe(true);
+    const cut = geometryOf(s.cut, 1);
+    const stacked = geometryOf(s.stacked, 1);
+    if (cut.kind !== 'path' || stacked.kind !== 'path') throw new Error('The glow is a path');
+    // One outline: its fade as fitted, and one segment under the body between where the fade meets its sides.
+    expect(stacked.contours).toHaveLength(1);
+    const c = stacked.contours[0]!;
+    // Its middle lies under the body, clear of where the body meets anything else.
+    const under = c.segments.filter((g, i) => {
+      const from = i ? c.segments[i - 1]!.to : c.start;
+      if (g.kind === 'arc' || ![from, g.to].every((p) => Math.abs(p.y - meets) < 3) || Math.abs(g.to.x - from.x) < 250) return false;
+      const mid = g.kind === 'line' ? (from.y + g.to.y) / 2 : (from.y + 3 * g.c1.y + 3 * g.c2.y + g.to.y) / 8;
+      return mid > meets + STACK.MARGIN;
+    });
+    expect(under).toHaveLength(1);
+    expect(pointsOf(stacked)).toBeLessThan(pointsOf(cut));
+    // It covers the flame and the wick whole, and the body a little way below where the fade meets it, but not the body's foot.
+    for (const p of [{ x: 550, y: 330 }, { x: 550, y: 230 }, { x: 550, y: 470 }, ...inside]) expect(covers(stacked, p), `(${p.x}, ${p.y})`).toBe(true);
+    for (const p of [{ x: 550, y: 1000 }, { x: 400, y: 1040 }]) expect(covers(stacked, p), `(${p.x}, ${p.y})`).toBe(false);
+    expectContinuations(s, layer, 1);
+  });
+
+  it.each([
+    { name: 'its outline beside the background is a hard edge', layer: glowBehind, fades: false },
+    { name: 'the line would run through it', layer: glowUnderArch, fades: true },
+  ])('carries a glow on under the shapes above as any other shape where $name', ({ layer, fades }) => {
+    const s = fitAndStack(traced(layer, {}, {}, outlinesOf(layer, (l) => fades && l === 1)));
+    expect(linesOf(geometryOf(s.stacked, 1)).filter((l) => Math.hypot(l.to.x - l.from.x, l.to.y - l.from.y) > 300)).toEqual([]);
   });
 
   it('carries the shape painted below on: the painting order decides', () => {

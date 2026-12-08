@@ -432,6 +432,21 @@ lower shape's path, nonzero, keeps its fitted outline along straight runs,
 with each continuation there an outline of its own, and leaves the shared
 boundary elsewhere.
 
+- **Across in one segment, where it fades out either side.** Where every
+  stretch of the lower shape's outline that runs under shapes above it
+  leaves and meets the background in a fade (boundaries with at least half
+  their pixel edges marked a fade), as a glow's behind a candle does, it
+  goes across under them in one segment between the two places its fade
+  meets them: a curve that carries the fade on smoothly from both ends, a
+  third of the way between them, as a designer draws a glow behind a shape,
+  or else a straight line. It takes the first whose pixels between it and
+  the shared boundary are all shapes above that hide it, and which keeps
+  1.5 px from anything else, so it runs along neither the shared boundary
+  nor their edges with anything else. Its paint has faded out where it starts
+  and ends, so within 2.5 px of them it keeps no margin, and it reaches as
+  far as it needs, past 64 px. A hole those shapes fill whole is covered.
+  Its outline is then its fade, as fitted, and those segments (#132). Where
+  any stretch can't be drawn so, it is stacked as below.
 - **Along a straight run** its outline keeps the run's line whole, and each
   continuation is a closed outline of its own: from 3 px inside the shape,
   straight across the run, along the shapes above at its depth, and back.
@@ -595,7 +610,13 @@ stay as they are.
 - **The fills tried** are separation's (see "Label paints"): the flat
   colour, and straight, circular and oval gradients with 2 and 3 stops,
   each judged by its CIEDE2000 mean and 95th percentile against the
-  original, drawn at its own opacity over the background. A shape a glow
+  original, drawn at its own opacity over the background. A shape whose
+  outline fades into the background, with no glow over it, also gets each
+  of those gradients with a flat middle: its first stop's colour and
+  opacity reach in to the middle, as a glow's pale middle does, before it
+  runs straight to the next. Their opacity is fitted to the paint samples',
+  and then their colours so that, drawn at that opacity over the
+  background, they match the original as it shows. A shape a glow
   lies over is fitted to its own colour with the glow drawn over it (below)
   taken out first, then the background, and judged with the glow drawn back
   over it.
