@@ -68,7 +68,8 @@ connector) gets the same results.
   background whole. A shape of one solid colour grows only up to its own
   hard edges, so the pale middle of a glow behind it, too faint to seed a
   shape of its own, goes to the glow or the background, not to the shape in
-  front that reaches it first. Where the shapes span fewer than the label contract's
+  front that reaches it first; so does each blurred pixel along that edge
+  whose colour is nearer the pale middle's than the shape's. Where the shapes span fewer than the label contract's
   1,000 px, because the background took the faint outskirts the crop took
   in, such as a glow's far reach, it crops again to the box the shapes fill.
   It joins pieces of one shape that another shape cuts apart. A straight or

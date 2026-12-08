@@ -292,7 +292,41 @@ function candleSplit(options: Partial<CandleOptions>) {
     while (labels[y * w + x] !== body && y < top + 60) y++;
     off.push(Math.abs(y - top));
   }
-  return { parts, top: off };
+  // The flame's sides: how far each point of its drawn outline lies from
+  // the outline of its label (with the inner flame's), but for the 10 px
+  // at its tip and at its base, where it meets the wick.
+  const flame = new Set([parts[2]!.label, parts[3]!.label]);
+  const outline: number[] = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const a = flame.has(labels[y * w + x]!);
+      if (x + 1 < w && a !== flame.has(labels[y * w + x + 1]!)) outline.push(x + 1, y + 0.5);
+      if (y + 1 < h && a !== flame.has(labels[(y + 1) * w + x]!)) outline.push(x + 0.5, y + 1);
+    }
+  }
+  const [tip, base, fw] = [c.top - 230, c.top - 25, 70];
+  const sides: number[] = [];
+  for (const s of [1, -1]) {
+    const p = [500, tip, 500 + s * fw * 0.4, tip + (base - tip) * 0.35, 500 + s * fw, base - fw * 0.9, 500, base];
+    for (let k = 0; k <= 400; k++) {
+      const t = k / 400;
+      const b = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3];
+      const ix = b[0]! * p[0]! + b[1]! * p[2]! + b[2]! * p[4]! + b[3]! * p[6]!;
+      const iy = b[0]! * p[1]! + b[1]! * p[3]! + b[2]! * p[5]! + b[3]! * p[7]!;
+      if (Math.hypot(ix - 500, iy - tip) < 10 || Math.hypot(ix - 500, iy - base) < 10) continue;
+      const px = (ix - crop.originX) * crop.scale;
+      const py = (iy - crop.originY) * crop.scale;
+      let d = Infinity;
+      for (let q = 0; q < outline.length; q += 2) d = Math.min(d, Math.hypot(outline[q]! - px, outline[q + 1]! - py));
+      sides.push(d);
+    }
+  }
+  // Pixels of the flame's label lower down than the flame is drawn, beside
+  // the wick, by more than the edge target's near distance.
+  const below = (base - crop.originY) * crop.scale + TARGETS.EDGE_NEAR;
+  let sliver = 0;
+  for (let y = Math.ceil(below); y < h; y++) for (let x = 0; x < w; x++) if (labels[y * w + x] === parts[2]!.label) sliver++;
+  return { parts, top: off, sides, sliver };
 }
 
 describe.each<[string, Partial<CandleOptions>]>([
@@ -313,6 +347,17 @@ describe.each<[string, Partial<CandleOptions>]>([
     const share = (d: number) => top.filter((e) => e <= d).length / top.length;
     expect(share(TARGETS.EDGE_NEAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_NEAR_SHARE);
     expect(share(TARGETS.EDGE_FAR)).toBeGreaterThanOrEqual(TARGETS.EDGE_FAR_SHARE);
+  });
+
+  test("the body's top and the flame's sides come out within 1 px of where they are drawn", () => {
+    const { top, sides } = found();
+    expect(sides.length).toBeGreaterThan(600);
+    expect(Math.max(...top)).toBeLessThanOrEqual(1);
+    expect(Math.max(...sides)).toBeLessThanOrEqual(1);
+  });
+
+  test('the blurred pixels beside the wick, nearer the glow in colour than the flame, are not the flame: none of it lies below its base', () => {
+    expect(found().sliver).toBe(0);
   });
 });
 
