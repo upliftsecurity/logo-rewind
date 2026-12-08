@@ -6,6 +6,7 @@ import './node-flags.ts';
 export { EDGE_FEATURES, carryOn, chainPixels, edgeFeatures, edgeLines, matchFeatures, runBetween, sameCircle, sameRun, type EdgeFeatureMatch, type EdgeFeatures, type EdgeRun } from './edge-features.ts';
 export { JUDGED_SIZES, ownerGuide, smallSizeMaterial, type ViewWarnings } from './material.ts';
 export { loadHeldOut, parseEvaluationManifest, validateEvaluationManifest, type EvaluationManifest, type HeldOutLogo, type NotedCircle } from './notes.ts';
+export { cutCircles, isNoted, mapOutlines, pairNearest, slackOf, type Outline, type Round } from './noted-circles.ts';
 export { V1_STEPS, runV1, type V1Run, type V1Step } from './run.ts';
 export { colourJudgedLabels, prepare, score, type ColourJudging, type NotedCircleScore, type Prepared, type Reference, type Score, type ScoreOptions, type Verdicts } from './score.ts';
 export { detail, summaryTable, type Scored } from './scorecard.ts';

@@ -432,8 +432,8 @@ export interface RoundPart extends Circle {
   turn: number;
 }
 
-/** Radians round a round part's circle from its start to angle a (as RoundPart.start is), the way the part turns: 0 up to 2π. */
-export function intoPart(part: RoundPart, a: number): number {
+/** Radians round a round part's circle, or an arc's, from its start to angle a (as RoundPart.start is), the way it turns: 0 up to 2π. */
+export function intoPart(part: { start: number; turn: number }, a: number): number {
   const d = ((a - part.start) * Math.sign(part.turn)) % (2 * Math.PI);
   return d < 0 ? d + 2 * Math.PI : d;
 }
@@ -451,6 +451,52 @@ function onOneEllipse(pts: readonly Point[], tolerance: number): boolean {
     const q = ellipseNearest(E, p);
     return Math.hypot(q.x - p.x, q.y - p.y) <= tolerance;
   });
+}
+
+/** Outline points a round stretch is grown from, about a point per px: a quarter of the smallest circle's round. */
+export function roundSeed(o = CIRCLE): number {
+  return Math.max(8, Math.floor((Math.PI * o.MIN_RADIUS) / 2));
+}
+
+/**
+ * The stretch of outline points from i to j, grown from the `seed` points
+ * starting at s, each way while `fits(i, j)` holds it: by doubling steps,
+ * then halving back to the last that fits, twice over. Null where the seed's
+ * own points don't fit.
+ */
+export function growStretch(fits: (i: number, j: number) => boolean, s: number, seed: number): [number, number] | null {
+  let lo = s;
+  let hi = s + seed - 1;
+  if (!fits(lo, hi)) return null;
+  for (let round = 0; round < 2; round++) {
+    let step = seed;
+    let ok = hi;
+    while (fits(lo, ok + step)) {
+      ok += step;
+      step *= 2;
+    }
+    let bad = ok + step;
+    while (bad - ok > 1) {
+      const m = (ok + bad) >> 1;
+      if (fits(lo, m)) ok = m;
+      else bad = m;
+    }
+    hi = ok;
+    step = seed;
+    ok = lo;
+    while (fits(ok - step, hi)) {
+      ok -= step;
+      step *= 2;
+    }
+    bad = ok - step;
+    while (ok - bad > 1) {
+      const m = (ok + bad) >> 1;
+      if (fits(m, hi)) ok = m;
+      else bad = m;
+    }
+    lo = ok;
+  }
+  return [lo, hi];
 }
 
 /**
@@ -480,8 +526,7 @@ function onOneEllipse(pts: readonly Point[], tolerance: number): boolean {
  */
 export function roundParts(outline: readonly Point[], o = CIRCLE, runs: readonly StraightRun[] = straightRuns(outline)): RoundPart[] {
   const n = outline.length;
-  // Outline points a stretch is grown from, about a point per px: a quarter of the smallest circle's.
-  const seed = Math.max(8, Math.floor((Math.PI * o.MIN_RADIUS) / 2));
+  const seed = roundSeed(o);
   if (n < 2 * seed || outlineCircle(outline, o) || onOneEllipse(outline, o.TOLERANCE)) return [];
   const at = (k: number) => outline[((k % n) + n) % n]!;
   const span = (i: number, j: number) => {
@@ -498,42 +543,8 @@ export function roundParts(outline: readonly Point[], o = CIRCLE, runs: readonly
     const c = fitCircle(span(i, j));
     return c.max <= o.TOLERANCE && c.r <= widest;
   };
-  // The stretch from i to j grown each way while one circle holds it within
-  // TOLERANCE: by doubling steps, then halving back to the last that fits.
-  const grow = (s: number): [number, number] | null => {
-    let lo = s;
-    let hi = s + seed - 1;
-    if (!fits(lo, hi)) return null;
-    for (let round = 0; round < 2; round++) {
-      let step = seed;
-      let ok = hi;
-      while (fits(lo, ok + step)) {
-        ok += step;
-        step *= 2;
-      }
-      let bad = ok + step;
-      while (bad - ok > 1) {
-        const m = (ok + bad) >> 1;
-        if (fits(lo, m)) ok = m;
-        else bad = m;
-      }
-      hi = ok;
-      step = seed;
-      ok = lo;
-      while (fits(ok - step, hi)) {
-        ok -= step;
-        step *= 2;
-      }
-      bad = ok - step;
-      while (ok - bad > 1) {
-        const m = (ok + bad) >> 1;
-        if (fits(m, hi)) ok = m;
-        else bad = m;
-      }
-      lo = ok;
-    }
-    return [lo, hi];
-  };
+  // The stretch from i to j grown each way while one circle holds it within TOLERANCE.
+  const grow = (s: number) => growStretch(fits, s, seed);
   const turnOf = (c: Circle, lo: number, hi: number) => {
     let t = 0;
     for (let k = lo + 1; k <= hi; k++) t += angleStep(c, at(k - 1), at(k));

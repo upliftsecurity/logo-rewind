@@ -203,7 +203,7 @@ export interface CircleCheck {
   cx: number;
   cy: number;
   r: number;
-  /** Degrees: how far round its circle it goes: 360 for a whole circle, less for a round part (RoundPart). */
+  /** Degrees: how far round its circle it goes: 360 for a whole circle, less for a round part (RoundPart) or a cut circle's arcs added up (CutCircle). */
   sweep: number;
   /** Kinds of the result shapes and segments drawing the circle, as "shape kind/segment kind". */
   drawnBy: string[];
@@ -232,12 +232,27 @@ export function sameRun(a: { line: Line; t0: number; t1: number }, b: { line: Li
   return hi - lo > 0.5 * Math.min(a.t1 - a.t0, b.t1 - b.t0);
 }
 
-/** A circle to check: a whole circle, or a round part of one. */
-export type MeasuredCircle = Circle | RoundPart;
+/**
+ * A circle other parts cut into arcs, such as a round window's inner edge that
+ * its cross cuts into four: the circle, and each arc of it the outlines have,
+ * placed on it as a round part is (RoundPart.start, .turn).
+ */
+export interface CutCircle extends Circle {
+  arcs: { start: number; turn: number }[];
+}
 
-/** Radians: how far round its circle a measured circle goes. */
+/** A circle to check: a whole circle, a round part of one, or one cut into arcs. */
+export type MeasuredCircle = Circle | RoundPart | CutCircle;
+
+/** The stretches of its circle a measured circle has: null for a whole one. */
+function stretchesOf(c: MeasuredCircle): readonly { start: number; turn: number }[] | null {
+  return 'arcs' in c ? c.arcs : 'turn' in c ? [c] : null;
+}
+
+/** Radians: how far round its circle a measured circle goes, its arcs added up. */
 function sweepOf(c: MeasuredCircle): number {
-  return 'turn' in c ? Math.abs(c.turn) : 2 * Math.PI;
+  const stretches = stretchesOf(c);
+  return stretches ? stretches.reduce((t, s) => t + Math.abs(s.turn), 0) : 2 * Math.PI;
 }
 
 /**
@@ -463,16 +478,19 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
 }
 
 /**
- * A circle's check. A round part is judged on its own stretch of the circle:
- * the segments drawing it are those with ON_SHARE of their samples on the
- * circle within that stretch, and its coverage is counted there, END_MARGIN
- * px at each end left out, where it joins the next part (as a run's corners are).
+ * A circle's check. A round part is judged on its own stretch of the circle,
+ * and a cut circle on its arcs: the segments drawing it are those with
+ * ON_SHARE of their samples on the circle within those stretches, and its
+ * coverage is counted there, END_MARGIN px at each end left out, where it
+ * joins the next part (as a run's corners are). Arcs per shape are counted
+ * over the whole circle, so a cut circle's arcs are all one circle's.
  */
 function checkCircle(c: MeasuredCircle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCheck {
   const sweep = sweepOf(c);
-  const within = (a: number, margin: number) => !('turn' in c) || (intoPart(c, a) >= margin && intoPart(c, a) <= sweep - margin);
+  const stretches = stretchesOf(c);
+  const within = (a: number, margin: number) => !stretches || stretches.some((s) => intoPart(s, a) >= margin && intoPart(s, a) <= Math.abs(s.turn) - margin);
   const angle = (p: Point) => Math.atan2(p.y - c.cy, p.x - c.cx);
-  const margin = 'turn' in c ? g.END_MARGIN / c.r : 0;
+  const margin = stretches ? g.END_MARGIN / c.r : 0;
   const near = (p: Point) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= g.BAND && within(angle(p), 0);
   // Segments are sampled about 1 px apart, so a small circle drawn whole fills every bin.
   const bins = circleBins(c.r);
@@ -521,7 +539,9 @@ export function checkRealGeometry(result: LogoDocument, labels: LabelLayer, opti
 /**
  * Checks that the result draws the given straight runs and circles, on the
  * label map's frame, with real geometry: checkRealGeometry's checks, on runs
- * and circles found some other way, such as along the original's own edges.
+ * and circles found some other way, such as along the original's own edges,
+ * and on circles cut into arcs (CutCircle), which checkRealGeometry's own
+ * search doesn't find.
  */
 export function checkFeatures(
   result: LogoDocument,

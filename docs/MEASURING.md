@@ -339,6 +339,12 @@ is kept.
 `checkFeatures` makes the same checks on runs and circles found some other
 way. Phase 9 finds them along the original's own hard edges too, so a run or
 circle the label map lost is still checked ([EVALUATION.md](EVALUATION.md)).
+It also checks a circle other parts cut into arcs (`CutCircle`), such as a
+round window's inner edge that its cross cuts into four openings, which the
+search here doesn't find: judged as a round part is, on the arcs' stretches
+of the circle, 6 px at each end left out, with arcs per shape counted over
+the whole circle. The evaluation finds such circles among those its notes
+list.
 
 ## Seams (`seamsInside`, `seamsAlongBoundaries`)
 

@@ -129,20 +129,38 @@ evaluation adds three checks.
   pixel to pixel, so a run or circle close to the 2 px line on the original
   can miss it on the map; checking it on the result keeps that from counting
   against v1 when v1 draws it right.
-- **The circles the notes list.** Each is matched, within a sixth of its
-  radius and 4 px, with a circle found on the map, or failing that along the
-  original's edges, and passes when the result draws it with arcs. A circle
-  whose outline runs on into another part, such as a keyhole's round end
-  into its slot, is found as a round part. Where neither finds it, no
-  outline there lies within 2 px of the whole circle, or of more than half
-  of it running on into another part, as when the image draws it out of
-  round. It is then met where v1 offers to make its edge one exact circle
+- **The circles the notes list.** Each is matched with the circle found
+  nearest it, on the map or along the original's edges, and passes when the
+  result draws it with arcs. A found circle may be a noted one when its
+  centre and its radius each lie within a sixth of the noted radius and 4 px
+  of the noted ones; the nearest pairs, by centre and radius together, are
+  matched first, and no found circle stands for two noted ones, so a thin
+  ring's two edges each get their own (#138). A circle found on both the map
+  and the original counts once, as the map's. A circle whose outline runs on
+  into another part, such as a keyhole's round end into its slot, is found
+  as a round part. A circle other parts cut into arcs, such as a round
+  window's inner edge that its cross cuts into four openings, is found from
+  those arcs (`cutCircles`): arcs on two to four outlines, one on each, that
+  lie within 2 px of one circle, leaving out 6 px at each end where the
+  outline runs on into the part that cuts it, no two overlapping, together
+  going more than half way round it. It passes when the result draws them
+  with arcs of that circle, judged on the arcs' stretches of it as a round
+  part is, at most four arcs to a shape over the whole circle. One arc alone,
+  such as a C's outer edge at its gap, is a cut circle, which real geometry
+  counts as no circle; more than four can't be drawn as one circle or four
+  arcs, as #1 asks. Where none of these finds it, no outline there lies
+  within 2 px of the whole circle, of more than half of it running on into
+  another part, or of two to four arcs of it, as when the image draws it out
+  of round. It is then met where v1 offers to make its edge one exact circle
   (#84): one of the suggestions v1 offers on its result (`findSuggestions`)
   makes a whole edge, or a ring's two edges, exact circles, and one of those
-  circles matches the noted one as above. Its edges are judged as v1 draws
-  them, the suggestion not accepted. The scorecard names each circle met
-  so, with the suggestion and how far the edge lies off its circle. Any
-  other is reported as not found, and is a gap.
+  circles, not one a matched found circle already is, matches the noted one
+  as above, nearest first. Its edges are judged as v1 draws them, the
+  suggestion not accepted. The scorecard names each circle met so, with the
+  suggestion and how far the edge lies off its circle, and each found cut
+  into arcs, with how many. Any other is reported as not found, and is a
+  gap; where a circle found there stands for another noted circle, nearer
+  it, the scorecard names that one.
 
 **A shape in the background's colour** (under 2 ΔE2000 from it, such as a
 white padlock on a white background) counts as background, as the measuring

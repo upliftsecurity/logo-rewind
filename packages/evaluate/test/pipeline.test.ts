@@ -1,9 +1,10 @@
 // The evaluation run end to end on a test logo (#11): v1 with no help, every
 // automatic target scored, and the owner's material written. Kansei's wordmark K comes out of
 // separation in two pieces without the correction the fixtures' tests make,
-// which the check against the notes reports. On a made-up logo, a noted
+// which the check against the notes reports. On made-up logos, a noted
 // circle drawn a little out of round counts where v1 offers to make it one
-// exact circle.
+// exact circle, one a cross cuts into four arcs is found from them, and each
+// noted circle is matched with the circle found nearest it.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import { loadFixture } from '@logo-rewind/fixtures/node';
 import { labelAt } from '@logo-rewind/fixtures';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
 import { V1_STEPS, colourJudgedLabels, detail, prepare, runV1, score, smallSizeMaterial, summaryTable, type EvaluationManifest } from '../src/index.ts';
-import { contours, drawOriginal, logo, polar, shape, solid } from './helpers.ts';
+import { contours, drawOriginal, logo, polar, shape, solid, window } from './helpers.ts';
 
 const rasterizer = new NodeRasterizer();
 const tracer = loadTracer();
@@ -151,8 +152,8 @@ describe('a noted circle drawn a little out of round, on a made-up logo', { time
     expect(s.verdicts.realGeometry).toBe(false);
     expect(summaryTable([{ id: notes.id, score: s }])).toContain('1 of 5 noted circles found and drawn with arcs, 3 offered as one exact circle');
     const card = detail({ id: notes.id, score: s });
-    expect(card).toContain(`lopsided offered as one exact circle: no outline there lies within 2 px of a circle, whole or as a round part, and v1 offers to make its edge one, which lies within ${lopsided!.suggestion!.off.toFixed(1)} px of it (suggestion ${lopsided!.suggestion!.id})`);
-    expect(card).toContain('oval **not found**: no outline there lies within 2 px of a circle, whole or as a round part, and v1 offers no exact circle for it');
+    expect(card).toContain(`lopsided offered as one exact circle: no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs, and v1 offers to make its edge one, which lies within ${lopsided!.suggestion!.off.toFixed(1)} px of it (suggestion ${lopsided!.suggestion!.id})`);
+    expect(card).toContain('oval **not found**: no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs, and v1 offers no exact circle for it');
   });
 
   it('meets the real-geometry target by those offers, and misses it without them', async () => {
@@ -166,7 +167,76 @@ describe('a noted circle drawn a little out of round, on a made-up logo', { time
     expect(none.notedCircles.map((c) => c.status)).toEqual(['found-on-map', 'not-found', 'not-found', 'not-found']);
     // Scored without offers, its card says nothing of what v1 offers.
     const card = detail({ id: notes.id, score: none });
-    expect(card).toContain('lopsided **not found**: no outline there lies within 2 px of a circle, whole or as a round part;');
+    expect(card).toContain('lopsided **not found**: no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs;');
     expect(card).not.toContain('v1 offers');
+  });
+});
+
+describe('noted circles a cross cuts into arcs, or a thin ring holds close together, on a made-up logo', { timeout: 300_000 }, () => {
+  // A round window, its inner circle cut into four openings by a cross 44 px wide, and a ring 20 px thick, round
+  // inside and drawn out of round outside, as the out-of-round disc above is. Each edge is noted as a circle.
+  const S = 1254;
+  const wobbly = (a: number) => 170 + 3 * Math.cos(2 * a + 0.4) + Math.sin(3 * a);
+  const drawn = logo(S, [
+    shape('window', 1, window(330, 627, 230, 180, 22), solid(30, 110, 60)),
+    shape('ring', 2, contours(polar(930, 627, wobbly), polar(930, 627, () => 150)), solid(200, 150, 30)),
+  ]);
+  const noted = (id: string, x: number, y: number) => ({ id, paint: 'solid' as const, description: `The ${id}.`, points: [[x, y] as [number, number]] });
+  const notes: EvaluationManifest = {
+    id: 'made-up-windows',
+    width: S,
+    height: S,
+    background: '#ffffff',
+    shapes: [noted('window', 330, 422), noted('ring', 930, 467)],
+    sharedGlows: [],
+    hasLettering: false,
+    relationships: [],
+    traits: [],
+    smallSizeProblems: null,
+    circles: [
+      { id: 'window-outer', shape: 'window', description: "The window's outer edge.", centre: [330, 627], radius: 230 },
+      { id: 'window-inner', shape: 'window', description: "The window's inner edge, its cross cutting it into four.", centre: [330, 627], radius: 180 },
+      { id: 'ring-outer', shape: 'ring', description: "The ring's outer edge, drawn a little out of round.", centre: [930, 627], radius: 170 },
+      { id: 'ring-inner', shape: 'ring', description: "The ring's inner edge.", centre: [930, 627], radius: 150 },
+    ],
+  };
+  const made = (async () => {
+    const v1 = runV1((await drawOriginal(drawn)).image, notes.id, tracer);
+    const result = v1.after.repaint;
+    const prepared = prepare({ separated: v1.after.separate, manifest: notes });
+    return { result, prepared, scored: await score(result, prepared, rasterizer, tracer, { suggestions: findSuggestions(result) }) };
+  })();
+
+  it('finds the circle the cross cuts from its four arcs: met where v1 draws them as arcs of one circle, not met drawn with lines', async () => {
+    const { result, prepared, scored: s } = await made;
+    const inner = s.notedCircles.find((c) => c.id === 'window-inner')!;
+    expect(inner).toMatchObject({ status: 'found-on-map', arcs: 4, pass: true });
+    // Real geometry on the map finds the window's outer edge and the ring's inner one, but not this circle.
+    expect(s.report.realGeometry.circles.some((c) => Math.abs(c.r - inner.noted.r) < 10)).toBe(false);
+    expect(detail({ id: notes.id, score: s })).toContain('window-inner found on the separation, cut into 4 arcs, drawn with arcs');
+    // The same result with each opening's arc drawn as a line: the openings are the contours with straight sides.
+    const flat = structuredClone(result);
+    for (const shape of flat.shapes) {
+      if (shape.geometry.kind !== 'path') continue;
+      for (const contour of shape.geometry.contours) {
+        if (contour.segments.some((seg) => seg.kind === 'line')) contour.segments = contour.segments.map((seg) => (seg.kind === 'arc' ? { kind: 'line', to: seg.to } : seg));
+      }
+    }
+    const drawnFlat = await score(flat, prepared, rasterizer, tracer);
+    expect(drawnFlat.notedCircles.find((c) => c.id === 'window-inner')).toMatchObject({ status: 'found-on-map', arcs: 4, pass: false });
+  });
+
+  it("matches the ring's inner edge with its own circle, and leaves its outer edge, which no circle is found for, unmatched", async () => {
+    const { scored: s } = await made;
+    expect(s.notedCircles.map((c) => [c.id, c.status, c.pass])).toEqual([
+      ['window-outer', 'found-on-map', true],
+      ['window-inner', 'found-on-map', true],
+      // Within a sixth of its radius and 4 px of the inner edge's circle, 20 px inside it; the inner edge, nearer, takes that circle.
+      ['ring-outer', 'not-found', null],
+      ['ring-inner', 'found-on-map', true],
+    ]);
+    expect(detail({ id: notes.id, score: s })).toContain(
+      "ring-outer **not found**: no outline there lies within 2 px of a circle, whole, as a round part or cut into two to four arcs, but for ring-inner's circle, which lies nearer that one, and v1 offers no exact circle for it",
+    );
   });
 });
