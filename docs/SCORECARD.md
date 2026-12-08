@@ -10,6 +10,13 @@ held-out sets (Brightwell Bakery, Ridgeline Coffee and the rest) are made
 up, and their logos were AI-generated for testing. Any match with a real
 company is coincidental, and the images aren't published.
 
+Both sets' points were scored with the plain trace's count as it stood
+before #137, which left out every shape the plain trace paints in the
+background's colour: the backdrop behind the logo, and also the openings it
+paints over a shape. The count now takes in the openings
+([MEASURING.md](MEASURING.md), "Points"). The held-out images are no longer
+available, so neither set can be scored again with it.
+
 ## Final check: the fresh set
 
 v1 on the fresh held-out logos (upliftsecurity/logo-rewind#100), scored as
@@ -28,7 +35,7 @@ is 1,024 px: 0.88 to 1.31 frame px to an image pixel on these logos.
 
 | Target | Met on | Not met on |
 |--------|--------|------------|
-| Points: at most 40% of a plain trace's | Brightwell Bakery, Kestrel Transit, Paper Crane Studio, Tilewise | Emberline Candles (128%): #132. Greenhouse Labs (544%): #137. The owner decided on 2026-12-08 that the plain trace's count includes the shapes it paints over another to make openings; the measuring tool changes with #137 |
+| Points: at most 40% of a plain trace's | Brightwell Bakery, Kestrel Transit, Paper Crane Studio, Tilewise | Emberline Candles (128%): #132. Greenhouse Labs (544%; 13% of every shape the plain trace paints): #137 |
 | Real geometry: every straight run one segment, every circle one circle or up to four arcs | Emberline Candles, Tilewise | Brightwell Bakery: #135 and #136. Kestrel Transit: #135. Paper Crane Studio: #136. Greenhouse Labs: #138 |
 | Shapes: IoU 0.98, and no noted shape joined or dropped | all six | |
 | Edges: 99% within 2 px, 99.5% within 4 px | Brightwell Bakery, Greenhouse Labs, Kestrel Transit, Paper Crane Studio | Emberline Candles (90.2% within 2 px, 91.0% within 4 px): #133. Tilewise (98.8% within 2 px): #134 |
@@ -38,10 +45,10 @@ is 1,024 px: 0.88 to 1.31 frame px to an image pixel on these logos.
 
 Two of these misses are the evaluation's, not v1's drawing:
 
-- **Greenhouse Labs' points** (#137): the plain trace's count leaves out the
-  white panels and window openings it paints over the green outline, so it
-  counts 16 points. Counting every shape it paints, it takes 662, and v1's
-  87 would be 13% of that.
+- **Greenhouse Labs' points** (#137): the count they were scored with left
+  out the white panels and window openings the plain trace paints over the
+  green outline, so it counted 16 points. Counting every shape the plain
+  trace paints, it takes 662, and v1's 87 would be 13% of that.
 - **Greenhouse Labs' real geometry** (#138): its one miss is the round
   window's inner edge, which v1 draws as four arcs of one circle between the
   cross's arms. The evaluation finds no circle cut into quarters.
@@ -162,7 +169,7 @@ as real.
 
 #### greenhouse-labs
 
-- **Points**: 87, against a plain trace's 16: 543.8% (target at most 40%). The plain trace's count leaves out the white panels and window openings it paints over the green outline; counting every shape it paints, it takes 662, and v1's 87 would be 13% of that (#137).
+- **Points**: 87, against a plain trace's 16: 543.8% (target at most 40%). The count they were scored with left out the white panels and window openings the plain trace paints over the green outline; counting every shape it paints, it takes 662, and v1's 87 would be 13% of that (#137).
 - **Straight runs** on the separation: 35, 0 not drawn as one segment.
 - **Circles** on the separation: 1, 0 not drawn with arcs (r 99 px: arcs).
 - **Along the original's edges**: 36 runs and 1 circles; 1 not found on the separation: a 111 px run from (677, 393) to (742, 448), drawn as one segment.
