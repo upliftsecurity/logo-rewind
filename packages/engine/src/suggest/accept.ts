@@ -18,6 +18,7 @@ import type { StepKind } from '../model/step.ts';
 import { transformGeometry, typedToPath } from '../model/transform-geometry.ts';
 import type { AcceptedSuggestion, Bounds, EdgesLayer, Geometry, Gradient, LabelLayer, LogoDocument, Matrix, Paint, Point, Shape } from '../model/types.ts';
 import { fitOutlines } from '../fit/fit.ts';
+import { originalEdges } from '../fit/original.ts';
 import { fillOutlines } from '../fit/fill.ts';
 import { LETTERING_FLAG } from '../fit/lettering.ts';
 import { SolveError, type SolveInput } from '../fit/solve.ts';
@@ -171,7 +172,7 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
   const groups = glows.map((g) => g.shapeIds.map((id) => labelOf.get(id)).filter((l): l is number => l !== undefined));
   // The outlines solved with the set.
   const order = solvedStackOrder(doc);
-  const after = fitOutlines(layer, edges, order, undefined, { solve: solveInput(doc, accepted), groups });
+  const after = fitOutlines(layer, edges, order, undefined, { solve: solveInput(doc, accepted), groups, original: originalEdges(doc) });
   // Lettering stays exactly as the document has it, and a set that would
   // change it is refused. Its outlines may have been fitted by another
   // JavaScript engine, which draws them differently in the last digits
@@ -190,7 +191,7 @@ export function solveAndStack(doc: LogoDocument, set: readonly AcceptedSuggestio
   const same = (a: Geometry | undefined, b: Geometry | undefined) => JSON.stringify(a) === JSON.stringify(b);
   const asStored = doc.shapes.every((s) => s.labelId === undefined || !lettering.has(s.labelId) || same(after.stacked.get(s.labelId), s.geometry));
   // The outlines as they are: visible, and stacked where lettering needs it.
-  const before = fitOutlines(layer, edges, asStored ? undefined : order, undefined, { solve: solveInput(doc) });
+  const before = fitOutlines(layer, edges, asStored ? undefined : order, undefined, { solve: solveInput(doc), original: originalEdges(doc) });
   for (const s of doc.shapes) {
     const l = s.labelId;
     if (l === undefined || !lettering.has(l)) continue;

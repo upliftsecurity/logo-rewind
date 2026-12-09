@@ -295,7 +295,12 @@ frame.
   more that go at least 90% of the way round it (`CIRCLE.MIN_COVERAGE`, the
   same share a circle's drawing must cover). A circle passes when the result
   draws it with arcs only (a circle or round ellipse shape, or a path's
-  arcs), at most four per shape, covering at least 90% of it. Coverage is
+  arcs), at most four per shape, covering at least 90% of it. The line a
+  straight run checked with it is drawn by (the segment drawing most of the
+  run) doesn't count: where a shape's straight side touches a circle, it
+  lies within 2 px of the circle along the stretch they touch, over half its
+  length where the side is short, and draws the side, not the circle
+  (#149). Coverage is
   counted in one-degree bins, but none shorter than 1 px of the circle
   (`circleBins`): segments are sampled about 1 px apart, so a small circle
   drawn whole fills every bin. An outline fills every bin each step between

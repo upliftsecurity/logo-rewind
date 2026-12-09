@@ -210,6 +210,121 @@ export function meetingPoints(g: BoundaryGraph, work: ChainWork[], features: Fea
   return out;
 }
 
+/** Whether line L touches circle C: it passes the circle's centre at its radius, within FIT.TOLERANCE. */
+export function touchesCircle(L: Line, C: Circle): boolean {
+  return Math.abs(Math.abs(lineOffset(L, { x: C.cx, y: C.cy })) - C.r) <= FIT.TOLERANCE;
+}
+
+/** The circle feature holding sample `r`, where `r` lies on a boundary between two shapes and line L touches that circle (touchesCircle); else −1. */
+export function touchedCircle(g: BoundaryGraph, work: ChainWork[], features: Feature[], L: Line, r: { chain: number; k: number }): number {
+  const o = work[r.chain]!.owner[r.k]!;
+  const ch = g.chains[r.chain]!;
+  if (o < 0 || features[o]!.kind !== 'circle' || !ch.left || !ch.right) return -1;
+  return touchesCircle(L, features[o]!.circle!) ? o : -1;
+}
+
+/**
+ * Where a shape's straight side touches another shape's circle: there, by
+ * junction, and the boundaries between them that draw nothing (`chains`).
+ * The map gives the two shapes a boundary along the stretch where the side
+ * and the circle lie within a pixel or two of each other, ending at two
+ * junctions where both meet the background. Where that boundary lies on a
+ * circle feature, and at each of its junctions the circle's shape meets the
+ * background on that circle and the side's shape meets it on one line
+ * feature, the same at both, that touches the circle (touchesCircle) and
+ * runs on along the side past each junction for FIT.MIN_SPAN samples, the
+ * boundary and its junctions within a run's tolerance of both the line and
+ * the circle, and the point where they touch between the junctions, the
+ * two junctions are that point where the line touches the circle: the line is
+ * moved across onto it, and the boundary between them draws nothing. So the
+ * circle is drawn whole and the side as one line. Junctions already one
+ * point where lines meet (`taken`) are left as they are, as is a line that
+ * touches a second circle.
+ */
+export function touchPoints(g: BoundaryGraph, work: ChainWork[], features: Feature[], taken: ReadonlyMap<number, Point>): { meets: Map<number, Point>; chains: Set<number> } {
+  const at = new Map<number, number[]>();
+  g.chains.forEach((ch, c) => {
+    if (!ch.closed) for (const j of new Set([ch.from, ch.to])) at.set(j, [...(at.get(j) ?? []), c]);
+  });
+  // The feature holding a chain's samples within CORNER_SNAP of its end at junction j.
+  const endOwner = (c: number, j: number) => {
+    const owner = work[c]!.owner;
+    const n = owner.length;
+    const last = g.chains[c]!.to === j;
+    for (let d = 0; d <= FIT.CORNER_SNAP && d < n; d++) {
+      const f = owner[last ? n - 1 - d : d]!;
+      if (f >= 0) return f;
+    }
+    return -1;
+  };
+  // How many samples feature f holds on from chain c's end at junction j, from the first it holds.
+  const heldFrom = (c: number, j: number, f: number) => {
+    const owner = work[c]!.owner;
+    const n = owner.length;
+    const last = g.chains[c]!.to === j;
+    let d = 0;
+    while (d < n && owner[last ? n - 1 - d : d] !== f) d++;
+    let m = 0;
+    while (d + m < n && owner[last ? n - 1 - d - m : d + m] === f) m++;
+    return m;
+  };
+  const joins = (c: number, a: number, b: number) => {
+    const ch = g.chains[c]!;
+    return (ch.left === a && ch.right === b) || (ch.left === b && ch.right === a);
+  };
+  // The line feature the side's shape meets the background on at both of chain c's junctions, the circle's shape meeting it on circle fc; else −1.
+  const sideLine = (c: number, round: number, side: number, fc: number) => {
+    let fl = -1;
+    for (const j of [g.chains[c]!.from, g.chains[c]!.to]) {
+      const others = (at.get(j) ?? []).filter((d) => d !== c);
+      const a = others.filter((d) => joins(d, round, 0));
+      const b = others.filter((d) => joins(d, side, 0));
+      const l = b.length === 1 ? endOwner(b[0]!, j) : -1;
+      if (others.length !== 2 || a.length !== 1 || endOwner(a[0]!, j) !== fc || l < 0 || features[l]!.kind !== 'line' || (fl >= 0 && l !== fl)) return -1;
+      // The side runs on along its line past the junction.
+      if (heldFrom(b[0]!, j, l) < FIT.MIN_SPAN) return -1;
+      fl = l;
+    }
+    return fl;
+  };
+  const meets = new Map<number, Point>();
+  const chains = new Set<number>();
+  const moved = new Set<number>();
+  g.chains.forEach((ch, c) => {
+    if (ch.closed || ch.from === ch.to || !ch.left || !ch.right || taken.has(ch.from) || taken.has(ch.to) || meets.has(ch.from) || meets.has(ch.to)) return;
+    const owners = new Map<number, number>();
+    for (const f of work[c]!.owner) if (f >= 0) owners.set(f, (owners.get(f) ?? 0) + 1);
+    const [fc, held] = [...owners].sort((a, b) => b[1] - a[1])[0] ?? [-1, 0];
+    if (fc < 0 || features[fc]!.kind !== 'circle' || 2 * held < work[c]!.owner.length) return;
+    const C = features[fc]!.circle!;
+    // The point a line touches the circle at: from the circle's centre toward the line, along its normal, out to the circle.
+    const touch = (L: Line) => {
+      const s = lineOffset(L, { x: C.cx, y: C.cy }) > 0 ? -1 : 1;
+      return { x: C.cx - s * L.dy * C.r, y: C.cy + s * L.dx * C.r };
+    };
+    // The boundary and its junctions lie within a run's tolerance of both the line and the circle, and the point the line touches the circle at lies between the junctions.
+    const near = (L: Line, p: Point) => Math.abs(lineOffset(L, p)) <= STRAIGHT_RUN.TOLERANCE + 0.5 && Math.abs(circleOffset(C, p)) <= STRAIGHT_RUN.TOLERANCE + 0.5;
+    const touches = (l: number) => {
+      const L = features[l]!.line!;
+      const ends = [g.junctions[ch.from]!, g.junctions[ch.to]!].map((p) => lineAlong(L, p));
+      const t = lineAlong(L, touch(L));
+      return touchesCircle(L, C) && t > Math.min(...ends) && t < Math.max(...ends) && [g.junctions[ch.from]!, g.junctions[ch.to]!, ...work[c]!.samples].every((p) => near(L, p));
+    };
+    const fl = [sideLine(c, ch.left, ch.right, fc), sideLine(c, ch.right, ch.left, fc)].find((l) => l >= 0 && !moved.has(l) && touches(l));
+    if (fl === undefined) return;
+    const L = features[fl]!.line!;
+    const n = { x: -L.dy, y: L.dx };
+    const T = touch(L);
+    const d = lineOffset(L, T);
+    features[fl] = { ...features[fl]!, line: { ...L, cx: L.cx + d * n.x, cy: L.cy + d * n.y } };
+    moved.add(fl);
+    meets.set(ch.from, T);
+    meets.set(ch.to, T);
+    chains.add(c);
+  });
+  return { meets, chains };
+}
+
 /**
  * The point nearest a set of lines, by least squares, on those of them that
  * must keep it (`pinned`): where two pinned ones cross, the first two that
@@ -260,16 +375,17 @@ function meetNearest(lines: Line[], pinned: Line[]): Point | null {
  * The knots along a chain and the pieces between them: its ends (junctions),
  * its corners, and the ends of the features on it, a feature's ends carried
  * to a corner or junction close by; `meets`, where junctions are one point
- * where lines meet (meetingPoints).
+ * where lines meet (meetingPoints) or where a side touches a circle
+ * (touchPoints, whose boundaries drawing nothing are `points`).
  */
-export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, c: number, meets: ReadonlyMap<number, Point> = new Map()): void {
+export function placeKnots(g: BoundaryGraph, work: ChainWork[], features: Feature[], smooth: SmoothEnds, c: number, meets: ReadonlyMap<number, Point> = new Map(), points: ReadonlySet<number> = new Set()): void {
   const chain = g.chains[c]!;
   const cw = work[c]!;
   const n = cw.samples.length;
   const closed = chain.closed;
   const mod = (i: number) => (closed ? ((i % n) + n) % n : i);
-  if (isStub(g, work, c) && meets.has(chain.from) && meets.get(chain.from) === meets.get(chain.to)) {
-    // A stub inside a point where lines meet: it draws nothing there.
+  if ((isStub(g, work, c) || points.has(c)) && meets.has(chain.from) && meets.get(chain.from) === meets.get(chain.to)) {
+    // A stub inside a point where lines meet, or a boundary where a side touches a circle (touchPoints): it draws nothing there.
     const X = meets.get(chain.from)!;
     cw.knots = [
       { k: -0.5, junction: chain.from, corner: true, tangent: null, pos: X },

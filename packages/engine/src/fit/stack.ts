@@ -81,6 +81,15 @@ export const STACK = {
    * drawn only where it reaches this far into the shapes above.
    */
   INSET: 3,
+  /**
+   * Label px: along a circle the shape draws arcs of elsewhere, which the
+   * measuring tools read drawn by any segment with half its length or more
+   * within their 2 px band of it, a continuation starts this far inside the shape and is drawn
+   * only where it reaches this far into the shapes above, all along, so its
+   * ways in and out cross the band with less than half their length in it
+   * (4 px of 10).
+   */
+  ROUND_INSET: 5,
   /** Label px: elsewhere, a depth below this is none, and the outline keeps to the shared boundary. */
   MIN_DEPTH: 0.25,
   /** Label px at a straight run's ends in which the measuring tools read no anchor point. */
@@ -381,10 +390,11 @@ export interface StackNote {
   reason: string;
 }
 
-/** A stretch of a run of boundaries a shape shares with shapes above it: along a straight run of #1's (lines of the fit that draw one) or not. */
+/** A stretch of a run of boundaries a shape shares with shapes above it: along a straight run of #1's (lines of the fit that draw one), along a circle the shape draws arcs of elsewhere (`round`), or neither. */
 export interface SharedPart {
   drawing: ChainDrawing;
   straight: boolean;
+  round?: boolean;
 }
 
 /**
@@ -395,6 +405,19 @@ export interface SharedPart {
  */
 function sharedParts(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (other: number) => boolean): SharedPart[][] {
   const otherOf = (u: ChainUse) => (u.reversed ? g.chains[u.chain]!.right : g.chains[u.chain]!.left);
+  // The circles the shape's own outline draws arcs of where nothing above covers it: where its boundary with a shape above is an arc of one, its circle runs on under that shape.
+  const own: { c: Point; r: number }[] = [];
+  for (const loop of g.outlines.get(r.label) ?? []) {
+    for (const u of loop.filter((v) => !covered(otherOf(v)))) {
+      const d = drawn[u.chain]!;
+      let at = d.start;
+      for (const { seg } of d.segs) {
+        const arc = seg.kind === 'arc' ? arcToCenter(at, seg) : null;
+        if (arc && Math.abs(arc.rx - arc.ry) < 1e-9) own.push({ c: { x: arc.cx, y: arc.cy }, r: arc.rx });
+        at = seg.to;
+      }
+    }
+  }
   const runs: SharedPart[][] = [];
   for (const loop of g.outlines.get(r.label) ?? []) {
     const shared = loop.map((u) => covered(otherOf(u)));
@@ -411,22 +434,28 @@ function sharedParts(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
         run.push(orient(drawn[v.chain]!, v.reversed));
         i++;
       }
-      runs.push(splitStraight({ start: run[0]!.start, segs: run.flatMap((d) => d.segs) }, r));
+      runs.push(splitStraight({ start: run[0]!.start, segs: run.flatMap((d) => d.segs) }, r, own));
     }
   }
   return runs;
 }
 
-/** A drawing split where it goes from lines of straight runs to other segments and back. */
-function splitStraight(d: ChainDrawing, r: Reach): SharedPart[] {
+/**
+ * A drawing split where it goes from lines of straight runs, and arcs along
+ * `circles` (those the shape's own outline draws elsewhere), to other
+ * segments and back.
+ */
+function splitStraight(d: ChainDrawing, r: Reach, circles: readonly { c: Point; r: number }[]): SharedPart[] {
   const parts: SharedPart[] = [];
   let at = d.start;
   for (const x of d.segs) {
     // A line of a straight run, unless it is its last STACK.RUN_END px: the measuring tools read no anchor there, so the outline may leave it.
-    const straight = x.seg.kind === 'line' && x.line >= 0 && !atRunEnd(at, x.seg.to, x.line, r);
+    // An arc along one of the shape's own circles is kept as one too: carried on any other way, the outline would draw its circle with curves.
+    const round = x.seg.kind === 'arc' && onCircle(circles, r.runs.band, at, x.seg);
+    const straight = (x.seg.kind === 'line' && x.line >= 0 && !atRunEnd(at, x.seg.to, x.line, r)) || round;
     const last = parts[parts.length - 1];
-    if (last && last.straight === straight) last.drawing.segs.push(x);
-    else parts.push({ drawing: { start: at, segs: [x] }, straight });
+    if (last && last.straight === straight && !!last.round === round) last.drawing.segs.push(x);
+    else parts.push({ drawing: { start: at, segs: [x] }, straight, ...(round ? { round } : {}) });
     at = x.seg.to;
   }
   return parts;
@@ -434,6 +463,12 @@ function splitStraight(d: ChainDrawing, r: Reach): SharedPart[] {
 
 /** Map px kept clear of where the measuring tools would read an anchor point on a straight run. */
 const RUN_SLACK = 0.5;
+
+/** Whether an arc from `at` lies along one of `circles`: its ends and middle within `band` of it. */
+function onCircle(circles: readonly { c: Point; r: number }[], band: number, at: Point, arc: Segment): boolean {
+  const pts = [at, pointOn(at, arc, 0.5), arc.to];
+  return circles.some(({ c, r: radius }) => pts.every((q) => Math.abs(dist(q, c) - radius) <= band));
+}
 
 /**
  * Whether an anchor point at p would be read on none of the straight runs
@@ -476,7 +511,9 @@ function atRunEnd(a: Point, b: Point, id: number, r: Reach): boolean {
  * under them: in one segment across where it fades on both sides
  * (closeUnder, given which boundaries with the background fade, `fades`),
  * or else as everything it may cover in one region (regionStack) or
- * boundary by boundary (stackEach), whichever takes fewer points. A region
+ * boundary by boundary (stackEach), whichever takes fewer points; boundary
+ * by boundary where it shares a stretch of its own circle with a shape
+ * above (SharedPart's `round`), which it keeps whole that way. A region
  * that takes no more points than the shape's cut outline is drawn without
  * trying the other way, which carries that outline on and so rarely takes
  * fewer, and on a shape under many others takes long. `pieces` holds what
@@ -486,7 +523,9 @@ export function stackShape(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], co
   const across = fades ? closeUnder(r, g, drawn, covered, fades) : null;
   if (across) return across;
   r.edges = fittedEdges(r, g, drawn, covered);
-  const region = regionStack(r, g, drawn, covered);
+  // Drawn as one region, its outline would leave its own circle under the shapes above it, and draw that circle with curves.
+  const round = sharedParts(r, g, drawn, covered).some((run) => run.some((p) => p.round));
+  const region = round ? null : regionStack(r, g, drawn, covered);
   const most = region ? pointsIn(region.contours) : Infinity;
   if (region && most <= pointsIn((g.outlines.get(r.label) ?? []).map((loop) => assemble(loop, drawn)))) return region;
   const kept: StackNote[] = [];
@@ -658,12 +697,13 @@ function stackEach(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered: (
         if (!part.straight) drawings.push(offsetRun(part.drawing, r, pieces));
         else {
           drawings.push(part.drawing);
-          // Its way in and out may start on the stretches either side, so it covers where they meet.
+          // Its way in and out may start on the stretches either side, so it covers where they meet; along a circle, where those run on along the circle, it starts on the stretch itself.
           const prev = alongDrawing(parts[k - 1]?.drawing ?? before, STACK.STEP);
           const next = alongDrawing(parts[k + 1]?.drawing ?? after, STACK.STEP);
           const core = alongDrawing(part.drawing, STACK.STEP);
-          const lead = prev.slice(Math.max(0, prev.length - 1 - LEAD), -1);
-          own.push(...runPieces([...lead, ...core, ...next.slice(1, 1 + LEAD)], lead.length, lead.length + core.length - 1, r));
+          const reach = part.round ? 0 : LEAD;
+          const lead = prev.slice(Math.max(0, prev.length - 1 - reach), -1);
+          own.push(...runPieces([...lead, ...core, ...next.slice(1, 1 + reach)], lead.length, lead.length + core.length - 1, r, !!part.round));
         }
       }
     }
@@ -703,21 +743,22 @@ export interface RunPoint {
  * STACK.TOLERANCE of the depths; where they would still, the depth there
  * halves until it doesn't, or is too little to draw.
  */
-function runPieces(pts: RunPoint[], first: number, last: number, r: Reach): Contour[] {
+function runPieces(pts: RunPoint[], first: number, last: number, r: Reach, round = false): Contour[] {
   const n = pts.length;
   if (last - first < 2) return [];
   // Depths along the run and the stretches beside it, so they fall to none only where the shared boundary ends; drawn along the run itself, points first to last.
   const { depth: all, hard } = runDepths(pts, r);
   const depth = pts.map((_, k) => (k >= first && k <= last ? all[k]! : 0));
-  // Where the measuring tools read no anchor point on a straight run, as near its ends, a continuation may be shallower than STACK.INSET.
-  const least = (k: number) => (k >= first && k <= last && offRuns(r, pts[k]!.p) ? STACK.MIN_DEPTH : STACK.INSET);
+  // Where the measuring tools read no anchor point on a straight run, as near its ends, a continuation may be shallower than STACK.INSET; along a circle (`round`) they read every segment
+  // lying along it, ends or not, so there it never is.
+  const least = (k: number) => (round ? STACK.ROUND_INSET : k >= first && k <= last && offRuns(r, pts[k]!.p) ? STACK.MIN_DEPTH : STACK.INSET);
   const out: Contour[] = [];
   const tight = new Uint8Array(n);
   for (let i = Math.max(1, first); i < Math.min(n - 1, last + 1); i++) {
     if (depth[i]! < least(i)) continue;
     let j = i;
     while (j + 1 < n - 1 && depth[j + 1]! >= least(j + 1)) j++;
-    const piece = drawPiece(pts, depth, hard, i, j, r, first, last, tight);
+    const piece = drawPiece(pts, depth, hard, i, j, r, first, last, tight, round);
     if (typeof piece === 'number') {
       // Where its curves leave the shapes above, they keep within STACK.TOLERANCE of its depth there before it gives any depth up.
       if (!tighten(tight, piece, i, j)) shallower(depth, piece, i, j, least);
@@ -902,7 +943,8 @@ const LEAD = 8;
 
 /**
  * One continuation's closed outline along a straight run, for run points i
- * to j: from a point STACK.INSET inside the shape near i, straight across
+ * to j (along a circle the measuring tools read, `round`, STACK.ROUND_INSET
+ * in place of STACK.INSET throughout): from a point STACK.INSET inside the shape near i, straight across
  * the run to i's depth, the fewest curves within bandAt's band round the
  * depths to j's (within STACK.TOLERANCE of them at those `tight`; straight
  * lines where they come within STACK.INSET of the run, as they may near its
@@ -924,15 +966,16 @@ function drawPiece(
   coreFirst: number,
   coreLast: number,
   tight: Uint8Array,
+  round = false,
 ): Contour | null | number | { hard: number } {
-  const c = STACK.INSET;
+  const c = round ? STACK.ROUND_INSET : STACK.INSET;
   const at = (k: number, d: number): Point => ({ x: pts[k]!.p.x - pts[k]!.n.x * d, y: pts[k]!.p.y - pts[k]!.n.y * d });
   // Its way back runs inside the shape, STACK.INSET or at least just beyond the band, clear of the shape's edges with what it may not go under;
-  // where the measuring tools read no anchor point on the run, as near its ends, it may run along the run itself.
-  const nearEnd = (k: number) => k >= coreFirst && k <= coreLast && offRuns(r, pts[k]!.p);
+  // where the measuring tools read no anchor point on the run, as near its ends, it may run along the run itself; along a circle (`round`), never.
+  const nearEnd = (k: number) => !round && k >= coreFirst && k <= coreLast && offRuns(r, pts[k]!.p);
   const room = (k: number): number | null => {
-    // Deeper where the fitted line lies off the map's edge into the shape.
-    for (const d of [c, STACK.LINE_BAND + 0.2, c + 1, c + 2, c + 3]) if (insideOwn(r, at(k, d), 1.5, d + 0.5)) return d;
+    // Deeper where the fitted line lies off the map's edge into the shape; along a circle, never nearer it than STACK.ROUND_INSET.
+    for (const d of round ? [c, c + 1, c + 2, c + 3] : [c, STACK.LINE_BAND + 0.2, c + 1, c + 2, c + 3]) if (insideOwn(r, at(k, d), 1.5, d + 0.5)) return d;
     return nearEnd(k) ? 0 : null;
   };
   const inside = (k: number): Point => at(k, room(k) ?? c);

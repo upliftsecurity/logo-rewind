@@ -11,6 +11,7 @@
 // before any mirrored paint accepted (paint.ts).
 import type { EdgesLayer, LogoDocument } from '../model/types.ts';
 import { fitOutlines } from '../fit/fit.ts';
+import { originalEdges } from '../fit/original.ts';
 import { SEPARATION_LAYERS } from '../separate/separate.ts';
 import { tracedLabels } from '../trace/trace.ts';
 import { boxOf, solveInput } from './accept.ts';
@@ -31,7 +32,7 @@ const KINDS: SuggestionKind[] = ['symmetry', 'sizes', 'lines', 'round', 'placeme
 /** The boxes of a document's visible outlines, as solving it with its own set draws them (accept.ts), and of its glows. */
 function visibleBoxes(doc: LogoDocument): PaintBoxes {
   const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
-  const { cut } = fitOutlines(tracedLabels(doc)!, edges, undefined, undefined, { solve: solveInput(doc) });
+  const { cut } = fitOutlines(tracedLabels(doc)!, edges, undefined, undefined, { solve: solveInput(doc), original: originalEdges(doc) });
   return {
     shape: (l) => boxOf(cut.get(l) ?? doc.shapes.find((s) => s.labelId === l)!.geometry),
     glow: (i) => boxOf(doc.glows![i]!.geometry),

@@ -37,6 +37,7 @@ import type { StepKind } from '../model/step.ts';
 import type { EdgesLayer, Glow, ImageLayer, LabelLayer, LogoDocument, PaintKind, RadialGradient, Region, Shape, SharedGradient } from '../model/types.ts';
 import { ownGradientElementId } from '../model/validate.ts';
 import { groupOutlines } from '../fit/fit.ts';
+import { originalEdges } from '../fit/original.ts';
 import { SOURCE_LAYER_ID } from '../image/prepare.ts';
 import { glowsOver, separationFrame } from '../separate/correct.ts';
 import { OUTLINE } from '../separate/matte.ts';
@@ -319,7 +320,7 @@ export function repaintAndReport(doc: LogoDocument): Repainted {
     return id;
   };
   // Each glow's outline is its shapes' visible parts as the version draws them: solved with any suggestions accepted.
-  const outlines = kept.length ? groupOutlines(s.labels, doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges), kept.map((g) => g.labelIds), solveInput(doc)) : [];
+  const outlines = kept.length ? groupOutlines(s.labels, doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges), kept.map((g) => g.labelIds), solveInput(doc), originalEdges(doc)) : [];
   const glows: Glow[] = [];
   kept.forEach((g, i) => {
     const geometry = outlines[i];

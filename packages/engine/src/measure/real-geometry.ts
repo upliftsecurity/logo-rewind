@@ -349,14 +349,14 @@ interface RunPiece {
  * line. Only then: a thin sliver's far side can lie within BAND of a bowed
  * run's curve though not of its line, and would break a run its line draws whole.
  */
-function checkRun(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY): StraightRunCheck {
+function checkRun(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY): { check: StraightRunCheck; own: number | undefined } {
   const alongLine = checkRunNear(run, drawn, g, (p) => Math.abs(across(run.line, p)) <= g.BAND);
-  if (run.bow < g.VISIBLE_BOW || alongLine.pass) return alongLine;
+  if (run.bow < g.VISIBLE_BOW || alongLine.check.pass) return alongLine;
   return checkRunNear(run, drawn, g, (p) => Math.abs(offCurve(run.line, run.curve, p)) <= g.BAND);
 }
 
-/** A run's check, with `near` saying which points lie on it, away from where along it they lie. */
-function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, near: (p: Point) => boolean): StraightRunCheck {
+/** A run's check, with `near` saying which points lie on it, away from where along it they lie; and the segment drawing most of it (`own`). */
+function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, near: (p: Point) => boolean): { check: StraightRunCheck; own: number | undefined } {
   const { line, t0, t1 } = run;
   const m = g.END_MARGIN;
   const onLine = (p: Point) => {
@@ -499,7 +499,7 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
   // #1: one line, or, where the run visibly bows, one curve; one segment either way.
   const kindsOk = run.bow >= g.VISIBLE_BOW || segmentKinds.every((k) => k === 'line');
   const pt = (t: number): Point => ({ x: line.cx + line.dx * t, y: line.cy + line.dy * t });
-  return {
+  const check = {
     from: pt(t0),
     to: pt(t1),
     length: t1 - t0,
@@ -511,6 +511,7 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
     coverage,
     pass: anchorsInside === 0 && segmentKinds.length > 0 && kindsOk && coverage >= g.MIN_COVERAGE,
   };
+  return { check, own: own?.seg };
 }
 
 /**
@@ -521,7 +522,7 @@ function checkRunNear(run: MeasuredRun, drawn: Drawn, g: typeof REAL_GEOMETRY, n
  * joins the next part (as a run's corners are). Arcs per shape are counted
  * over the whole circle, so a cut circle's arcs are all one circle's.
  */
-function checkCircle(c: MeasuredCircle, drawn: Drawn, g: typeof REAL_GEOMETRY): CircleCheck {
+function checkCircle(c: MeasuredCircle, drawn: Drawn, g: typeof REAL_GEOMETRY, sides: ReadonlySet<number> = new Set()): CircleCheck {
   const sweep = sweepOf(c);
   const stretches = stretchesOf(c);
   const within = (a: number, margin: number) => !stretches || stretches.some((s) => intoPart(s, a) >= margin && intoPart(s, a) <= Math.abs(s.turn) - margin);
@@ -535,7 +536,7 @@ function checkCircle(c: MeasuredCircle, drawn: Drawn, g: typeof REAL_GEOMETRY): 
   const drawnBy = new Set<string>();
   const arcs = new Map<string, number>();
   let ok = true;
-  for (const seg of drawn.segments) {
+  for (const seg of drawn.segments.filter((_, i) => !sides.has(i))) {
     const on = seg.samples.filter(near);
     if (on.length < 2 || on.length < g.ON_SHARE * seg.samples.length) continue;
     drawnBy.add(`${seg.shapeKind}/${seg.kind}`);
@@ -587,7 +588,10 @@ export function checkFeatures(
 ): RealGeometryReport {
   const drawn = drawnOnFrame(result, frameFromLabels(labels));
   const g = limitsOf(options).g;
-  const straight = features.runs.map((r) => checkRun(r, drawn, g));
-  const circles = features.circles.map((c) => checkCircle(c, drawn, g));
+  const runs = features.runs.map((r) => checkRun(r, drawn, g));
+  const straight = runs.map((r) => r.check);
+  // The line each run is drawn by (its own segment) is a straight side: where it touches a circle, within the band along it, it doesn't draw that circle.
+  const sides = new Set(runs.flatMap((r) => (r.own !== undefined && drawn.segments[r.own]!.kind === 'line' ? [r.own] : [])));
+  const circles = features.circles.map((c) => checkCircle(c, drawn, g, sides));
   return { straightRuns: straight, circles, pass: straight.every((r) => r.pass) && circles.every((c) => c.pass) };
 }

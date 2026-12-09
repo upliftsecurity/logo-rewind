@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { findSuggestions } from '@logo-rewind/engine';
+import { findSuggestions, type Geometry } from '@logo-rewind/engine';
 import { loadFixture } from '@logo-rewind/fixtures/node';
 import { labelAt } from '@logo-rewind/fixtures';
 import { NodeRasterizer, loadTracer } from '@logo-rewind/raster-node';
@@ -288,5 +288,104 @@ describe('narrow wedges fanning out from one point, on a made-up logo', { timeou
     const g = v1.after.repaint.shapes.find((x) => x.labelId === label)!.geometry;
     expect(g.kind).toBe('path');
     if (g.kind === 'path') expect(g.contours).toHaveLength(1);
+  });
+});
+
+describe('noted circles that squares touch, on a made-up logo', { timeout: 300_000 }, () => {
+  // Two discs of radius 150, one exact and one out of round by a four-lobed wobble of 1.6 px, each with a 40 px square
+  // either side whose side touches it at its middle. The map gives each square and its disc a boundary all along that
+  // side, which is too short to be a straight run.
+  const S = 1254;
+  const wob = (a: number) => 150 + 1.6 * Math.sin(4 * a + 0.3);
+  const square = (x: number, y: number): Geometry => ({ kind: 'rect', x, y, width: 40, height: 40, rotation: 0 });
+  const drawn = logo(S, [
+    shape('exact', 1, { kind: 'circle', cx: 330, cy: 627, r: 150 }, solid(200, 60, 50)),
+    shape('wobbly', 2, contours(polar(924, 627, wob)), solid(40, 80, 190)),
+    shape('a', 3, square(140, 607), solid(60, 160, 90)),
+    shape('b', 4, square(480, 607), solid(60, 160, 90)),
+    shape('c', 5, square(734, 607), solid(60, 160, 90)),
+    shape('d', 6, square(1074, 607), solid(60, 160, 90)),
+  ]);
+  const noted = (id: string, x: number, y: number) => ({ id, paint: 'solid' as const, description: `The ${id} shape.`, points: [[x, y] as [number, number]] });
+  const notes: EvaluationManifest = {
+    id: 'made-up-touched',
+    width: S,
+    height: S,
+    background: '#ffffff',
+    shapes: [noted('exact', 330, 627), noted('wobbly', 924, 627), noted('a', 160, 627), noted('b', 500, 627), noted('c', 754, 627), noted('d', 1094, 627)],
+    sharedGlows: [],
+    hasLettering: false,
+    relationships: [],
+    traits: [],
+    smallSizeProblems: null,
+    circles: [
+      { id: 'exact', shape: 'exact', description: 'A disc two squares touch.', centre: [330, 627], radius: 150 },
+      { id: 'wobbly', shape: 'wobbly', description: 'A disc two squares touch, drawn a little out of round.', centre: [924, 627], radius: 150 },
+    ],
+  };
+  const made = (async () => {
+    const v1 = runV1((await drawOriginal(drawn)).image, notes.id, tracer);
+    return { v1, scored: await score(v1.after.repaint, prepare({ separated: v1.after.separate, manifest: notes }), rasterizer, tracer, { suggestions: findSuggestions(v1.after.repaint) }) };
+  })();
+
+  it('draws each with arcs of one circle, the squares still meeting it, and meets the real-geometry target', async () => {
+    const { v1, scored: s } = await made;
+    expect(s.notedCircles.map((c) => [c.id, c.pass])).toEqual([
+      ['exact', true],
+      ['wobbly', true],
+    ]);
+    expect(s.verdicts).toMatchObject({ realGeometry: true, shapes: true, edges: true });
+    // Each disc's own outline is arcs alone; its continuations under the squares are outlines of their own.
+    for (const [x, y] of [[330, 627], [924, 627]] as const) {
+      const g = v1.after.repaint.shapes.find((sh) => sh.labelId === labelAt(v1.after.separate, [x, y]))!.geometry;
+      expect(g.kind === 'circle' || (g.kind === 'path' && g.contours[0]!.segments.every((seg) => seg.kind === 'arc'))).toBe(true);
+    }
+  });
+});
+
+describe("noted circles' round parts that the map takes just past 2 px, on a made-up logo", { timeout: 300_000 }, () => {
+  // Two keyholes: a round head out of round by a lobed wobble of 1.2 px, within 2 px of its circle on the image, running on
+  // into a slot that widens below it. The map's pixel steps take each head just past 2 px of its circle.
+  const S = 1254;
+  const keyhole = (cx: number, cy: number, r: number, half: number, foot: number, k: number): Geometry => {
+    const a0 = Math.asin(half / r);
+    const pts = Array.from({ length: 721 }, (_, i) => {
+      const a = Math.PI / 2 + a0 + (2 * Math.PI - 2 * a0) * (i / 720);
+      const rr = r + 1.2 * Math.sin(k * a + 0.3);
+      return { x: cx + rr * Math.cos(a), y: cy + rr * Math.sin(a) };
+    });
+    pts.push({ x: cx - half * 1.6, y: cy + foot }, { x: cx + half * 1.6, y: cy + foot });
+    return { kind: 'path', fillRule: 'nonzero', contours: [{ start: pts[0]!, segments: pts.slice(1).map((p) => ({ kind: 'line' as const, to: p })), closed: true }] };
+  };
+  const drawn = logo(S, [shape('big', 1, keyhole(380, 450, 220, 70, 560, 3), solid(40, 60, 140)), shape('small', 2, keyhole(930, 520, 110, 36, 330, 5), solid(150, 50, 40))]);
+  const noted = (id: string, x: number, y: number) => ({ id, paint: 'solid' as const, description: `The ${id} keyhole.`, points: [[x, y] as [number, number]] });
+  const notes: EvaluationManifest = {
+    id: 'made-up-keyholes',
+    width: S,
+    height: S,
+    background: '#ffffff',
+    shapes: [noted('big', 380, 450), noted('small', 930, 520)],
+    sharedGlows: [],
+    hasLettering: false,
+    relationships: [],
+    traits: [],
+    smallSizeProblems: null,
+    circles: [
+      { id: 'big', shape: 'big', description: "The big keyhole's round head.", centre: [380, 450], radius: 220 },
+      { id: 'small', shape: 'small', description: "The small keyhole's round head.", centre: [930, 520], radius: 110 },
+    ],
+  };
+  const made = (async () => {
+    const v1 = runV1((await drawOriginal(drawn)).image, notes.id, tracer);
+    return score(v1.after.repaint, prepare({ separated: v1.after.separate, manifest: notes }), rasterizer, tracer, { suggestions: findSuggestions(v1.after.repaint) });
+  })();
+
+  it("draws each head as an arc, as the original's own edges find it, and meets the real-geometry target", async () => {
+    const s = await made;
+    expect(s.notedCircles.map((c) => [c.id, c.status, c.pass])).toEqual([
+      ['big', 'found-on-original', true],
+      ['small', 'found-on-original', true],
+    ]);
+    expect(s.verdicts).toMatchObject({ realGeometry: true, shapes: true, edges: true });
   });
 });

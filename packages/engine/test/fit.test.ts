@@ -31,7 +31,7 @@ import {
   type Segment,
   type Shape,
 } from '../src/index.ts';
-import { fitLine, lineOffset, type Line } from '../src/fit/curves.ts';
+import { cubicAt, fitLine, lineOffset, type Line } from '../src/fit/curves.ts';
 import { fitOutlines } from '../src/fit/fit.ts';
 import type { BoundaryGraph } from '../src/fit/graph.ts';
 import { meetingPoints, positionKnots } from '../src/fit/knots.ts';
@@ -165,6 +165,35 @@ describe('fitting whole shapes', { timeout: 60_000 }, () => {
     if (g.kind !== 'circle') return;
     expect(Math.hypot(g.cx - 550.3, g.cy - 549.6)).toBeLessThan(0.5);
     expect(Math.abs(g.r - 505)).toBeLessThan(0.5);
+  });
+
+  // A keyhole: a round head whose map lies 2.25 px off its circle, as the disc's above does, running on into a slot below.
+  const head = (a: number) => 420 + 1.5 * Math.sin(7 * a + 0.3);
+  const keyhole = labelMap((x, y) => {
+    if (y >= 760 && y <= 1060 && Math.abs(x - 550) <= 90 + (y - 760) * 0.2) return 1;
+    return Math.hypot(x - 550, y - 470) < head(Math.atan2(y - 470, x - 550)) ? 1 : 0;
+  });
+  it.each([
+    { name: 'as an arc where the original’s own edges along it lie within 2 px of its circle', off: 1.5, arc: true },
+    { name: 'in curves where they lie further off', off: 2.6, arc: false },
+    { name: 'in curves where there is no original to read', off: null, arc: false },
+  ])('draws a round part the map’s pixel steps take just past 2 px of its circle $name', ({ off, arc }) => {
+    const f = frameFromLabels(keyhole);
+    // The original's edges along the head but where the slot joins it, on the measuring frame: a lobed wobble of `off` px.
+    const inSlot = (p: Point) => p.y >= 760 && Math.abs(p.x - 550) <= 90 + (p.y - 760) * 0.2;
+    const edges = (fr: typeof f) =>
+      Array.from({ length: 3000 }, (_, k) => {
+        const a = (2 * Math.PI * k) / 3000;
+        const r = 420 + off! * Math.sin(7 * a + 0.3);
+        return { x: 550 + r * Math.cos(a), y: 470 + r * Math.sin(a) };
+      })
+        .filter((p) => !inSlot(p))
+        .map((p) => ({ x: (p.x - fr.originX) * fr.scale, y: (p.y - fr.originY) * fr.scale }));
+    const { cut } = fitOutlines(keyhole, undefined, undefined, undefined, off === null ? {} : { original: edges });
+    const g = cut.get(1)!;
+    if (g.kind !== 'path') throw new Error('The keyhole is a path');
+    const arcs = g.contours[0]!.segments.filter((s) => s.kind === 'arc' && Math.abs(s.rx - 420) < 3);
+    expect(arcs.length > 0).toBe(arc);
   });
 
   it('fits a turned ellipse as an ellipse', () => {
@@ -774,6 +803,61 @@ describe('rounded corners', { timeout: 60_000 }, () => {
     expect([kinds.length, kinds.filter((k) => k === 'line').length, kinds.filter((k) => k === 'cubic').length]).toEqual([8, 4, 4]);
     expect(sharpestTurn(outer)).toBeLessThan(1);
     expect(checkRealGeometry(doc, layer).straightRuns.filter((r) => !r.pass)).toEqual([]);
+  });
+});
+
+describe('a circle another shape touches', { timeout: 60_000 }, () => {
+  // A disc (1) of radius 480 about (650, 650), and either side of it a square (2, 3) `side` px wide whose side touches it at its middle.
+  const touched = (side: number) =>
+    labelMap((x, y) => {
+      if (Math.abs(y - 650) < side / 2 && x < 170 && x >= 170 - side) return 2;
+      if (Math.abs(y - 650) < side / 2 && x >= 1130 && x < 1130 + side) return 3;
+      return Math.hypot(x - 650, y - 650) <= 480 ? 1 : 0;
+    }, 1300);
+  /** How far p lies from a geometry's outline, sampled finely. */
+  const fromOutline = (g: Geometry, p: Point) => {
+    const path = g.kind === 'path' ? g : typedToPath(g);
+    if (path.kind !== 'path') return Infinity;
+    let d = Infinity;
+    for (const c of path.contours) {
+      let at = c.start;
+      for (const s of c.segments) {
+        const arc = s.kind === 'arc' ? arcToCenter(at, s) : null;
+        for (let k = 0; k <= 64; k++) {
+          const t = k / 64;
+          const q = arc ? pointOnCenterArc(arc, arc.startAngle + arc.sweepAngle * t) : s.kind === 'cubic' ? cubicAt({ p0: at, c1: s.c1, c2: s.c2, p3: s.to }, t) : { x: at.x + (s.to.x - at.x) * t, y: at.y + (s.to.y - at.y) * t };
+          d = Math.min(d, Math.hypot(q.x - p.x, q.y - p.y));
+        }
+        at = s.to;
+      }
+    }
+    return d;
+  };
+
+  it.each([
+    { name: 'sides long enough to be straight runs, each drawn as one line through where it touches', side: 120, lines: 1 },
+    { name: 'sides too short to be straight runs, drawn along the circle where the map has them meet it all along', side: 40, lines: 0 },
+  ])('draws it as arcs of one circle, still meeting the shapes that touch it: $name', ({ side, lines }) => {
+    const layer = touched(side);
+    const s = fitAndStack(traced(layer));
+    const report = checkRealGeometry(s.stacked, layer);
+    expect(report.circles).toHaveLength(1);
+    expect(report.pass).toBe(true);
+    // The disc's own outline is arcs of one circle all the way round; any continuation under the squares is an outline of its own.
+    const disc = shapeOf(s.stacked, 1).geometry;
+    if (disc.kind === 'path') expect(disc.contours[0]!.segments.every((g) => g.kind === 'arc')).toBe(true);
+    else expect(disc.kind).toBe('circle');
+    // Each square's touching side: one line through where it touches, or none at all where the circle draws it.
+    for (const [label, x] of [[2, 170], [3, 1130]] as const) {
+      const sq = shapeOf(s.stacked, label).geometry;
+      const touching = (sq.kind === 'path' ? sq.contours[0]!.segments : []).filter((g, i, all) => {
+        const from = i ? all[i - 1]!.to : (sq as { contours: Contour[] }).contours[0]!.start;
+        return g.kind === 'line' && Math.abs(from.x - x) < 1.5 && Math.abs(g.to.x - x) < 1.5;
+      });
+      expect(touching, `square ${label}`).toHaveLength(lines);
+      // Both still meet where they touch.
+      for (const g of [disc, sq]) expect(fromOutline(g, { x, y: 650 }), `shape ${label}`).toBeLessThan(1);
+    }
   });
 });
 

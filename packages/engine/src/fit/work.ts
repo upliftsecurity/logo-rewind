@@ -64,6 +64,19 @@ export interface Ref {
   k: number;
 }
 
+/**
+ * Whether piece `i` of a boundary draws nothing: a line whose knots are one
+ * point, as a stub inside a point where lines meet (meetingPoints) or a
+ * boundary where a side touches a circle (touchPoints) is.
+ */
+export function drawsNothing(cw: ChainWork, i: number): boolean {
+  const piece = cw.pieces[i];
+  if (!cw.knots.length || !piece || piece.kind !== 'line' || piece.feature >= 0) return false;
+  const p = cw.knots[i]!.pos;
+  const q = cw.knots[(i + 1) % cw.knots.length]!.pos;
+  return Math.hypot(p.x - q.x, p.y - q.y) < 1e-9;
+}
+
 /** The sample indices strictly between two knots, wrapping on a closed chain. */
 export function between(cw: ChainWork, p: Knot, q: Knot): number[] {
   const n = cw.samples.length;
