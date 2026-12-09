@@ -279,10 +279,12 @@ export function sparklesImage(count: number): RgbaImage {
 // ---------------------------------------------------------------------------
 // Paint kinds: one ellipse (420 × 320, light background, noise sigma 1)
 // painted flat, with 2- and 3-colour straight, circular and oval gradients,
-// and shaded in two directions at once (a saddle).
+// and shaded in two directions at once (a saddle); and a V-shaped band whose
+// wings curl up, light at its tips and its point and dark between, fading
+// along ovals centred below it (band3).
 
 export const PAINT_BG: RGB = [250, 250, 250];
-export const PAINT_CASES = ['flat', 'linear2', 'linear3', 'radial2', 'radial3', 'oval2', 'oval3', 'saddle'] as const;
+export const PAINT_CASES = ['flat', 'linear2', 'linear3', 'radial2', 'radial3', 'oval2', 'oval3', 'saddle', 'band3'] as const;
 export type PaintCase = (typeof PAINT_CASES)[number];
 
 /** Each paint case, drawn in order from one random sequence, with its true label map. */
@@ -314,6 +316,10 @@ export function paintImages(): Map<PaintCase, { image: RgbaImage; truth: Int32Ar
     oval2: (x, y) => lerp(A, B, oval(x, y)),
     oval3: (x, y) => stops3(A, M, B, oval(x, y)),
     saddle: (x, y) => lerp(A, B, 0.5 + 0.9 * ((x - cx) / ax) * ((y - cy) / ay)),
+    band3: (x, y) => stops3([170, 180, 250], [90, 40, 200], [250, 180, 200], (Math.hypot(x - 210, (y - 450) / 1.7) - 80) / 195),
+  };
+  const shapes: Partial<Record<PaintCase, (x: number, y: number) => boolean>> = {
+    band3: (x, y) => x >= 30 && x <= 390 && Math.abs(y - (290 - 0.005 * (x - 210) ** 2)) < 22,
   };
   const rnd = lcg(7);
   const out = new Map<PaintCase, { image: RgbaImage; truth: Int32Array }>();
@@ -323,7 +329,7 @@ export function paintImages(): Map<PaintCase, { image: RgbaImage; truth: Int32Ar
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i = y * W + x;
-        const inside = ((x - cx) / ax) ** 2 + ((y - cy) / ay) ** 2 <= 1;
+        const inside = shapes[name] ? shapes[name](x, y) : ((x - cx) / ax) ** 2 + ((y - cy) / ay) ** 2 <= 1;
         const c = inside ? paints[name](x, y) : PAINT_BG;
         for (let k = 0; k < 3; k++) data[i * 4 + k] = c[k]! + gauss(rnd);
         data[i * 4 + 3] = 255;
