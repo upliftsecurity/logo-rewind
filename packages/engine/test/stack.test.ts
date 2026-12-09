@@ -140,6 +140,13 @@ const badge = labelMap((x, y) => {
   if (inSlantedBar(630, 770, 380, x, y)) return 4;
   return inBadge(x, y) ? 1 : 0;
 });
+// A plate with a spike `foot` px wide rising 350 px from its top edge, under a disc painted above it on its bottom edge.
+const spiked = (foot: number) =>
+  labelMap((x, y) => {
+    if (Math.hypot(x - 550, y - 900) <= 100) return 2;
+    if (x >= 300 && x < 800 && y >= 500 && y < 900) return 1;
+    return y >= 150 && y < 500 && Math.abs(x - 550) < (foot * (y - 150)) / 700 ? 1 : 0;
+  });
 // The badge and bars with a hole through the middle bar and the badge, in the background's colour, in place of the disc.
 const holed = labelMap((x, y) => (Math.hypot(x - 550, y - 550) <= 110 ? 0 : inSlantedBar(470, 330, 380, x, y) ? 2 : inSlantedBar(550, 550, 560, x, y) ? 3 : inSlantedBar(630, 770, 380, x, y) ? 4 : inBadge(x, y) ? 1 : 0));
 // A bar under three plus signs and a disc on its top edge, over a plate painted below it.
@@ -358,6 +365,22 @@ describe('stacking', { timeout: 120_000 }, () => {
     if (middle.kind !== 'path') throw new Error('The middle bar is a path');
     expect(middle.contours).toHaveLength(2);
     for (const c of middle.contours) expect(c.segments.length).toBeLessThanOrEqual(24);
+  });
+
+  it('stacks a shape whose own outline comes to a point under 10 degrees as it stacks one with a wider point', () => {
+    // The spike's point: 6.5 degrees, and 19.5. Boundary by boundary, the sharper took 34 points.
+    const sharp = fitAndStack(traced(spiked(40)));
+    const wide = fitAndStack(traced(spiked(120)));
+    expect(sharp.notes).toEqual([]);
+    expect(wide.notes).toEqual([]);
+    const plate = geometryOf(sharp.stacked, 1);
+    if (plate.kind !== 'path') throw new Error('The plate is a path');
+    // The spike drawn to its point, two lines meeting there, and the plate carried on under the disc.
+    expect(plate.contours).toHaveLength(1);
+    const ends = [plate.contours[0]!.start, ...plate.contours[0]!.segments.map((g) => g.to)];
+    expect(ends.some((p) => Math.abs(p.x - 550) < 1 && Math.abs(p.y - 150) < 1)).toBe(true);
+    expect(covers(plate, { x: 550, y: 850 })).toBe(true);
+    expect(pointsOf(plate)).toBeLessThanOrEqual(pointsOf(geometryOf(wide.stacked, 1)));
   });
 
   it('keeps one hole where the background shows through a shape under others, carried on under them', () => {

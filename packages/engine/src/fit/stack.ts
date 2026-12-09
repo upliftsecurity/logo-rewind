@@ -1161,8 +1161,8 @@ function nearestRunPoint(pts: RunPoint[], q: Point, from: number, to: number): n
 /** A turn sharper than this, degrees, turns an outline straight back on itself. */
 const FOLD = 170;
 
-/** Where a closed outline from `start` crosses itself or turns straight back on itself (its segments as fine lines), or null. */
-function crossesItself(start: Point, segs: Segment[]): Point | null {
+/** A closed outline from `start` as fine lines: its points, closed back to `start`, none twice in a row. */
+function finePolyline(start: Point, segs: Segment[]): Point[] {
   const poly: Point[] = [start];
   let at = start;
   for (const s of segs) {
@@ -1172,16 +1172,36 @@ function crossesItself(start: Point, segs: Segment[]): Point | null {
   }
   if (dist(poly[poly.length - 1]!, start) > 1e-9) poly.push(start);
   for (let i = poly.length - 1; i > 0; i--) if (dist(poly[i]!, poly[i - 1]!) < 1e-6) poly.splice(i, 1);
+  return poly;
+}
+
+/** The points of a fine polyline (finePolyline) where it turns straight back on itself, by more than FOLD. */
+function foldsOf(poly: Point[]): Point[] {
   const m = poly.length - 1;
   const cosFold = Math.cos((FOLD * Math.PI) / 180);
+  const out: Point[] = [];
   for (let i = 0; i < m; i++) {
     const a = poly[(i + m - 1) % m]!;
     const b = poly[i]!;
     const c = poly[i + 1]!;
     const u = unit({ x: b.x - a.x, y: b.y - a.y });
     const v = unit({ x: c.x - b.x, y: c.y - b.y });
-    if (u.x * v.x + u.y * v.y < cosFold) return b;
+    if (u.x * v.x + u.y * v.y < cosFold) out.push(b);
   }
+  return out;
+}
+
+/**
+ * Where a closed outline from `start` crosses itself or turns straight back
+ * on itself (its segments as fine lines), or null. A turn at one of `own`,
+ * where the shape's own fitted outline turns as sharply, such as the tip of
+ * a point narrower than 180 - FOLD degrees, is the shape's and no fault.
+ */
+function crossesItself(start: Point, segs: Segment[], own: Point[] = []): Point | null {
+  const poly = finePolyline(start, segs);
+  const m = poly.length - 1;
+  const fold = foldsOf(poly).find((b) => !own.some((q) => dist(q, b) < 1e-6));
+  if (fold) return fold;
   const side = (a: Point, b: Point, c: Point) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
   for (let i = 0; i < m; i++) {
     const a = poly[i]!;
@@ -1687,6 +1707,13 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
   // How far each point lies inside where its new edges may run, for those drawn in curves, made when first needed.
   let roomAt: ((q: Point) => number) | null = null;
   const inside = () => (roomAt ??= edgeRoom(r, reach));
+  // Where its own fitted outlines turn straight back on themselves, made when first needed.
+  let folds: Point[] | null = null;
+  const ownFolds = () =>
+    (folds ??= loops.flatMap((loop) => {
+      const c = assemble(loop, drawn);
+      return foldsOf(finePolyline(c.start, c.segments));
+    }));
   // What its outlines part: 2 its own pixels, 3 where it reaches, 1 the rest.
   const parts = new Uint8Array(w * h);
   for (let k = 0; k < parts.length; k++) parts[k] = r.kind[k] === 1 ? 2 : reach[k] ? 3 : 1;
@@ -1949,7 +1976,7 @@ function regionStack(r: Reach, g: BoundaryGraph, drawn: ChainDrawing[], covered:
     });
     edges[edges.length - 1]!.next = firstEdge;
     const contour = assembleDrawn([{ start: legs[0]!.a.p, segs: pieces }]);
-    if (crossesItself(contour.start, contour.segments)) return null;
+    if (crossesItself(contour.start, contour.segments, ownFolds())) return null;
     contours.push(contour);
   }
   if (!contours.length) return null;

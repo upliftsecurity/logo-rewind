@@ -522,6 +522,8 @@ boundary elsewhere.
 - **Never a hole.** A continuation's outline never crosses itself or turns
   straight back on itself, which in the shape's path would cut a hole in it,
   so each stacked shape covers exactly its cut shape and its continuations.
+  A turn as sharp where the shape's own fitted outline turns so, such as the
+  tip of a point narrower than 10 degrees, is the shape's own.
 
 `fitShapes` and the `fit` step give the stacked shapes. `fitAndStack` also
 gives the same shapes cut at their shared boundaries, and the cut shapes
