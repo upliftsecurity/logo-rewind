@@ -62,9 +62,16 @@ connector) gets the same results.
 - **Separation.** The `separate` step (`separateStep`, code in
   `packages/engine/src/separate/`) crops the opened image to its logo at the
   measuring scale and splits it into shapes along its hard edges (on a
-  small image enlarged more than twice, judged as if enlarged twice). A thin
-  strip of the background's colour between two shapes, which the split gives
-  to the shapes where it is too thin to hold a seed, goes back to the
+  small image enlarged more than twice, judged as if enlarged twice). A part
+  of a shape a few pixels wide with the background on both sides, such as a
+  tapering tip, a long tail or a hairline stem, lies wholly on the hard
+  edges, where no shape starts; the pixels along it in the part's own
+  colour join the shape it runs on from, so the background, beside it all
+  along, doesn't take it first; but not where the part starts where two
+  shapes meet, as a point two shapes share along the line between them
+  does: given to one, it would run on along the other's edge. A thin strip
+  of the background's colour between two shapes, which the split gives to
+  the shapes where it is too thin to hold a seed, goes back to the
   background whole. A shape of one solid colour grows only up to its own
   hard edges, so the pale middle of a glow behind it, too faint to seed a
   shape of its own, goes to the glow or the background, not to the shape in

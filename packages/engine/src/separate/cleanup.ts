@@ -9,9 +9,9 @@
 // Specks need no step of their own: every region grows from a seed of at
 // least the smallest region size.
 import type { Color } from '../model/types.ts';
-import { deltaE2000, rgbToLab, srgbToLinear } from '../measure/color-math.ts';
+import { deltaE2000, rgbToLab } from '../measure/color-math.ts';
 import { insideDistance } from '../measure/raster-ops.ts';
-import { labToRgb, linearToSrgb8 } from './color.ts';
+import { distanceToMix, labToRgb } from './color.ts';
 import { flatColours, regionMask } from './join.ts';
 
 export const CLEANUP = {
@@ -25,21 +25,6 @@ export const CLEANUP = {
 };
 
 type Lab3 = [number, number, number];
-
-/** How close `c` comes to a linear-light mix of `a` and `b`, 5–95% of the way (CIEDE2000). */
-function distanceToMix(c: Color, a: Color, b: Color): number {
-  const la = [srgbToLinear(a.r), srgbToLinear(a.g), srgbToLinear(a.b)];
-  const lb = [srgbToLinear(b.r), srgbToLinear(b.g), srgbToLinear(b.b)];
-  const lc = [srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b)];
-  const d = [lb[0]! - la[0]!, lb[1]! - la[1]!, lb[2]! - la[2]!];
-  const dd = d[0]! ** 2 + d[1]! ** 2 + d[2]! ** 2;
-  if (!dd) return Infinity;
-  const t = Math.max(0.05, Math.min(0.95, ((lc[0]! - la[0]!) * d[0]! + (lc[1]! - la[1]!) * d[1]! + (lc[2]! - la[2]!) * d[2]!) / dd));
-  const mix = [0, 1, 2].map((q) => linearToSrgb8(la[q]! + t * d[q]!)) as [number, number, number];
-  const m = rgbToLab(mix[0], mix[1], mix[2]);
-  const k = rgbToLab(c.r, c.g, c.b);
-  return deltaE2000(k[0], k[1], k[2], m[0], m[1], m[2]);
-}
 
 /**
  * Slivers and blends join a neighbour (0, the background, counts as one).
@@ -102,7 +87,8 @@ export function cleanUp(lab: Float32Array, labels: Int32Array, W: number, H: num
       for (let b = a + 1; b < others.length; b++) {
         const A = others[a]!;
         const B = others[b]!;
-        if (distanceToMix(c, rgb.get(A)!, rgb.get(B)!) >= CLEANUP.BLEND_DE) continue;
+        const [ca, cb] = [rgb.get(A)!, rgb.get(B)!];
+        if ((ca.r === cb.r && ca.g === cb.g && ca.b === cb.b) || distanceToMix(c, ca, cb, 0.05, 0.95) >= CLEANUP.BLEND_DE) continue;
         for (const q of [A, B]) {
           const o = rgb.get(q)!;
           const ol = rgbToLab(o.r, o.g, o.b);

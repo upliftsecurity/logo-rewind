@@ -5,7 +5,16 @@
 // 2. Pixels far from it and off every hard edge seed shapes: one seed per
 //    connected area, so a hard edge separates two shapes.
 // 3. Seeds that run together through a gap in an edge are split (below).
-// 4. Everything else (hard edges, anti-aliasing, the faint end of a fade)
+// 4. A part of a shape a few pixels wide with the background on both sides,
+//    such as a tapering tip, a long tail or a hairline stem, lies wholly on
+//    the hard edges, so no seed reaches into it, and in step 5 the
+//    background, beside it all along, would take it before the shape grows
+//    along it. So the pixels along it in the part's own colour, no blend of
+//    the background either side, join the seed it runs on from
+//    (seedThinParts), but where it starts where two shapes meet, as at a
+//    point two shapes share along the line between them: given to one, it
+//    would run on along the other's edge.
+// 5. Everything else (hard edges, anti-aliasing, the faint end of a fade)
 //    joins the neighbouring seed whose mean colour is closest. A solid
 //    shape (most of its seed one colour) first grows only up to its hard
 //    edges: it takes their blended pixels, but no pixel beyond them, so the
@@ -19,8 +28,8 @@
 //    the shape that grows over the pale area takes it, whichever reaches it
 //    first. Then solid shapes grow on past their edges by that rule alone,
 //    and everything still left grows as before.
-// 5. A strip of the background's colour between two shapes holds no seed
-//    where it is thin, so step 4 gives it to whichever shape reaches it
+// 6. A strip of the background's colour between two shapes holds no seed
+//    where it is thin, so step 5 gives it to whichever shape reaches it
 //    first, leaving blobs of background along it. Those pixels go back to the
 //    background (returnStrips), but for the tip of a wedge of background
 //    closing into a corner where the two shapes meet.
@@ -43,8 +52,9 @@
 // each removed pixel goes to its nearest part, and those within R of another
 // group (the cut) grow back by colour. A seed with no differing pair stays whole.
 import type { Color } from '../model/types.ts';
-import { deltaE2000, deltaE76, rgbToLab } from '../measure/color-math.ts';
-import { components, dilate, erode } from '../measure/raster-ops.ts';
+import { deltaE2000, deltaE76, labToRgb, rgbToLab, type Lab } from '../measure/color-math.ts';
+import { components, dilate, erode, gaussianBlurPlane } from '../measure/raster-ops.ts';
+import { distanceToMix } from './color.ts';
 
 export const SEGMENT = {
   /** Seeds smaller than this share of the frame are dropped; their pixels join their neighbours. */
@@ -82,6 +92,14 @@ export const SEGMENT = {
   STRIP_DE: 10,
   /** ... each seed within this many px, across a hard edge. */
   STRIP_REACH: 10,
+  /**
+   * Thin parts: the way across a part is the main axis of the colour
+   * gradient summed (as a structure tensor) over a Gaussian of this sigma,
+   * px, so that at a part's middle, where its two edges' gradients cancel,
+   * it takes in both. A guess: it reaches 4 px at twice the sigma, half the
+   * widest part the closed edges cover (7 px).
+   */
+  THIN_SIGMA: 2,
 };
 
 const median = (a: number[]) => Float64Array.from(a).sort()[a.length >> 1]!;
@@ -301,6 +319,16 @@ const N4: [number, number][] = [
   [0, 1],
   [0, -1],
 ];
+const N8: [number, number][] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+];
 const ACROSS_X: [number, number][] = [
   [1, 0],
   [-1, 0],
@@ -441,6 +469,8 @@ export function segmentRegions(
   let n = 0;
   for (let l = 1; l <= count; l++) if (sizes[l]! >= minArea) keep[l] = ++n;
   for (let i = 0; i < w * h; i++) if (seeds[i]! > 0 && keep[seeds[i]!]) labels[i] = keep[seeds[i]!]!;
+  const edge = closedEdges(band, w, h);
+  seedThinParts(labels, lab, smooth, edge, bg, w, h);
   // Mean colour of each seed; the background's is its colour.
   const sum = new Float64Array((n + 1) * 4);
   for (let i = 0; i < w * h; i++) {
@@ -454,7 +484,7 @@ export function segmentRegions(
   const means = new Float64Array((n + 1) * 3);
   means.set(bg, 0);
   for (let l = 1; l <= n; l++) for (let c = 0; c < 3; c++) means[l * 3 + c] = sum[l * 4 + c]! / sum[l * 4 + 3]!;
-  const solid = solidWalls(labels, n, lab, means, band, w, h, minArea);
+  const solid = solidWalls(labels, n, lab, means, edge, w, h, minArea);
   const seeded = Int32Array.from(labels);
   const cost = (i: number, l: number) => deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, means[l * 3]!, means[l * 3 + 1]!, means[l * 3 + 2]!);
   if (solid) {
@@ -468,18 +498,188 @@ export function segmentRegions(
 }
 
 /**
+ * The hard edges (`band`) closed over gaps as narrow as those the leak
+ * split's widest opening cuts a seed at.
+ */
+function closedEdges(band: Uint8Array, w: number, h: number): Uint8Array {
+  const r = Math.max(...SEGMENT.LEAK_RADII);
+  const edge = erode(dilate(band, w, h, r), w, h, r);
+  for (let i = 0; i < w * h; i++) if (band[i]) edge[i] = 1;
+  return edge;
+}
+
+/** How far across the closed edges to look for what lies either side: their widest closing, 2r + 1 px for the leak split's widest opening r, and a pixel more. */
+function closedReach(): number {
+  return 2 * Math.max(...SEGMENT.LEAK_RADII) + 2;
+}
+
+/**
+ * Seeds the thin parts shapes run on into (the top of this file, step 4).
+ * `labels` holds the seeds (1..n, 0 the background, -1 unseeded) and gains
+ * the parts; `edge` is the closed hard edges (closedEdges), `bg` the
+ * background's colour. A part's core is each unseeded pixel on `edge`,
+ * further than SEGMENT.BG_FAR from the background's colour, that, looking
+ * both ways across the part (along the main axis of the colour gradient
+ * round it; see SEGMENT.THIN_SIGMA), meets the first pixel off `edge` within
+ * closedReach() px, each nearer than SEGMENT.BG_FAR to the background's
+ * colour; whose colour lies further than the same-colour limit
+ * (SEGMENT.LEAK_DE) from every mix of those two (distanceToMix, in linear
+ * light or sRGB), so it is no anti-aliased blend; and within that limit of
+ * the furthest any pixel between them lies, so it is the part's own colour
+ * and not a blend along its sides. A core joins a seed it touches, and
+ * another core one already joined, when its colour lies within the
+ * same-colour limit of that one's. Each run of joined cores stays only where
+ * it reaches closedReach() px or more from its seed, so a pixel or two at a
+ * sharp corner is left to step 5; and where no other seed lies within
+ * closedReach() - 1 px of its first cores, by way of unseeded pixels, so a
+ * point two shapes share is left to step 5 too.
+ */
+function seedThinParts(labels: Int32Array, lab: Float32Array, smooth: Float32Array, edge: Uint8Array, bg: Lab, w: number, h: number): void {
+  const reach = closedReach();
+  const toBg = (i: number) => deltaE76(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, bg[0], bg[1], bg[2]);
+  // The colour gradient's structure tensor, summed over SEGMENT.THIN_SIGMA.
+  const [txx, tyy, txy] = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const l = y * w + Math.max(0, x - 1);
+      const r = y * w + Math.min(w - 1, x + 1);
+      const u = Math.max(0, y - 1) * w + x;
+      const d = Math.min(h - 1, y + 1) * w + x;
+      for (let c = 0; c < 3; c++) {
+        const gx = smooth[r * 3 + c]! - smooth[l * 3 + c]!;
+        const gy = smooth[d * 3 + c]! - smooth[u * 3 + c]!;
+        txx[i]! += gx * gx;
+        tyy[i]! += gy * gy;
+        txy[i]! += gx * gy;
+      }
+    }
+  }
+  const [sxx, syy, sxy] = [txx, tyy, txy].map((t) => gaussianBlurPlane(t, w, h, SEGMENT.THIN_SIGMA)) as [Float32Array, Float32Array, Float32Array];
+  const colour = (i: number) => {
+    const [r, g, b] = labToRgb(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!);
+    return { r, g, b };
+  };
+  const core = new Uint8Array(w * h);
+  const between: number[] = [];
+  const sides: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!edge[i] || labels[i] !== -1 || toBg(i) <= SEGMENT.BG_FAR) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    const theta = 0.5 * Math.atan2(2 * sxy[i]!, sxx[i]! - syy[i]!);
+    const [ux, uy] = [Math.cos(theta), Math.sin(theta)];
+    between.length = 0;
+    sides.length = 0;
+    for (const way of [1, -1]) {
+      for (let t = 1; t <= reach; t++) {
+        const px = Math.round(x + way * t * ux);
+        const py = Math.round(y + way * t * uy);
+        if (px < 0 || py < 0 || px >= w || py >= h) break;
+        const p = py * w + px;
+        if (!edge[p]) {
+          sides.push(p);
+          break;
+        }
+        between.push(p);
+      }
+    }
+    if (sides.length < 2 || !sides.every((p) => toBg(p) < SEGMENT.BG_FAR)) continue;
+    const [a, b] = [colour(sides[0]!), colour(sides[1]!)];
+    const off = distanceToMix(colour(i), a, b, 0, 1, true);
+    if (off <= SEGMENT.LEAK_DE) continue;
+    let most = off;
+    for (const p of between) most = Math.max(most, distanceToMix(colour(p), a, b, 0, 1, true));
+    if (off >= most - SEGMENT.LEAK_DE) core[i] = 1;
+  }
+  // Join cores to the seeds they run on from, breadth first, noting how far from the seed each lies.
+  const steps = new Int32Array(w * h);
+  const joined: number[] = [];
+  const queue: number[] = [];
+  for (let i = 0; i < w * h; i++) if (labels[i]! > 0) queue.push(i);
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q]!;
+    const x = i % w;
+    const y = (i - x) / w;
+    for (const [dx, dy] of N8) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const j = ny * w + nx;
+      if (!core[j] || labels[j] !== -1) continue;
+      if (deltaE2000(lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!, lab[j * 3]!, lab[j * 3 + 1]!, lab[j * 3 + 2]!) > SEGMENT.LEAK_DE) continue;
+      labels[j] = labels[i]!;
+      steps[j] = steps[i]! + 1;
+      queue.push(j);
+      joined.push(j);
+    }
+  }
+  // Whether another seed lies within `reach` - 1 px of a run's first cores, by way of unseeded pixels only: the run then
+  // starts where two shapes meet, at a point they share, and given to one it would run on along the other's edge.
+  const meetsAnother = (run: number[], l: number): boolean => {
+    const dist = new Map<number, number>();
+    const queue = run.filter((i) => steps[i] === 1);
+    for (const i of queue) dist.set(i, 0);
+    for (let q = 0; q < queue.length; q++) {
+      const i = queue[q]!;
+      const d = dist.get(i)!;
+      const x = i % w;
+      const y = (i - x) / w;
+      for (const [dx, dy] of N8) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const j = ny * w + nx;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+          if (labels[j]! > 0 && !steps[j] && labels[j] !== l) return true;
+          if (labels[j] === -1 && !dist.has(j) && d + 1 < reach - 1) {
+            dist.set(j, d + 1);
+            queue.push(j);
+          }
+        }
+      }
+    }
+    return false;
+  };
+  // Each run of joined cores (8-connected, one label) stays where it reaches `reach` px from its seed.
+  const seen = new Uint8Array(w * h);
+  for (const s of joined) {
+    if (seen[s]) continue;
+    const run = [s];
+    seen[s] = 1;
+    let furthest = 0;
+    for (let k = 0; k < run.length; k++) {
+      const i = run[k]!;
+      furthest = Math.max(furthest, steps[i]!);
+      const x = i % w;
+      const y = (i - x) / w;
+      for (const [dx, dy] of N8) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const j = ny * w + nx;
+        if (steps[j]! > 0 && !seen[j] && labels[j] === labels[s]) {
+          seen[j] = 1;
+          run.push(j);
+        }
+      }
+    }
+    if (furthest < reach || meetsAnother(run, labels[s]!)) for (const i of run) labels[i] = -1;
+  }
+}
+
+/**
  * The hard edges solid shapes keep to while they grow (the top of this file,
- * step 4); null when no seed is solid. A seed is solid when
+ * step 5); null when no seed is solid. A seed is solid when
  * SEGMENT.SOLID_SHARE of its pixels lie within the same-colour limit
- * (SEGMENT.LEAK_DE) of its mean colour (`means`). Its edges are the band
- * closed over gaps the leak split's widest opening cuts a seed at. A piece of
+ * (SEGMENT.LEAK_DE) of its mean colour (`means`). Its edges are `edge`, the
+ * hard edges closed (closedEdges). A piece of
  * a solid seed that the closed band parts from the rest, smaller than
  * `minArea`, poked through a gap in the band when it runs on, off the closed
  * band, into something other than its seed: it is let go (-1 in `labels`).
  * A piece the closed band rings all round, such as a knob on a neck the
  * closing seals, is the shape's own and stays.
  */
-function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Float64Array, band: Uint8Array, w: number, h: number, minArea: number): Pick<GrowWalls, 'edge' | 'holds'> | null {
+function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Float64Array, edge: Uint8Array, w: number, h: number, minArea: number): Pick<GrowWalls, 'edge' | 'holds'> | null {
   const total = new Float64Array(n + 1);
   const near = new Float64Array(n + 1);
   for (let i = 0; i < w * h; i++) {
@@ -492,9 +692,6 @@ function solidWalls(labels: Int32Array, n: number, lab: Float32Array, means: Flo
   const holds = new Uint8Array(n + 1);
   for (let l = 1; l <= n; l++) if (total[l]! > 0 && near[l]! >= SEGMENT.SOLID_SHARE * total[l]!) holds[l] = 1;
   if (!holds.includes(1)) return null;
-  const r = Math.max(...SEGMENT.LEAK_RADII);
-  const edge = erode(dilate(band, w, h, r), w, h, r);
-  for (let i = 0; i < w * h; i++) if (band[i]) edge[i] = 1;
   const seen = new Uint8Array(w * h);
   for (let s = 0; s < w * h; s++) {
     const l = labels[s]!;
@@ -550,7 +747,7 @@ function paleSides(
   h: number,
 ): { pale: Int32Array; toPale: Float32Array } {
   const r = Math.max(...SEGMENT.LEAK_RADII);
-  const reach = 2 * r + 2;
+  const reach = closedReach();
   const pale = new Int32Array(w * h).fill(-1);
   const toPale = new Float32Array(w * h);
   const free = (x: number, y: number) => {

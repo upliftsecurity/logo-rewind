@@ -290,3 +290,97 @@ describe('narrow wedges fanning out from one point, on a made-up logo', { timeou
     if (g.kind === 'path') expect(g.contours).toHaveLength(1);
   });
 });
+
+describe('parts a few pixels wide, on a made-up logo', { timeout: 300_000 }, () => {
+  // A crescent 23 px wide at most whose horns taper to points over about 80 px each, and a disc on a stem 3 px wide
+  // topped by a small four-pointed star with long sharp points. Each thin part lies wholly on the hard edges either side of it, so no
+  // part of it is far enough from them to seed a shape.
+  const S = 1254;
+  const along = (pts: [number, number][]) => ({
+    start: { x: pts[0]![0], y: pts[0]![1] },
+    segments: pts.slice(1).map(([x, y]) => ({ kind: 'line' as const, to: { x, y } })),
+    closed: true,
+  });
+  // The crescent: the disc round C1 less the disc round C2.
+  const [C1, R1, C2, R2] = [[420, 400] as [number, number], 260, [434, 386] as [number, number], 257];
+  const onCircle = (c: [number, number], r: number, a: number): [number, number] => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+  const inside = (c: [number, number], r: number) => (p: [number, number]) => Math.hypot(p[0] - c[0], p[1] - c[1]) < r;
+  /** Round circle c, r one way from where it leaves `away` for as long as it stays out of it. */
+  const arcOut = (c: [number, number], r: number, turn: number, away: (p: [number, number]) => boolean, n = 1440): [number, number][] => {
+    const pts = Array.from({ length: n }, (_, k) => onCircle(c, r, (turn * 2 * Math.PI * k) / n));
+    const start = pts.findIndex((p, k) => away(pts[(k + n - 1) % n]!) && !away(p));
+    const out: [number, number][] = [];
+    for (let k = 0; k < n && !away(pts[(start + k) % n]!); k++) out.push(pts[(start + k) % n]!);
+    return out;
+  };
+  // Out round the outer circle, then back round the inner circle where it lies within the outer.
+  const crescent = along([...arcOut(C1, R1, 1, inside(C2, R2)), ...arcOut(C2, R2, -1, (p) => !inside(C1, R1)(p))]);
+  const stem = along([
+    [928.5, 640],
+    [931.5, 640],
+    [931.5, 764],
+    [928.5, 764],
+  ]);
+  const star = along(Array.from({ length: 720 }, (_, k) => {
+    const t = (2 * Math.PI * k) / 720;
+    return [930 + 36 * Math.cos(t) ** 3, 610 + 36 * Math.sin(t) ** 3] as [number, number];
+  }));
+  const drawn = logo(S, [
+    shape('crescent', 1, { kind: 'path', fillRule: 'nonzero', contours: [crescent] }, solid(110, 60, 220)),
+    shape('pin', 2, { kind: 'path', fillRule: 'nonzero', contours: [polar(930, 900, () => 140), stem, star] }, solid(214, 70, 64)),
+  ]);
+  const notes: EvaluationManifest = {
+    id: 'made-up-thin',
+    width: S,
+    height: S,
+    background: '#ffffff',
+    shapes: [
+      { id: 'crescent', paint: 'solid', description: 'A crescent with long tapering horns.', points: [[244, 576]] },
+      { id: 'pin', paint: 'solid', description: 'A disc on a stem 3 px wide topped by a small four-pointed star.', points: [[930, 900]] },
+    ],
+    sharedGlows: [],
+    hasLettering: false,
+    relationships: [],
+    traits: ['thin-strokes'],
+    smallSizeProblems: null,
+    circles: [],
+  };
+  const made = (async () => {
+    const v1 = runV1((await drawOriginal(drawn)).image, notes.id, tracer);
+    return { v1, scored: await score(v1.after.repaint, prepare({ separated: v1.after.separate, manifest: notes }), rasterizer, tracer) };
+  })();
+  /** Points along the middle of the crescent's horns, where they are 2 to 8 px wide. */
+  const horns = (): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let k = 0; k < 3600; k++) {
+      const a = (2 * Math.PI * k) / 3600;
+      const [ux, uy] = [Math.cos(a), Math.sin(a)];
+      // Where the ray from C1 at angle a leaves the inner disc.
+      const [ox, oy] = [C1[0] - C2[0], C1[1] - C2[1]];
+      const b = ox * ux + oy * uy;
+      const disc = b * b - (ox * ox + oy * oy - R2 * R2);
+      if (disc < 0) continue;
+      const s = -b + Math.sqrt(disc);
+      if (R1 - s >= 2 && R1 - s <= 8) out.push(onCircle(C1, (R1 + s) / 2, a));
+    }
+    return out;
+  };
+
+  it('keeps the horns and the stem in the shape map, each in its shape', async () => {
+    const { v1 } = await made;
+    const at = (p: [number, number]) => labelAt(v1.after.separate, p);
+    const off = (pts: [number, number][], ok: (l: number) => boolean) => pts.filter((p) => !ok(at(p))).map((p) => p.map(Math.round).join(','));
+    const [crescentLabel, disc, starLabel] = [at([244, 576]), at([930, 900]), at([930, 610])];
+    const hornPoints = horns();
+    expect(hornPoints.length).toBeGreaterThan(30);
+    expect(off(hornPoints, (l) => l === crescentLabel)).toEqual([]);
+    const stemPoints = Array.from({ length: 57 }, (_, k): [number, number] => [930, 646 + 2 * k]);
+    expect(off(stemPoints, (l) => l !== 0 && (l === disc || l === starLabel))).toEqual([]);
+  });
+
+  it('draws them, so the edges meet the edge target', async () => {
+    const { scored: s } = await made;
+    expect(s.report.overlay.edges.within2Share).toBeGreaterThanOrEqual(0.99);
+    expect(s.verdicts.edges).toBe(true);
+  });
+});
