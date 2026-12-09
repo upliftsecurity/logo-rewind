@@ -4,6 +4,7 @@
 import type { AcceptedSuggestion, Constraint, EdgesLayer, LabelLayer, LogoDocument, Matrix, PieceRef, Point } from '../model/types.ts';
 import type { Circle } from '../fit/curves.ts';
 import { fitBoundaries } from '../fit/fit.ts';
+import { originalEdges, type OriginalEdges } from '../fit/original.ts';
 import { LETTERING_FLAG } from '../fit/lettering.ts';
 import { LabelContractError, frameFromLabels } from '../measure/frame.ts';
 import type { BoundaryGraph } from '../fit/graph.ts';
@@ -103,11 +104,11 @@ export function fitView(doc: LogoDocument): FitView | null {
   if (!layer || !doc.shapes.some((s) => s.labelId !== undefined)) return null;
   const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
   const order = new Map(doc.shapes.filter((s) => s.labelId !== undefined).map((s) => [s.labelId!, s.order]));
-  return viewOf(layer, edges, new Set(doc.regions.filter((r) => r.flags.includes(LETTERING_FLAG)).flatMap((r) => r.labelIds)), order);
+  return viewOf(layer, edges, new Set(doc.regions.filter((r) => r.flags.includes(LETTERING_FLAG)).flatMap((r) => r.labelIds)), order, originalEdges(doc));
 }
 
-function viewOf(layer: LabelLayer, edges: EdgesLayer | undefined, lettering: ReadonlySet<number>, order: ReadonlyMap<number, number>): FitView {
-  const { g, work, features, m, data, smooth } = fitBoundaries(layer, edges);
+function viewOf(layer: LabelLayer, edges: EdgesLayer | undefined, lettering: ReadonlySet<number>, order: ReadonlyMap<number, number>, original?: OriginalEdges): FitView {
+  const { g, work, features, m, data, smooth } = fitBoundaries(layer, edges, undefined, original);
   const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
   const frame = frameScale(layer);
   const pieces: FoundPiece[] = [];

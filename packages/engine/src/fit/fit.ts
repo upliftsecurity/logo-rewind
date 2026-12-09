@@ -35,6 +35,7 @@ import { centreShapes, shiftDrawing } from './centred.ts';
 import { cutMissingGaps, keptPieces } from './gaps.ts';
 import { touchRoundedCorners } from './corners.ts';
 import type { ChainWork, Feature } from './work.ts';
+import { originalEdges, type OriginalEdges } from './original.ts';
 
 export { FIT, FitError } from './params.ts';
 
@@ -66,6 +67,8 @@ export interface FitOptions {
   solve?: SolveInput;
   /** Groups of shapes, by label, each drawn as one outline of their visible parts (groupOutlines). */
   groups?: readonly (readonly number[])[];
+  /** The original image's hard edges, which bear out round parts the map's pixel steps hide (findFeatures). */
+  original?: OriginalEdges | undefined;
 }
 
 /**
@@ -76,7 +79,7 @@ export interface FitOptions {
  */
 export function fitOutlines(layer: LabelLayer, edges?: EdgesLayer, order?: StackOrder, depth?: (lower: number, upper: number) => number, options: FitOptions = {}): FittedOutlines {
   const { width: w, height: h } = layer;
-  const { data: fitted, g, work, drawn, m, base, own: ownParts, held: heldParts, moved, asFitted, uncut } = fitBoundaries(layer, edges, options.solve);
+  const { data: fitted, g, work, drawn, m, base, own: ownParts, held: heldParts, moved, asFitted, uncut } = fitBoundaries(layer, edges, options.solve, options.original);
   const toLogo = (p: Point) => applyToPoint(m, p);
   const held = (heldParts ?? []).map((h) => ({ ...h, pts: h.pts.map(toLogo), other: h.other.map(toLogo), width: h.width * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) }));
   const own = ownParts ? transformGeometry({ kind: 'path', contours: ownParts.map((d) => ({ start: d.start, segments: d.segs.map((x) => x.seg), closed: false })), fillRule: 'nonzero' }, m) : null;
@@ -257,6 +260,7 @@ export function fitBoundaries(
   layer: LabelLayer,
   edges?: EdgesLayer,
   solve?: SolveInput,
+  original?: OriginalEdges,
 ): { data: Uint16Array; g: BoundaryGraph; work: ChainWork[]; features: Feature[]; drawn: ChainDrawing[]; m: Matrix; smooth?: SmoothEnds; base?: ChainDrawing[]; own?: ChainDrawing[]; held?: HeldStretch[]; moved?: boolean; asFitted?: ChainDrawing[]; uncut?: { data: Uint16Array; g: BoundaryGraph; drawn: ChainDrawing[] } } {
   const { width: w, height: h } = layer;
   const m: Matrix = [layer.bounds.width / w, 0, 0, layer.bounds.height / h, layer.bounds.x, layer.bounds.y];
@@ -267,12 +271,12 @@ export function fitBoundaries(
   const data0 = data;
   if (solve?.constraints.some((c) => c.kind === 'missing-gap')) {
     // Missing gaps are cut into the map first, each new gap held to its old one's width.
-    uncut = fitMap(layer, edges, data);
+    uncut = fitMap(layer, edges, data, original);
     const cut = cutMissingGaps(data, w, h, m, solve);
     data = withoutSpecks(cut.data, w, h, FIT.SPECK);
     solve = { ...solve, constraints: [...solve.constraints, ...cut.widths], follows: new Map([...(solve.follows ?? []), ...cut.follows]) };
   }
-  const { g, work, features, smooth } = fitWork(layer, edges, data);
+  const { g, work, features, smooth } = fitWork(layer, edges, data, original);
   if (uncut) {
     kept = keptPieces(uncut.g, uncut.work, uncut.drawn, g, work);
     // Solving reads them as they are drawn: a width's side along one is held to the drawing kept.
@@ -325,13 +329,13 @@ interface FittedMap {
 }
 
 /** Fits a label map's boundaries (`data`, specks removed), fading where `layer`'s edges fade, and draws them. */
-function fitMap(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16Array): FittedMap {
-  const f = fitWork(layer, edges, data);
+function fitMap(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16Array, original?: OriginalEdges): FittedMap {
+  const f = fitWork(layer, edges, data, original);
   return { ...f, drawn: f.work.map((cw, c) => drawChain(f.g, cw, c)) };
 }
 
-/** Fits a label map's boundaries (`data`, specks removed), fading where `layer`'s edges fade, without drawing them. */
-function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16Array): Omit<FittedMap, 'drawn'> {
+/** Fits a label map's boundaries (`data`, specks removed), fading where `layer`'s edges fade, without drawing them; `original`, the original image's hard edges, bears out round parts (findFeatures). */
+function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16Array, original?: OriginalEdges): Omit<FittedMap, 'drawn'> {
   const { width: w, height: h } = layer;
   const g = boundaryGraph(data, w, h);
   const fadeAt = fadeLookup(layer, data, edges);
@@ -346,7 +350,7 @@ function fitWork(layer: LabelLayer, edges: EdgesLayer | undefined, data: Uint16A
     return { samples, tol, fade, owner: new Int32Array(samples.length).fill(-1), knots: [], pieces: [] };
   });
 
-  const features = findFeatures(g, work, layer);
+  const features = findFeatures(g, work, layer, original);
   const lines = meetingPoints(g, work, features);
   const touch = touchPoints(g, work, features, lines);
   const meets = new Map([...lines, ...touch.meets]);
@@ -396,8 +400,8 @@ function movedWhole(g: BoundaryGraph, data: Uint16Array, w: number, h: number, b
  * group's shapes meet. A path, filled nonzero; null for a group the map
  * doesn't have.
  */
-export function groupOutlines(layer: LabelLayer, edges: EdgesLayer | undefined, groups: readonly (readonly number[])[], solve?: SolveInput): (Geometry | null)[] {
-  const { g, drawn, m } = fitBoundaries(layer, edges, solve);
+export function groupOutlines(layer: LabelLayer, edges: EdgesLayer | undefined, groups: readonly (readonly number[])[], solve?: SolveInput, original?: OriginalEdges): (Geometry | null)[] {
+  const { g, drawn, m } = fitBoundaries(layer, edges, solve, original);
   return groups.map((labels) => groupOutline(g, drawn, m, labels));
 }
 
@@ -517,7 +521,7 @@ export function fitAndStack(doc: LogoDocument): FitAndStack {
   if (!layer) throw new FitError('Separate the logo into shapes before fitting them.');
   if (!doc.shapes.some((s) => s.labelId !== undefined)) throw new FitError('Trace the logo before fitting its shapes.');
   const edges = doc.layers.find((l): l is EdgesLayer => l.kind === 'edges' && l.id === SEPARATION_LAYERS.edges);
-  const fitted = fitOutlines(layer, edges, stackOrder(doc));
+  const fitted = fitOutlines(layer, edges, stackOrder(doc), undefined, { original: originalEdges(doc) });
   const regions = findLettering(doc);
   // Fitting again drops the accepted suggestions.
   const { accepted: _accepted, ...rest } = doc;

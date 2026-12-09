@@ -5,12 +5,15 @@ import {
   CIRCLE,
   STRAIGHT_RUN,
   along,
+  circleBins,
+  fitCircle as outlineFit,
   fitLine as fitOutlineLine,
   flatEnough,
   intoPart,
   nearOwnLine,
   outlineCircle,
   roundParts,
+  roundSeed,
   straightRuns,
   traceOutlines,
   type Circle as OutlineCircle,
@@ -22,6 +25,7 @@ import type { LabelLayer, Point } from '../model/types.ts';
 import { fitCircle, fitLine, lineAlong, lineOffset, unit, type Line } from './curves.ts';
 import type { BoundaryGraph, ChainUse } from './graph.ts';
 import { corners, touchedCircle } from './knots.ts';
+import type { OriginalEdges } from './original.ts';
 import { DEG, FIT, angleBetween } from './params.ts';
 import type { ChainWork, Feature, Ref } from './work.ts';
 
@@ -74,23 +78,43 @@ function coreLine(pts: Point[], margin: number): Line {
  * steps from pixel to pixel, lying up to half a pixel off the edge it follows
  * (REAL_GEOMETRY.OUTLINE_STEP), so an edge within #1's 2 px of a circle can lie
  * up to 2.5 px off it on the map, where the check finds no circle; a search
- * along the original's own edges finds it. Only for whole outlines: a round
- * part is a stretch of an outline, and with the tolerance wider, a stretch of
- * curves meant as no circle can read as one, as along the orbit's circle
- * where the orbit breaks it.
+ * along the original's own edges finds it. A whole outline so is a circle. A
+ * round part is a stretch of an outline, and with the tolerance wider, a
+ * stretch of curves meant as no circle can read as one, as the orbit's
+ * letter stroke ends do, a slanted cut with a rounded corner: a round part so
+ * is one only where the original's own edges along it lie within #1's 2 px
+ * of one circle (onOriginal).
  */
 const NEAR_CIRCLE = { ...CIRCLE, TOLERANCE: CIRCLE.TOLERANCE + REAL_GEOMETRY.OUTLINE_STEP };
+
+/**
+ * Whether the original's own hard edges (`edges`, on the frame) bear out a
+ * round part found within NEAR_CIRCLE: those within its way round and
+ * NEAR_CIRCLE's tolerance and a pixel more of its circle lie within #1's
+ * 2 px of the circle fitted to them, and fill at least CIRCLE.MIN_COVERAGE
+ * of its way round, in circleBins' bins.
+ */
+function onOriginal(part: RoundPart, edges: readonly Point[]): boolean {
+  const turn = Math.abs(part.turn);
+  const on = edges.filter((p) => Math.abs(Math.hypot(p.x - part.cx, p.y - part.cy) - part.r) <= NEAR_CIRCLE.TOLERANCE + 1 && intoPart(part, Math.atan2(p.y - part.cy, p.x - part.cx)) <= turn);
+  if (on.length < roundSeed(CIRCLE) || outlineFit(on).max > CIRCLE.TOLERANCE) return false;
+  const bins = Math.max(1, Math.round((circleBins(part.r) * turn) / (2 * Math.PI)));
+  const filled = new Uint8Array(bins);
+  for (const p of on) filled[Math.min(bins - 1, Math.floor((intoPart(part, Math.atan2(p.y - part.cy, p.x - part.cx)) / turn) * bins))] = 1;
+  return filled.reduce((n, v) => n + v, 0) >= CIRCLE.MIN_COVERAGE * bins;
+}
 
 /**
  * #1's straight runs, whole circles and circles' round parts, found on the
  * measuring frame exactly as the measuring tools find them (#1 sets their
  * sizes at the 1024 scale); the whole circles the map's pixel step hides
- * from that search (NEAR_CIRCLE); and the other straight stretches that
+ * from that search (NEAR_CIRCLE), and the round parts it hides that the
+ * original image's own edges (`original`) bear out (onOriginal); and the other straight stretches that
  * run from a corner (straightFromCorners), each matched to the stretch of its
  * shape's outline it lies along; each sample's feature goes in its chain's
  * `owner`.
  */
-export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLayer): Feature[] {
+export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLayer, original?: OriginalEdges): Feature[] {
   // A map coarser than the label contract has no measuring frame, so no runs
   // or circles of #1's to keep; separation never makes one.
   let frame: Frame;
@@ -198,7 +222,8 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
   const runs: { line: OutlineLine; t0: number; t1: number; label: number }[] = [];
   // Each circle with the tolerance it was found within.
   const circles: (OutlineCircle & { label: number; tol: number })[] = [];
-  const parts: (RoundPart & { label: number })[] = [];
+  const parts: (RoundPart & { label: number; tol: number })[] = [];
+  let edges: Point[] | null = null;
   const mask = new Uint8Array(frame.width * frame.height);
   for (const label of [...g.outlines.keys()].sort((a, b) => a - b)) {
     for (let i = 0; i < mask.length; i++) mask[i] = frameLabels[i] === label ? 1 : 0;
@@ -211,7 +236,11 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
         const found = roundParts(outline, CIRCLE, own);
         const near = found.length ? null : outlineCircle(outline, NEAR_CIRCLE);
         if (near) circles.push({ ...near, label, tol: NEAR_CIRCLE.TOLERANCE });
-        for (const part of found) parts.push({ ...part, label });
+        for (const part of found) parts.push({ ...part, label, tol: CIRCLE.TOLERANCE });
+        // Where it finds neither, the round parts the map's step hides, that the original's own edges bear out.
+        if (!found.length && !near && original) {
+          for (const part of roundParts(outline, NEAR_CIRCLE, own)) if (onOriginal(part, (edges ??= original(frame)))) parts.push({ ...part, label, tol: NEAR_CIRCLE.TOLERANCE });
+        }
         for (const run of own) runs.push({ line: run.line, t0: run.t0, t1: run.t1, label });
       }
     }
@@ -299,7 +328,7 @@ export function findFeatures(g: BoundaryGraph, work: ChainWork[], layer: LabelLa
     const within = (p: Point) => intoPart(c, Math.atan2(p.y - c.cy, p.x - c.cx)) <= Math.abs(c.turn);
     let best: Ref[] = [];
     for (const { refs, onFrame } of loopData(c.label)) {
-      const stretch = longestOn(onFrame.map((p) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= CIRCLE.TOLERANCE + 1 && within(p)));
+      const stretch = longestOn(onFrame.map((p) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= c.tol + 1 && within(p)));
       if (stretch && stretch.length > best.length) best = stretch.map((k) => refs[k]!);
     }
     if (best.length >= 8) add({ kind: 'circle', line: null, circle: fitCircle(best.map((r) => work[r.chain]!.samples[r.k]!)), part: true }, best);

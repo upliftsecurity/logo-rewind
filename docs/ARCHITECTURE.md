@@ -128,7 +128,9 @@ connector) gets the same results.
   stretch that runs from a corner, which the check's search can pass over
   but a search along the original's edges can find, and every whole circle
   within 2.5 px rather than 2, which the map's pixel steps hide from the
-  check. Then it finds the points where straight edges meet that the map
+  check, and every round part within 2.5 px where the original image's own
+  edges along it lie within 2 px of one circle (`original.ts`). Then it
+  finds the points where straight edges meet that the map
   splits into several junctions, and those where a shape's straight side
   touches another shape's circle, where the map gives the two a boundary
   along both, so the side is one line and the circle whole; the corners and

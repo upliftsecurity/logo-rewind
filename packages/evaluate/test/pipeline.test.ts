@@ -342,3 +342,50 @@ describe('noted circles that squares touch, on a made-up logo', { timeout: 300_0
     }
   });
 });
+
+describe("noted circles' round parts that the map takes just past 2 px, on a made-up logo", { timeout: 300_000 }, () => {
+  // Two keyholes: a round head out of round by a lobed wobble of 1.2 px, within 2 px of its circle on the image, running on
+  // into a slot that widens below it. The map's pixel steps take each head just past 2 px of its circle.
+  const S = 1254;
+  const keyhole = (cx: number, cy: number, r: number, half: number, foot: number, k: number): Geometry => {
+    const a0 = Math.asin(half / r);
+    const pts = Array.from({ length: 721 }, (_, i) => {
+      const a = Math.PI / 2 + a0 + (2 * Math.PI - 2 * a0) * (i / 720);
+      const rr = r + 1.2 * Math.sin(k * a + 0.3);
+      return { x: cx + rr * Math.cos(a), y: cy + rr * Math.sin(a) };
+    });
+    pts.push({ x: cx - half * 1.6, y: cy + foot }, { x: cx + half * 1.6, y: cy + foot });
+    return { kind: 'path', fillRule: 'nonzero', contours: [{ start: pts[0]!, segments: pts.slice(1).map((p) => ({ kind: 'line' as const, to: p })), closed: true }] };
+  };
+  const drawn = logo(S, [shape('big', 1, keyhole(380, 450, 220, 70, 560, 3), solid(40, 60, 140)), shape('small', 2, keyhole(930, 520, 110, 36, 330, 5), solid(150, 50, 40))]);
+  const noted = (id: string, x: number, y: number) => ({ id, paint: 'solid' as const, description: `The ${id} keyhole.`, points: [[x, y] as [number, number]] });
+  const notes: EvaluationManifest = {
+    id: 'made-up-keyholes',
+    width: S,
+    height: S,
+    background: '#ffffff',
+    shapes: [noted('big', 380, 450), noted('small', 930, 520)],
+    sharedGlows: [],
+    hasLettering: false,
+    relationships: [],
+    traits: [],
+    smallSizeProblems: null,
+    circles: [
+      { id: 'big', shape: 'big', description: "The big keyhole's round head.", centre: [380, 450], radius: 220 },
+      { id: 'small', shape: 'small', description: "The small keyhole's round head.", centre: [930, 520], radius: 110 },
+    ],
+  };
+  const made = (async () => {
+    const v1 = runV1((await drawOriginal(drawn)).image, notes.id, tracer);
+    return score(v1.after.repaint, prepare({ separated: v1.after.separate, manifest: notes }), rasterizer, tracer, { suggestions: findSuggestions(v1.after.repaint) });
+  })();
+
+  it("draws each head as an arc, as the original's own edges find it, and meets the real-geometry target", async () => {
+    const s = await made;
+    expect(s.notedCircles.map((c) => [c.id, c.status, c.pass])).toEqual([
+      ['big', 'found-on-original', true],
+      ['small', 'found-on-original', true],
+    ]);
+    expect(s.verdicts).toMatchObject({ realGeometry: true, shapes: true, edges: true });
+  });
+});

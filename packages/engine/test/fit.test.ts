@@ -167,6 +167,35 @@ describe('fitting whole shapes', { timeout: 60_000 }, () => {
     expect(Math.abs(g.r - 505)).toBeLessThan(0.5);
   });
 
+  // A keyhole: a round head whose map lies 2.25 px off its circle, as the disc's above does, running on into a slot below.
+  const head = (a: number) => 420 + 1.5 * Math.sin(7 * a + 0.3);
+  const keyhole = labelMap((x, y) => {
+    if (y >= 760 && y <= 1060 && Math.abs(x - 550) <= 90 + (y - 760) * 0.2) return 1;
+    return Math.hypot(x - 550, y - 470) < head(Math.atan2(y - 470, x - 550)) ? 1 : 0;
+  });
+  it.each([
+    { name: 'as an arc where the original’s own edges along it lie within 2 px of its circle', off: 1.5, arc: true },
+    { name: 'in curves where they lie further off', off: 2.6, arc: false },
+    { name: 'in curves where there is no original to read', off: null, arc: false },
+  ])('draws a round part the map’s pixel steps take just past 2 px of its circle $name', ({ off, arc }) => {
+    const f = frameFromLabels(keyhole);
+    // The original's edges along the head but where the slot joins it, on the measuring frame: a lobed wobble of `off` px.
+    const inSlot = (p: Point) => p.y >= 760 && Math.abs(p.x - 550) <= 90 + (p.y - 760) * 0.2;
+    const edges = (fr: typeof f) =>
+      Array.from({ length: 3000 }, (_, k) => {
+        const a = (2 * Math.PI * k) / 3000;
+        const r = 420 + off! * Math.sin(7 * a + 0.3);
+        return { x: 550 + r * Math.cos(a), y: 470 + r * Math.sin(a) };
+      })
+        .filter((p) => !inSlot(p))
+        .map((p) => ({ x: (p.x - fr.originX) * fr.scale, y: (p.y - fr.originY) * fr.scale }));
+    const { cut } = fitOutlines(keyhole, undefined, undefined, undefined, off === null ? {} : { original: edges });
+    const g = cut.get(1)!;
+    if (g.kind !== 'path') throw new Error('The keyhole is a path');
+    const arcs = g.contours[0]!.segments.filter((s) => s.kind === 'arc' && Math.abs(s.rx - 420) < 3);
+    expect(arcs.length > 0).toBe(arc);
+  });
+
   it('fits a turned ellipse as an ellipse', () => {
     const t = (30 * Math.PI) / 180;
     const inside = (x: number, y: number) => {

@@ -322,7 +322,13 @@ each side of it apart. Sizes here are in the map's pixels.
   map's outline steps from pixel to pixel, half a
   pixel either side of the edge, so an edge within the check's 2 px of a
   circle can lie that much further off it on the map, where the check finds
-  no circle but a search along the original's own edges does. Where the shapes either
+  no circle but a search along the original's own edges does. On such an
+  outline that is no circle, a round part within 2.5 px of its circle is
+  drawn as arcs of it too where the original image's own hard edges along
+  it lie within 2 px of one circle and fill 90% of its way round: without
+  them, a stretch of curve meant as no circle, such as a letter stroke's
+  slanted end with a rounded corner, can lie that near some circle (#135).
+  Where the shapes either
   side of an edge find it as runs of different lengths, the longer is
   placed first and the shorter joins it, as the check lists that run once,
   as the longer. So is every other stretch of an outline that runs from a
