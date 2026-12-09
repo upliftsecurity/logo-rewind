@@ -2,7 +2,7 @@
 
 Turn AI-generated logo images into clean, editable SVGs: exact geometry, simple
 gradients, and a flat version for small sizes. Free, open source (MIT), and runs
-entirely in the browser.
+entirely in the browser: your images never leave your computer.
 
 Built with [Kansei](https://kansei.sh).
 
