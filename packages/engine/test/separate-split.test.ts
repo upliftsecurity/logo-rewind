@@ -1,7 +1,8 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
 // JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
-// stripes a lock cuts, a thin strip of background between two shapes, a
-// candle in front of a glow of nearly its colour, and a knob on a bar.
+// stripes a lock cuts, pieces of one colour that are two shapes, a thin strip
+// of background between two shapes, a candle in front of a glow of nearly
+// its colour, and a knob on a bar.
 import { describe, expect, test } from 'vitest';
 import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import { dilate } from '../src/measure/raster-ops.ts';
@@ -10,9 +11,12 @@ import {
   CROSS_BG,
   HUE_BG,
   PAINT_BG,
+  RIBBON_BANDS,
   SEE_THROUGH,
   SUNRISE,
+  WING_CORNER,
   areas,
+  bandsUnderRibbon,
   candle,
   candleMask,
   crossingImages,
@@ -25,10 +29,12 @@ import {
   stripedShield,
   sunrise,
   viaJpeg,
+  wingedSpire,
   type CandleOptions,
   type Sampling,
   type ShieldLayout,
   type SunriseOptions,
+  type WingsLayout,
 } from './separate-helpers.ts';
 
 const rgb = ([r, g, b]: number[]): Color => ({ r: r!, g: g!, b: b! });
@@ -162,6 +168,11 @@ const LAYOUTS: [string, Partial<ShieldLayout>][] = [
   ['a white lock with a keyhole', { width: 95, gap: 45, angle: 38, dy: -20, keyhole: true }],
   // The lock cuts the third stripe's end on the slant, below the second stripe's piece inside the shackle.
   ['a grey lock over narrow-gapped stripes, moved up', { lock: '#d8d8d8', width: 80, gap: 40, dy: -40 }],
+  // The lock cuts a stripe's end on the slant, which bends its skeleton: a
+  // circle through that end can run on into the next stripe's.
+  ['a white lock over shallow wide stripes, moved up', { width: 90, gap: 50, angle: 25, dy: -20 }],
+  ['a grey lock over shallow wide stripes, moved up', { lock: '#d8d8d8', width: 90, gap: 50, angle: 25, dy: -20 }],
+  ['a white lock over narrow-gapped stripes, moved down', { width: 80, gap: 40, angle: 35, dy: 20 }],
 ];
 
 describe('parallel stripes across a shield, with a lock over two of them', { timeout: 600_000 }, () => {
@@ -174,6 +185,47 @@ describe('parallel stripes across a shield, with a lock over two of them', { tim
     // either side of it, and the piece inside its shackle, join across it.
     const labels = [...stripesPerLabel({ lock: '#d8d8d8' })].filter(([, m]) => stripesOf(m).includes(2));
     expect(labels).toHaveLength(1);
+  });
+});
+
+/** The labels on the frame at points of a 1000 px made-up logo, split. */
+function labelsAt(input: RgbaImage, points: [number, number][]): number[] {
+  const { image, background, crop } = cropToLogo(input);
+  const { labels } = splitShapes(image, background, crop.scale);
+  return points.map(([x, y]) => labels[Math.floor((y + 0.5 - crop.originY) * crop.scale) * image.width + Math.floor((x + 0.5 - crop.originX) * crop.scale)]!);
+}
+
+describe('pieces of one colour that are two shapes stay apart', { timeout: 300_000 }, () => {
+  // The wings' lower ends turn toward each other under the spire, so a
+  // circle through one end's straight run can pass through the other.
+  test.each<WingsLayout>([
+    { width: 70, gap: 35, lower: 36 },
+    { width: 55, gap: 35, lower: 36 },
+  ])('two wings beside a spire, $width px wide, $gap px from it: two shapes', (layout) => {
+    const [left, right, spire] = labelsAt(wingedSpire(layout), [
+      [WING_CORNER.x + 10, WING_CORNER.y],
+      [1000 - WING_CORNER.x - 10, WING_CORNER.y],
+      [500, 560],
+    ]);
+    expect(left).toBeGreaterThan(0);
+    expect(right).toBeGreaterThan(0);
+    expect(left).not.toBe(right);
+    expect(left).not.toBe(spire);
+  });
+
+  // The front band's flat colour is within the same-colour limit of the
+  // back one's, and their ends run on under the ribbon toward one point,
+  // but they touch along a hard edge.
+  test.each([655, 665])('two bands of near colours, one in front of the other, meeting under a ribbon at y %i: two shapes', (ribbonY) => {
+    const [back, front, ribbon] = labelsAt(bandsUnderRibbon(ribbonY), [
+      [RIBBON_BANDS.back.x, RIBBON_BANDS.back.y],
+      [RIBBON_BANDS.front.x, RIBBON_BANDS.front.y],
+      [500, ribbonY],
+    ]);
+    expect(back).toBeGreaterThan(0);
+    expect(front).toBeGreaterThan(0);
+    expect(back).not.toBe(front);
+    expect(back).not.toBe(ribbon);
   });
 });
 

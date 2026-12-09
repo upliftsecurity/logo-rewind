@@ -76,7 +76,10 @@ connector) gets the same results.
   It joins pieces of one shape that another shape cuts apart. A straight or
   cut join needs the pieces to line up across the shape that cuts them,
   which keeps apart two shapes that only pass on either side of a third, or
-  a stripe and the next one over. It finds how see-through each shape is
+  a stripe and the next one over. An arc join, for a broken ring, needs an
+  end whose run curves, which a circle fits clearly better than a line.
+  Pieces that touch each other are never joined: an edge between them, not
+  another shape, parts them. It finds how see-through each shape is
   and where its outline fades out, finds glows that run across several shapes, and fits each
   shape's paint under any glow. It writes a
   document cropped to the logo, holding the opened image, the paint samples
