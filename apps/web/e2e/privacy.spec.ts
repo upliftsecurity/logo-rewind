@@ -150,6 +150,10 @@ test('the production build, served under the site’s path, runs every step on a
   expect(trap.hits).toEqual([]);
   expect(await watched.violations()).toEqual([]);
 
+  // The landing text links the source, and both it and the page's description say the image stays on the computer.
+  await expect(page.locator('header')).toContainText('It stays on your computer: nothing is uploaded.');
+  await expect(page.locator('header').getByRole('link', { name: 'open source' })).toHaveAttribute('href', 'https://github.com/upliftsecurity/logo-rewind');
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /your image never leaves your computer\.$/);
   // The footer links Kansei's site, and its link to the third-party notices finds them under the site's path.
   await expect(page.locator('footer')).toContainText('Built with Kansei');
   await expect(page.locator('footer').getByRole('link', { name: 'Kansei', exact: true })).toHaveAttribute('href', 'https://kansei.sh');
