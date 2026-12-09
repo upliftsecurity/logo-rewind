@@ -20,17 +20,36 @@ describe.each(FIXTURES)('$id', { timeout: 300_000 }, ({ id, background }) => {
   const pngSplit = () => (png ??= splitShapes(prepared, background).labels);
 
   // A thin strip of background colour between two shapes goes to the
-  // background (segment.ts, step 5), where phase 0 gave it to the shapes.
-  test("splits as phase 0's fixture, pixel for pixel, but for thin strips between shapes", () => {
+  // background (segment.ts, step 6), where phase 0 gave it to the shapes; a
+  // part of a shape a few pixels wide with the background either side, such
+  // as the end of a tapering tip, goes to the shape it runs on from (step 4),
+  // where phase 0 gave it to the background.
+  test("splits as phase 0's fixture, pixel for pixel, but for thin strips between shapes and thin parts of shapes", () => {
     const labels = pngSplit();
     const ref = phase0Labels(id);
-    let strips = 0;
+    const { width: w, height: h } = prepared;
+    /** Whether a pixel within r px of pixel i passes `ok`. */
+    const near = (i: number, r: number, ok: (j: number) => boolean) => {
+      const x = i % w;
+      const y = (i - x) / w;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const [nx, ny] = [x + dx, y + dy];
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && dx * dx + dy * dy <= r * r && ok(ny * w + nx)) return true;
+        }
+      }
+      return false;
+    };
+    let changed = 0;
     for (let i = 0; i < ref.length; i++) {
-      if (ref[i] === labels[i]) continue;
-      expect([ref[i], labels[i]], `pixel ${i}`).toEqual([expect.any(Number), 0]);
-      strips++;
+      if (ref[i] !== labels[i]) {
+        changed++;
+        // A thin part: within 4 px of the background, and within 8 px of the shape it joins as phase 0 gives that shape.
+        if (ref[i] === 0) expect(near(i, 4, (j) => labels[j] === 0) && near(i, 8, (j) => ref[j] === labels[i]), `pixel ${i}: background to ${labels[i]}`).toBe(true);
+        else expect([ref[i], labels[i]], `pixel ${i}`).toEqual([expect.any(Number), 0]);
+      }
     }
-    expect(strips).toBeLessThan(100);
+    expect(changed).toBeLessThan(100);
   });
 
   test("meets measuring's label contract: enlarged at most 2.4%, every shape kept", () => {

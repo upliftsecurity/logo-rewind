@@ -715,6 +715,37 @@ export function knobbedBar(o: KnobOptions): RgbaImage {
   );
 }
 
+/** A four-pointed star's size: its points lie `radius` px from its middle, along the lines through (500, 500). */
+export const SPLIT_STAR = { cx: 500, cy: 500, radius: 300 };
+
+/**
+ * A four-pointed star whose sides curve in to long needle points (an
+ * astroid), split along the line through its side points into a light upper
+ * half and a dark lower half: its side points are shared by both halves.
+ */
+export function splitStar(): RgbaImage {
+  const { cx, cy, radius } = SPLIT_STAR;
+  return drawn(
+    1000,
+    (ctx) => {
+      for (const [sign, colour] of [
+        [-1, '#b455e8'],
+        [1, '#500abe'],
+      ] as const) {
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        for (let k = 0; k <= 720; k++) {
+          const t = (Math.PI * k) / 720;
+          ctx.lineTo(cx + radius * Math.cos(t) ** 3, cy + sign * radius * Math.sin(t) ** 3);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+    },
+    11,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // JPEG at quality 75: 4:2:0 written by Skia (@napi-rs/canvas, libjpeg-turbo,
 // the same code Chrome uses) and 4:4:4 written by jpeg-js; both read back by

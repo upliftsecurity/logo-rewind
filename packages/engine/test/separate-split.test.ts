@@ -1,7 +1,8 @@
 // Separation's split on synthetic images with known shapes, as PNG and as
 // JPEG at quality 75 with 4:2:0 and 4:4:4 chroma, and on made-up logos:
 // stripes a lock cuts, a thin strip of background between two shapes, a
-// candle in front of a glow of nearly its colour, and a knob on a bar.
+// candle in front of a glow of nearly its colour, a knob on a bar, and a
+// star split into two halves that share its side points.
 import { describe, expect, test } from 'vitest';
 import { SEGMENT, TARGETS, cropToLogo, splitShapes, type Color, type RgbaImage } from '../src/index.ts';
 import { dilate } from '../src/measure/raster-ops.ts';
@@ -11,6 +12,7 @@ import {
   HUE_BG,
   PAINT_BG,
   SEE_THROUGH,
+  SPLIT_STAR,
   SUNRISE,
   areas,
   candle,
@@ -22,6 +24,7 @@ import {
   knobbedBar,
   matchRegions,
   paintImages,
+  splitStar,
   stripedShield,
   sunrise,
   viaJpeg,
@@ -382,5 +385,29 @@ describe('a solid bar with a round knob 12 px across on a short neck at its top'
       }
     }
     expect(kept, `${kept} of ${inside} px`).toBeGreaterThanOrEqual(0.95 * inside);
+  });
+});
+
+describe('a four-pointed star with needle points, split along its middle into a light and a dark half', { timeout: 300_000 }, () => {
+  test('its side points, which both halves share, go to neither half alone: along the line between them, neither runs more than 3 px past the other', () => {
+    const { image, background, crop } = cropToLogo(splitStar());
+    const { labels } = splitShapes(image, background, crop.scale);
+    /** The label on the frame at pixel (x, y) of the 1000 px image. */
+    const at = (x: number, y: number) => labels[Math.floor((y + 0.5 - crop.originY) * crop.scale) * image.width + Math.floor((x + 0.5 - crop.originX) * crop.scale)]!;
+    const { cx, cy, radius } = SPLIT_STAR;
+    const [upper, lower] = [at(cx, cy - 100), at(cx, cy + 100)];
+    expect(upper).toBeGreaterThan(0);
+    expect(lower).toBeGreaterThan(0);
+    expect(lower).not.toBe(upper);
+    for (const side of [-1, 1]) {
+      /** How far from the middle a half reaches toward this side point, image px, within 6 px of the line through the points. */
+      const reach = (label: number) => {
+        let most = 0;
+        for (let d = 0; d <= radius + 10; d += 0.25) for (let dy = -6; dy <= 6; dy += 0.25) if (at(cx + side * d, cy + dy) === label) most = Math.max(most, d);
+        return most;
+      };
+      const [u, l] = [reach(upper), reach(lower)];
+      expect(Math.abs(u - l), `side ${side}: upper ${u}, lower ${l}`).toBeLessThanOrEqual(3);
+    }
   });
 });
