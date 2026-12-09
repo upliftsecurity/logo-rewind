@@ -1264,56 +1264,75 @@ export function fitPaint(
     const deg2 = searchAngle(err2);
     const deg3 = searchAngle(err3);
 
-    // Circular: the centre on a coarse grid, then a finer one; the 3-colour
-    // fit also searches its own centre.
+    // Circular: the centre on a coarse grid, then a finer one. The 3-colour
+    // fit searches its own centre from the 2-colour fit's and, where the
+    // coarse grid's best for 3 colours is another of its points, from that
+    // one too: the two can lie apart, as on a band whose middle colour is
+    // darker than its ends.
     const G = PAINT.RADIAL_GRID;
-    let centre = { x: cx, y: cy, v: Infinity };
-    const tryCentre = (x: number, y: number) => {
+    const r2 = (x: number, y: number) => {
       setRadial(T, S, x, y);
-      const v = err2(T, S);
+      return err2(T, S);
+    };
+    const r3 = (x: number, y: number) => {
+      setRadial(T, S, x, y);
+      return err3(T, S);
+    };
+    let centre = { x: cx, y: cy, v: Infinity };
+    let coarse3 = { x: cx, y: cy, v: Infinity };
+    const tryCentre = (x: number, y: number) => {
+      const v = r2(x, y);
       if (v < centre.v) centre = { x, y, v };
     };
-    for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(x0 - bw / 2 + (2 * bw * a) / (G - 1), y0 - bh / 2 + (2 * bh * b) / (G - 1));
+    for (let a = 0; a < G; a++) {
+      for (let b = 0; b < G; b++) {
+        const x = x0 - bw / 2 + (2 * bw * a) / (G - 1);
+        const y = y0 - bh / 2 + (2 * bh * b) / (G - 1);
+        tryCentre(x, y);
+        const v = r3(x, y);
+        if (v < coarse3.v) coarse3 = { x, y, v };
+      }
+    }
     const sx = (2 * bw) / (G - 1);
     const sy = (2 * bh) / (G - 1);
     const coarse = { ...centre };
     for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) tryCentre(coarse.x - sx + (2 * sx * a) / (G - 1), coarse.y - sy + (2 * sy * b) / (G - 1));
-    const centre3 = nelderMead(
-      ([x, y]) => {
-        setRadial(T, S, x!, y!);
-        return err3(T, S);
-      },
-      [centre.x, centre.y],
-      [bw / 8 + 1, bh / 8 + 1],
-    );
+    const apart = coarse3.x !== coarse.x || coarse3.y !== coarse.y;
+    const centre3 = (apart ? [centre, coarse3] : [centre])
+      .map((c) => nelderMead(([x, y]) => r3(x!, y!), [c.x, c.y], [bw / 8 + 1, bh / 8 + 1]))
+      .reduce((p, q) => (r3(q[0]!, q[1]!) < r3(p[0]!, p[1]!) ? q : p));
 
     // Oval: a circular gradient squashed along one axis and turned (SVG's
     // radialGradient with a gradientTransform), searched from the circular
-    // fit's centre over centre, angle and squash.
+    // fit's centre over centre, angle and squash; for 3 colours, from the
+    // 2-colour oval and, where the 3-colour circle's centre was searched
+    // apart, from that centre too.
     const steps = [bw / 8 + 1, bh / 8 + 1, 0.4, 0.4];
     const f2 = (g: number[]) => {
       setOval(T, S, g);
       return err2(T, S);
     };
-    let g2: number[] | null = null;
-    let g2v = Infinity;
-    for (const th of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
-      const g = nelderMead(f2, [centre.x, centre.y, th, Math.log(0.6)], steps);
-      const v = f2(g);
-      if (v < g2v) {
-        g2 = g;
-        g2v = v;
+    const f3 = (g: number[]) => {
+      setOval(T, S, g);
+      return err3(T, S);
+    };
+    const bestFrom = (f: (g: number[]) => number, starts: number[][], st: number[]) => {
+      let best: number[] | null = null;
+      let bv = Infinity;
+      for (const s of starts) {
+        const g = nelderMead(f, s, st);
+        const v = f(g);
+        if (v < bv) {
+          best = g;
+          bv = v;
+        }
       }
-    }
-    const g3 = nelderMead(
-      (g) => {
-        setOval(T, S, g);
-        return err3(T, S);
-      },
-      g2!.slice(),
-      steps.map((s) => s / 2),
-    );
-    return { deg2, deg3, centre: { x: centre.x, y: centre.y }, centre3, g2: g2!, g3 };
+      return best!;
+    };
+    const turns = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4];
+    const g2 = bestFrom(f2, turns.map((th) => [centre.x, centre.y, th, Math.log(0.6)]), steps);
+    const g3 = bestFrom(f3, [g2.slice(), ...(apart ? [[centre3[0]!, centre3[1]!, g2[2]!, 0]] : [])], steps.map((s) => s / 2));
+    return { deg2, deg3, centre: { x: centre.x, y: centre.y }, centre3, g2, g3 };
   };
 
   /**

@@ -64,10 +64,11 @@ Over the knot's black background, a band darkening to black looks the same
 as a band fading out, and for some bands the reading decides the paint kind.
 Each band's `paintNote` gives its best 2–3 colour fit both ways (the
 95th-percentile colour difference, which umbrella issue #1 uses to tell a
-simple fade from complex shading). Four bands are `undetermined`: three are
-a simple fade one way and solid the other, and one is within 0.1 of the
-line both ways. `arm-bottom` and `arm-left` are simple fades and
-`hook-right` complex shading either way.
+simple fade from complex shading). Five bands are `undetermined`: three are
+a simple fade one way and solid the other, `hook-right` is complex shading
+read as paint and a simple fade read as fading out, and one is within 0.1
+of the line both ways. `arm-bottom` and `arm-left` are simple fades either
+way.
 
 ### Shapes
 
