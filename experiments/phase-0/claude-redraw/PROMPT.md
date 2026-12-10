@@ -8,14 +8,15 @@
 - **Render helper:** [`render-helper.mjs`](render-helper.mjs), run as
   `node render.mjs <id> <svg>`; it renders with resvg 2.6.2 and writes the
   original, the render and their difference side by side.
-- **Prompt:** the text below, sent unchanged as the session's first message.
+- **Prompt:** the text below, sent unchanged as the session's first message,
+  apart from the working folder's full path, shown here as `<working folder>`.
 
 ---
 
 You are drawing logos by hand as SVG for an experiment. The experiment
 compares ways of turning AI-generated logo images into clean, editable SVG;
 your drawings are one of the ways. Work only with the files in your working
-folder, /home/kansei/LogoRewind-redraw. Do not open, list or search anything
+folder, `<working folder>`. Do not open, list or search anything
 outside it.
 
 ## The images

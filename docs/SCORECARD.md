@@ -6,8 +6,7 @@ works" (upliftsecurity/logo-rewind#1), on three sets of held-out images.
 Final check 2's set (upliftsecurity/logo-rewind#143) shows how v1 did on
 images it was never shaped by, at the commit it was scored on; it is
 retired now too, as the owner chose to fix its gaps with its images in
-view. The final check's fresh set (upliftsecurity/logo-rewind#100) and
-phase 9's first set (upliftsecurity/logo-rewind#11) follow it, both
+view. The final check's fresh set and phase 9's first set follow it, both
 retired. The brands in the
 held-out sets (Brightwell Bakery, Ridgeline Coffee and the rest) are made
 up, and their logos were AI-generated for testing. Any match with a real
@@ -496,7 +495,7 @@ flame, so it is drawn right. None of this changes the verdict.
 
 ## Final check: the fresh set
 
-v1 on the fresh held-out logos (upliftsecurity/logo-rewind#100), scored as
+v1 on the fresh held-out logos, scored as
 [EVALUATION.md](EVALUATION.md) sets out, against #1's targets as they stand
 after phase 9: a straight run that visibly bows may be one curve (#91), and
 a part meant as a circle that the image draws slightly out of round counts
@@ -784,7 +783,7 @@ as real.
 ## Phase 9: the first set
 
 v1 on the six held-out logos, scored as [EVALUATION.md](EVALUATION.md)
-sets out (upliftsecurity/logo-rewind#11): the result v1 makes with no help,
+sets out: the result v1 makes with no help,
 against every target in the umbrella issue's "How we know v1 works"
 (upliftsecurity/logo-rewind#1). Made with `packages/evaluate` at b8fb279,
 one logo per run; v1's numbers are the same as at fcb3603 (#92).
