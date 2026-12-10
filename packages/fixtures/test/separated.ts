@@ -42,7 +42,7 @@ export const TIMED_ROUNDS = 3;
  * files running alongside slows both alike. The round where the step took
  * the smallest share of separating's time is the one returned. A time is
  * never set against one from another round: under load, separating a logo
- * has taken three times as long as it did minutes before (#94).
+ * has taken three times as long as it did minutes before (#169).
  */
 export function bestRound(id: string, run: () => number): { step: number; separating: number } {
   separation(id); // opens the logo, once per test file

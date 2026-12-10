@@ -78,7 +78,7 @@ export type Round = { separating: number; [step: string]: number };
  * smallest share of separating's time. A step's time is only ever set
  * against the separation of its own round: under load from other tests,
  * separating a logo has taken three times as long as it did minutes before
- * (#94).
+ * (#169).
  */
 export function inBestRound(rounds: readonly Round[], step: string): { step: number; separating: number } {
   let best = { step: Infinity, separating: 1 };
