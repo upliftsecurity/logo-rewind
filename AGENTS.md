@@ -1,4 +1,4 @@
-<!-- agent-basis:start version=5 sha256=2952db553f7ab6c467da725e293ea8979994a7db6989cbd2634cfd883ae4619f -->
+<!-- agent-basis:start version=6 sha256=002c0ba7ad73c34b3bec5450387733c741633108b642b53467ef6b32c9c14093 -->
 ## Shared rules
 
 When this project's `Exceptions` list names a shared rule, follow the exception instead, in this project only.
@@ -37,6 +37,7 @@ When this project's `Exceptions` list names a shared rule, follow the exception 
 - **Don't revert other sessions' work:** Treat changes you didn't make as someone else's. Report them, and ask before reverting, stashing or discarding them.
 - **Reuse, don't repeat:** Before writing a check or a calculation, look for the function that already does it. Move logic that lives in several places into one shared function. Keep code that only looks alike, but would change for different reasons, separate.
 - **Explicit signal over a fixed sleep:** When one part waits for another, wait for the event that means it finished, not a fixed sleep. Use a timeout only as a backstop to a signal, or for behavior that is about time, such as expiry, backoff or rate limits.
+- **Decide by codes, not message text:** When code acts on what another program or the system reports, decide from an exit code, error code, status value or API result, never from its message text: that text changes with the system's language and the program's version. If text is the only signal, force English output, such as `LC_ALL=C`.
 - **Setup counts only once something runs it:** A setup script, hook, scheduled job or config change is done only when the install, startup or CI step that runs it is in place. Trace what calls it.
 - **Ignore-lists hide what a check should catch:** When you tighten a check, don't add ignores, allowlists or excludes to make it pass; the hits are the work. When one is needed, ask first, keep it narrow, and write the reason beside it.
 - **Check work across a seam end to end:** When work spans repositories, services or deploy steps, finish with a check that runs it across the seam in a real deployment. Each side passing its own tests does not count.
