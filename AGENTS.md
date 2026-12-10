@@ -99,4 +99,4 @@ When this project's `Exceptions` list names a shared rule, follow the exception 
 
 ## Exceptions
 
-- **CI runs on our own runners:** `ci.yml`'s `tests` job takes its runner from the repo variable `TESTS_CI_RUNNER` and its `browser` job from `BROWSER_CI_RUNNER`, each falling back to `ORG_LINUX_CI_RUNNER` when unset: `runs-on: ${{ fromJSON(vars.TESTS_CI_RUNNER || vars.ORG_LINUX_CI_RUNNER) }}`. Every other job takes its runner as the rule says. Why: the four test parts together need more memory than the laptop's runners have free, and take about 6 minutes each on the Mac mini against 20 to 27 on forge; the browser job's timing checks missed on forge's shared CPUs. The owner chose both runners in #72.
+- **CI runs on our own runners:** every job runs on GitHub's hosted runners, written in the workflow as `runs-on: ubuntu-24.04`, never read from an org or repo variable. Why: the repository goes public, and a pull request from anyone's fork runs CI, which on our own runners would run a stranger's code on our machines; written in the file, no change to the org's variables can move it back. The owner chose this in #12.
