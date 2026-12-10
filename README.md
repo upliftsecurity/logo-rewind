@@ -4,7 +4,9 @@ Turn AI-generated logo images into clean, editable SVGs: exact geometry, simple
 gradients, and a flat version for small sizes. Free, open source (MIT), and runs
 entirely in the browser: your images never leave your computer.
 
-Built with [Kansei](https://kansei.sh).
+Built with [Kansei](https://kansei.sh). [How this was built](docs/HOW-THIS-WAS-BUILT.md)
+tells the story: AI sessions, one goal split into issues, and scores on logos
+it never saw.
 
 The plan, phases and progress are tracked in the umbrella issue,
 [#1](https://github.com/upliftsecurity/logo-rewind/issues/1).
