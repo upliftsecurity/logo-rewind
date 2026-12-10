@@ -83,7 +83,7 @@ function traced(layer: LabelLayer, extra: Partial<LogoDocument> = {}): LogoDocum
 
 const shapeOf = (doc: LogoDocument, label: number) => doc.shapes.find((s) => s.labelId === label)!;
 
-/** A gradient's transform as expected: to 9 decimal places, as its last bits differ between x64 and ARM64 (#77). */
+/** A gradient's transform as expected: to 9 decimal places, as its last bits differ between x64 and ARM64 (#168). */
 const near = (t: readonly number[]) => t.map((v) => expect.closeTo(v, 9));
 
 /** Every anchor point of a geometry's contours. */

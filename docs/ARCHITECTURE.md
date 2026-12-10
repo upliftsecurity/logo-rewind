@@ -747,4 +747,4 @@ named in the workflow (`runs-on: ubuntu-24.04`) rather than read from a
 variable, so no change to the organization's settings can move them. Pull
 requests from anyone's fork run CI too, and on hosted runners they never
 reach a machine of ours. Each test part holds up to about 5 GiB at its peak
-(#77), on a runner of its own.
+(#168), on a runner of its own.

@@ -23,7 +23,7 @@ jobs:
     # suite took over an hour (#69). Vitest shares the files out by a hash of
     # their paths. The first part also runs the quick checks and the build, so
     # they need no runner of their own. One part failing cancels the rest.
-    # Each part holds up to about 5 GiB at its peak (#77).
+    # Each part holds up to about 5 GiB at its peak (#168).
     name: tests ${{ matrix.shard }}/4
     runs-on: ubuntu-24.04
     strategy:

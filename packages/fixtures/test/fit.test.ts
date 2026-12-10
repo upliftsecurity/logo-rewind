@@ -65,7 +65,7 @@ function measured(id: string): Promise<{ trace: OverlayReport; pixels: OverlayRe
  * A shape's paint as it draws in logo coordinates: an own gradient placed by
  * its shape's box. As expected (`near`), the gradient's transform need only
  * match to 6 decimal places, as its last bits differ between x64 and ARM64
- * (#77).
+ * (#168).
  */
 function paintInLogo(s: Shape, near = false): unknown {
   const p: Paint = s.paint;
