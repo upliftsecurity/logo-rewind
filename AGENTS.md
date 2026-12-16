@@ -1,4 +1,4 @@
-<!-- agent-basis:start version=6 sha256=002c0ba7ad73c34b3bec5450387733c741633108b642b53467ef6b32c9c14093 -->
+<!-- agent-basis:start version=7 sha256=002c0ba7ad73c34b3bec5450387733c741633108b642b53467ef6b32c9c14093 -->
 ## Shared rules
 
 When this project's `Exceptions` list names a shared rule, follow the exception instead, in this project only.
