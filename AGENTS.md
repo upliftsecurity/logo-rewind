@@ -1,4 +1,4 @@
-<!-- agent-basis:start version=7 sha256=002c0ba7ad73c34b3bec5450387733c741633108b642b53467ef6b32c9c14093 -->
+<!-- agent-basis:start version=8 sha256=65895dcb26e2083916c7e7ad2fc1a6134fc21bd7f758ee284066b93e083e87db -->
 ## Shared rules
 
 When this project's `Exceptions` list names a shared rule, follow the exception instead, in this project only.
@@ -71,6 +71,7 @@ When this project's `Exceptions` list names a shared rule, follow the exception 
 - **The owner's plain commands:** `plain`, or the older `explain hs`, asks for the plainest version: what's needed from the owner first, then short everyday sentences, with a table where it helps. `plain benefit` orders it Before, After, Benefit, with a short example when one fits.
 - **Fix, don't narrate:** When the owner reports a problem, fix it. Don't answer with a list of things you noticed.
 - **Ask the owner only for what only they can give:** Do every step you can yourself first. Ask only for what only the owner has, such as a login, a key, a payment or an approval they keep.
+- **Ask before our code goes somewhere new:** Ask the owner before you put a private repository's code, tests, issues or internal docs anywhere new outside our private repositories, such as a server, online tool, AI login, gist or public repository, before you make a private repository public, and before you give a person, app or key new access to it. After a yes, add it to the project's list of such places, if it has one.
 
 ### Never
 

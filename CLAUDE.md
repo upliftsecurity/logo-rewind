@@ -1,6 +1,6 @@
 @AGENTS.md
 
-<!-- agent-basis:start version=7 sha256=8cf24278de7edc98888cd8a476306d0e800b12ae505efcc501d689a39e49f808 -->
+<!-- agent-basis:start version=8 sha256=8cf24278de7edc98888cd8a476306d0e800b12ae505efcc501d689a39e49f808 -->
 ## Claude only
 
 - **Brief a sub-agent with the facts it needs:** A sub-agent starts without this project's rules, its notes and your conversation. Put the facts its task depends on into its brief. Check a sub-agent's finding that contradicts a project rule before acting on it.
